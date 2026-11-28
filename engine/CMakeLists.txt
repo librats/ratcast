@@ -7,6 +7,7 @@ include(RatcastPipeWire)
 include(RatcastWebRtcApm)
 
 add_library(ratcast_engine STATIC
+    src/about/libraries.cpp
     src/audio/audio_codec.cpp
     src/audio/audio_device.cpp
     src/capture/camera_capture.cpp
@@ -73,6 +74,9 @@ endif()
 
 if(RATCAST_WEBRTC_APM_FOUND)
     target_sources(ratcast_engine PRIVATE src/webrtc/audio_processor.cpp)
+    # Its version as the build found it: the library has no word of its own.
+    set_source_files_properties(src/webrtc/audio_processor.cpp PROPERTIES
+        COMPILE_DEFINITIONS "RATCAST_WEBRTC_APM_VERSION=\"${RATCAST_LIBWEBRTC_APM_VERSION}\"")
     target_link_libraries(ratcast_engine PRIVATE ratcast::webrtc_apm)
 else()
     target_sources(ratcast_engine PRIVATE src/webrtc_apm_unavailable.cpp)
@@ -161,6 +165,12 @@ else()
         src/capture/screen_capture_unavailable.cpp
         src/screen_awake_unavailable.cpp
     )
+endif()
+
+# The platform's media library, where it is not the system's own: PipeWire's
+# version, said by its code above.
+if(NOT RATCAST_PIPEWIRE_FOUND)
+    target_sources(ratcast_engine PRIVATE src/about/platform_library_none.cpp)
 endif()
 
 # The pointer apart from the pictures: Windows' for now.

@@ -5,6 +5,7 @@
 #include "links.h"
 #include "ratcast/client/log_file.h"
 #include "ratcast/version.h"
+#include "system_log.h"
 
 #include <QtQml/qqmlextensionplugin.h>
 #include <QColor>
@@ -15,6 +16,7 @@
 #include <QIcon>
 #include <QPalette>
 #include <QQmlApplicationEngine>
+#include <QQuickWindow>
 #include <QString>
 #include <QSvgRenderer>
 #include <QSysInfo>
@@ -200,6 +202,7 @@ int main(int argc, char* argv[]) {
              "times are UTC" << QString::asprintf("%c%02d:%02d", offset < 0 ? '-' : '+',
                                                   std::abs(offset) / 60, std::abs(offset) % 60)
                                     .toStdString());
+    ratcast::app::log_system();
 
     ratcast::app::register_link_scheme();
     int every = options.isSet(stats) ? 2 : 0;
@@ -235,6 +238,7 @@ int main(int argc, char* argv[]) {
     engine.loadFromModule("Ratcast", "Main");
     if (engine.rootObjects().isEmpty()) return QGuiApplication::exec();
     QObject* window = engine.rootObjects().constFirst();
+    if (auto* quick = qobject_cast<QQuickWindow*>(window)) ratcast::app::log_graphics(*quick);
     links.show_to(window);
     QuitTeller quit_teller(window);
     app.installEventFilter(&quit_teller);

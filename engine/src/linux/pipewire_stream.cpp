@@ -7,6 +7,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "about/libraries_backend.h"
 #include "librats/util/logger.h"
 
 namespace ratcast::pipewire {
@@ -200,3 +201,9 @@ void StreamThread::finish(Result<void> outcome) {
 }
 
 }  // namespace ratcast::pipewire
+
+namespace ratcast::backend {
+
+std::string platform_library() { return "PipeWire " + std::string(pw_get_library_version()); }
+
+}  // namespace ratcast::backend

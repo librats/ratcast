@@ -145,5 +145,7 @@ Result<std::unique_ptr<AudioEncoder>> open_audio_encoder(const AudioEncoderConfi
     return std::unique_ptr<AudioEncoder>(new OpusAudioEncoder(std::move(encoder), config));
 }
 
+std::string audio_codec_library() { return opus_get_version_string(); }
+
 }  // namespace backend
 }  // namespace ratcast

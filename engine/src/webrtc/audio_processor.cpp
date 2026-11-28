@@ -8,6 +8,8 @@
 
 #include "ratcast/engine/audio_processing.h"
 
+#include "about/libraries_backend.h"
+
 #include <modules/audio_processing/include/audio_processing.h>
 
 namespace ratcast {
@@ -179,3 +181,11 @@ Result<std::unique_ptr<AudioProcessor>> open_audio_processor(const AudioProcessi
 }
 
 }  // namespace ratcast
+
+namespace ratcast::backend {
+
+std::string audio_processing_library() {
+    return "WebRTC AudioProcessing " RATCAST_WEBRTC_APM_VERSION;
+}
+
+}  // namespace ratcast::backend

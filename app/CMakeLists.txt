@@ -69,6 +69,8 @@ qt_add_executable(ratcast_app
     src/main.cpp
     src/links.cpp
     src/links.h
+    src/system_log.cpp
+    src/system_log.h
 )
 
 # The executable is ratcast, but its import library (MSVC) must not take the
@@ -261,6 +263,7 @@ if(QT6_IS_SHARED_LIBS_BUILD AND NOT WIN32 AND NOT APPLE)
 endif()
 
 target_link_libraries(ratcast_app PRIVATE
+    Qt6::GuiPrivate  # QRhi: the GPU the window draws on, for the log
     Qt6::Quick
     Qt6::Network
     Qt6::Svg

@@ -1,5 +1,6 @@
 // What FFmpeg provides, in a build without it: there is nothing to open.
 
+#include "about/libraries_backend.h"
 #include "ratcast/engine/file_source.h"
 #include "ratcast/engine/video_convert.h"
 #include "video/codec_backend.h"
@@ -37,5 +38,7 @@ Result<std::unique_ptr<VideoDecoder>> open_video_decoder(const VideoDecoderConfi
 std::vector<Codec> video_decoders() { return {}; }
 
 void set_codec_logging(bool) {}
+
+std::string codec_library() { return "no FFmpeg"; }
 
 }  // namespace ratcast::backend

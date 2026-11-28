@@ -1,5 +1,6 @@
 #include "ffmpeg/av.h"
 
+#include "about/libraries_backend.h"
 #include "video/codec_backend.h"
 
 #include <cassert>
@@ -9,6 +10,8 @@
 #include <span>
 
 extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/avutil.h>
 #include <libavutil/log.h>
 }
 
@@ -113,6 +116,13 @@ std::optional<VideoFrame> take_picture(AVFrame& frame, uint32_t width, uint32_t 
 }  // namespace ratcast::av
 
 namespace ratcast::backend {
+
+std::string codec_library() {
+    const unsigned codec = avcodec_version();
+    return "FFmpeg " + std::string(av_version_info()) + " (libavcodec " +
+           std::to_string(AV_VERSION_MAJOR(codec)) + "." + std::to_string(AV_VERSION_MINOR(codec)) +
+           "." + std::to_string(AV_VERSION_MICRO(codec)) + ")";
+}
 
 void set_codec_logging(bool verbose) {
     av_log_set_level(verbose ? AV_LOG_INFO : AV_LOG_FATAL);

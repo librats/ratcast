@@ -2,6 +2,8 @@
 
 #include "ratcast/engine/audio_processing.h"
 
+#include "about/libraries_backend.h"
+
 namespace ratcast {
 
 Result<std::unique_ptr<AudioProcessor>> open_audio_processor(const AudioProcessingConfig&, Clock&) {
@@ -9,3 +11,9 @@ Result<std::unique_ptr<AudioProcessor>> open_audio_processor(const AudioProcessi
 }
 
 }  // namespace ratcast
+
+namespace ratcast::backend {
+
+std::string audio_processing_library() { return "no WebRTC AudioProcessing"; }
+
+}  // namespace ratcast::backend

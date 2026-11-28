@@ -19,6 +19,7 @@ ratcast_add_test(client_tests
         test_quality_log.cpp
         test_rats_url.cpp
         test_size_adapter.cpp
+        test_system_info.cpp
         test_ts_probe.cpp
         test_video_pipeline.cpp
         test_voice.cpp
