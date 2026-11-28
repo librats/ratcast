@@ -1399,7 +1399,7 @@ constexpr Duration kFarWay = 50ms;
 class InStepTest : public ::testing::Test {
 protected:
     InStepTest() {
-        for (Party* viewer : {&near, &far}) {
+        for (Party* viewer : {&nearby, &distant}) {
             viewer->session.on_peer_connected(sender.id);
             sender.session.on_peer_connected(viewer->id);
         }
@@ -1412,7 +1412,7 @@ protected:
     void need(Party& viewer, Duration latency) {
         viewer.session.set_playout_need(sender.id, latency + ahead(viewer));
         for (int hop = 0; hop < 3; ++hop) {
-            clock.advance(&viewer == &near ? kNearWay : kFarWay);
+            clock.advance(&viewer == &nearby ? kNearWay : kFarWay);
             hub.deliver_queued();
         }
         hub.deliver_all();  // the delay, if it changed: when it comes does not matter
@@ -1420,7 +1420,7 @@ protected:
 
     /// The viewer's clock less the sender's capture clock.
     Duration ahead(const Party& viewer) const {
-        return (&viewer == &near ? kNearAhead : kFarAhead) - kCaptureAhead;
+        return (&viewer == &nearby ? kNearAhead : kFarAhead) - kCaptureAhead;
     }
 
     std::optional<CommonPlayout> playout(const Party& viewer) const {
@@ -1431,7 +1431,7 @@ protected:
     void advance(Duration d) {
         for (Duration passed{}; passed < d; passed += 10ms) {
             clock.advance(10ms);
-            for (Party* party : {&sender, &near, &far}) party->session.tick();
+            for (Party* party : {&sender, &nearby, &distant}) party->session.tick();
             hub.deliver_all();
         }
     }
@@ -1442,91 +1442,91 @@ protected:
     OffsetClock far_clock{clock, kFarAhead};
     Hub hub;
     Party sender{hub, clock, 1, SessionConfig{.capture_clock = &capture}};
-    Party near{hub, near_clock, 2};
-    Party far{hub, far_clock, 3};
+    Party nearby{hub, near_clock, 2};
+    Party distant{hub, far_clock, 3};
 };
 
 }  // namespace
 
 TEST_F(InStepTest, ViewersPlayAShareAtTheMostAnyOfThemNeeds) {
-    need(near, 60ms);
-    need(far, 150ms);
+    need(nearby, 60ms);
+    need(distant, 150ms);
     const Duration delay = 150ms + CommonDelay::kMargin;
-    ASSERT_TRUE(playout(near));
-    ASSERT_TRUE(playout(far));
-    EXPECT_EQ(playout(near)->delay, delay);
-    EXPECT_EQ(playout(far)->delay, delay);
+    ASSERT_TRUE(playout(nearby));
+    ASSERT_TRUE(playout(distant));
+    EXPECT_EQ(playout(nearby)->delay, delay);
+    EXPECT_EQ(playout(distant)->delay, delay);
     // Each on its own clock — the same moment.
-    EXPECT_EQ(playout(near)->offset, delay + ahead(near));
-    EXPECT_EQ(playout(far)->offset, delay + ahead(far));
+    EXPECT_EQ(playout(nearby)->offset, delay + ahead(nearby));
+    EXPECT_EQ(playout(distant)->offset, delay + ahead(distant));
 }
 
 TEST_F(InStepTest, AViewerAloneKeepsItsOwnTime) {
-    need(near, 60ms);
-    EXPECT_FALSE(playout(near));
+    need(nearby, 60ms);
+    EXPECT_FALSE(playout(nearby));
     EXPECT_EQ(hub.delivered[wire::MessageKind::PlayoutDelay], 0);
 }
 
 TEST_F(InStepTest, AViewerThatStopsOrLeavesNoLongerCounts) {
-    need(near, 60ms);
-    need(far, 150ms);
-    far.session.set_playout_need(sender.id, std::nullopt);
+    need(nearby, 60ms);
+    need(distant, 150ms);
+    distant.session.set_playout_need(sender.id, std::nullopt);
     hub.deliver_all();
-    EXPECT_FALSE(playout(near)) << "alone again";
+    EXPECT_FALSE(playout(nearby)) << "alone again";
 
-    need(far, 150ms);
-    ASSERT_TRUE(playout(near));
-    sender.session.on_peer_disconnected(far.id);
+    need(distant, 150ms);
+    ASSERT_TRUE(playout(nearby));
+    sender.session.on_peer_disconnected(distant.id);
     hub.deliver_all();
-    EXPECT_FALSE(playout(near));
+    EXPECT_FALSE(playout(nearby));
 }
 
 TEST_F(InStepTest, ANeedIsToldAsItChanges) {
-    need(near, 60ms);
-    need(far, 150ms);
+    need(nearby, 60ms);
+    need(distant, 150ms);
     const int told = hub.delivered[wire::MessageKind::PlayoutNeed];
-    far.session.set_playout_need(sender.id, 153ms + ahead(far));
+    distant.session.set_playout_need(sender.id, 153ms + ahead(distant));
     hub.deliver_all();
     EXPECT_EQ(hub.delivered[wire::MessageKind::PlayoutNeed], told) << "no news";
 
-    far.session.set_playout_need(sender.id, 300ms + ahead(far));
+    distant.session.set_playout_need(sender.id, 300ms + ahead(distant));
     hub.deliver_all();
     EXPECT_EQ(hub.delivered[wire::MessageKind::PlayoutNeed], told + 1);
-    EXPECT_EQ(playout(near)->delay, 300ms + CommonDelay::kMargin) << "up at once";
+    EXPECT_EQ(playout(nearby)->delay, 300ms + CommonDelay::kMargin) << "up at once";
 
     // Down only once it stayed down.
-    far.session.set_playout_need(sender.id, 150ms + ahead(far));
+    distant.session.set_playout_need(sender.id, 150ms + ahead(distant));
     hub.deliver_all();
     advance(CommonDelay::kLowerAfter - 100ms);
-    EXPECT_EQ(playout(near)->delay, 300ms + CommonDelay::kMargin);
+    EXPECT_EQ(playout(nearby)->delay, 300ms + CommonDelay::kMargin);
     advance(200ms);
-    EXPECT_EQ(playout(near)->delay, 150ms + CommonDelay::kMargin);
+    EXPECT_EQ(playout(nearby)->delay, 150ms + CommonDelay::kMargin);
 }
 
 TEST_F(InStepTest, AClockIsProbedOftenAtFirstThenEverySecondUntilNoLongerPlayed) {
-    near.session.set_playout_need(sender.id, 60ms + ahead(near));
+    nearby.session.set_playout_need(sender.id, 60ms + ahead(nearby));
     advance(1s);
     EXPECT_EQ(hub.delivered[wire::MessageKind::ClockProbe], 5);
     advance(2s);
     EXPECT_EQ(hub.delivered[wire::MessageKind::ClockProbe], 7);
     EXPECT_EQ(hub.delivered[wire::MessageKind::ClockEcho], 7);
 
-    near.session.set_playout_need(sender.id, std::nullopt);
+    nearby.session.set_playout_need(sender.id, std::nullopt);
     advance(3s);
     EXPECT_EQ(hub.delivered[wire::MessageKind::ClockProbe], 7);
 }
 
 TEST_F(InStepTest, NeedAndDelayAreSaidAgainWhenALinkLostARace) {
-    need(near, 60ms);
-    need(far, 150ms);
+    need(nearby, 60ms);
+    need(distant, 150ms);
     const int needs = hub.delivered[wire::MessageKind::PlayoutNeed];
     const int delays = hub.delivered[wire::MessageKind::PlayoutDelay];
-    near.session.on_peer_rerouted(sender.id);
-    sender.session.on_peer_rerouted(near.id);
+    nearby.session.on_peer_rerouted(sender.id);
+    sender.session.on_peer_rerouted(nearby.id);
     hub.deliver_all();
     EXPECT_EQ(hub.delivered[wire::MessageKind::PlayoutNeed], needs + 1);
     EXPECT_EQ(hub.delivered[wire::MessageKind::PlayoutDelay], delays + 1);
-    EXPECT_EQ(playout(near)->delay, 150ms + CommonDelay::kMargin);
+    EXPECT_EQ(playout(nearby)->delay, 150ms + CommonDelay::kMargin);
 }
 
 // ── Relaying ────────────────────────────────────────────────────────────────
@@ -1888,9 +1888,9 @@ TEST_F(TreeTest, AViewerItsRelayIsTooFarFromGoesAnotherWay) {
     fill_uplink();
     ASSERT_EQ(relaying_to(a), 2u);
     // a is 100 ms from c: 25 ms to a, then 150 for a repair, is too late.
-    PathStats far = path();
-    far.srtt_us = 100'000;
-    a.session.on_peer_path(c.id, far);
+    PathStats distant = path();
+    distant.srtt_us = 100'000;
+    a.session.on_peer_path(c.id, distant);
     hub.deliver_all();
     EXPECT_EQ(relaying_to(a), 1u);
     EXPECT_EQ(relaying_to(b), 1u) << "c, through b";
@@ -2152,14 +2152,14 @@ TEST_F(ForwarderTest, ViewersTheServerCarriesAnywayGoThroughItsForwarder) {
 // frames go through it either way. As they first subscribe, nothing is.
 TEST_F(ForwarderTest, CarriedViewersGoThroughItsForwarderHoweverFar) {
     sender.endpoint.carried = {a.id, b.id};
-    PathStats far = path();
-    far.srtt_us = 100'000;  // 50 ms to it, and a repair from there late
-    sender.session.on_peer_path(server.id, far);
+    PathStats distant = path();
+    distant.srtt_us = 100'000;  // 50 ms to it, and a repair from there late
+    sender.session.on_peer_path(server.id, distant);
     watch({&a, &b});
     EXPECT_EQ(sender.session.outgoing_stats(2)->relayed, 2u);
     EXPECT_EQ(relaying_to(server), 2u);
     // Nor taken back as the server finds the path on from it as long.
-    server.session.on_peer_path(a.id, far);
+    server.session.on_peer_path(a.id, distant);
     hub.deliver_all();
     EXPECT_EQ(hub.delivered[wire::MessageKind::RelayedPath], 1);
     EXPECT_EQ(sender.session.outgoing_stats(2)->relayed, 2u);
