@@ -4,8 +4,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <unordered_set>
@@ -17,6 +19,8 @@
 #include "wire/control_codec.h"
 #include "wire/frame_codec.h"
 #include "wire/message.h"
+
+#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace {
@@ -65,6 +69,34 @@ constexpr uint64_t kNumberMask = (uint64_t{1} << kSlotShift) - 1;
 
 uint64_t live_tag(uint16_t slot, FrameNumber number) noexcept {
     return (uint64_t{slot} << kSlotShift) | ((number + 1) & kNumberMask);
+}
+
+/// A run of rate control's cuts is told as it starts and, as the bitrate
+/// settles, once this long has passed with none.
+constexpr Duration kCutsSettle = 10s;
+/// A stream's freezes, each until a keyframe, are told at most this often;
+/// those in between are told together.
+constexpr Duration kFreezesTold = 5s;
+
+/// "4.00 Mbit/s", "850 kbit/s".
+std::string bitrate_text(double bits_per_second) {
+    char text[32];
+    if (bits_per_second >= 1e6) {
+        std::snprintf(text, sizeof text, "%.2f Mbit/s", bits_per_second / 1e6);
+    } else {
+        std::snprintf(text, sizeof text, "%.0f kbit/s", bits_per_second / 1e3);
+    }
+    return text;
+}
+
+/// "640 ms".
+std::string ms_text(Duration d) {
+    return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(d).count()) + " ms";
+}
+
+/// What a stream noted for the log under its lock, written once it is let go.
+void log_notes(const std::vector<std::string>& notes) {
+    for (const std::string& note : notes) LOG_INFO("session", note);
 }
 
 }  // namespace
@@ -331,6 +363,18 @@ struct MediaSession::OutgoingStream {
     bool keyframe_wanted = false;
     std::optional<RateController> rate;  ///< for a rate-controlled stream
     OutgoingStreamStats stats;
+    /// Rate control's cuts since the first of a run, for the log: told as the
+    /// run starts and as it settles (kCutsSettle).
+    struct Cuts {
+        Timestamp last{};
+        Timestamp first{};
+        uint32_t before = 0;  ///< the target before the first
+        uint32_t lowest = 0;
+        uint32_t count = 0;
+    };
+    std::optional<Cuts> cuts;
+    /// What the log is to hear, written once the stream's lock is let go.
+    std::vector<std::string> notes;
 
     Copy* subscriber_of(const PeerId& peer) { return fanout.find(peer); }
 
@@ -509,10 +553,40 @@ struct MediaSession::OutgoingStream {
         return wire::encode_control(forward);
     }
 
-    /// Counts a change rate control made and passes it on.
-    std::optional<uint32_t> count(std::optional<uint32_t> bitrate, uint32_t before) {
-        if (bitrate) (*bitrate < before ? stats.bitrate_cuts : stats.bitrate_raises) += 1;
+    /// Counts a change rate control made and passes it on; a cut that starts
+    /// a run is noted with `why()` it was made.
+    template <typename Why>
+    std::optional<uint32_t> count(std::optional<uint32_t> bitrate, uint32_t before, Timestamp now,
+                                  Why&& why) {
+        if (!bitrate) return bitrate;
+        if (*bitrate >= before) {
+            stats.bitrate_raises += 1;
+            return bitrate;
+        }
+        stats.bitrate_cuts += 1;
+        if (cuts) {
+            cuts->last = now;
+            cuts->lowest = std::min(cuts->lowest, *bitrate);
+            cuts->count += 1;
+        } else {
+            cuts = Cuts{now, now, before, *bitrate, 1};
+            notes.push_back("stream " + std::to_string(description.id) + ": bitrate cut from " +
+                            bitrate_text(before) + " to " + bitrate_text(*bitrate) + ": " + why());
+        }
         return bitrate;
+    }
+
+    /// A run of cuts that has settled noted: where the bitrate is now.
+    void settle(Timestamp now) {
+        if (!cuts || now - cuts->last < kCutsSettle) return;
+        char text[192];
+        std::snprintf(text, sizeof text,
+                      "stream %u: bitrate at %s, %u cut(s) in %.1f s since %s (the lowest %s)",
+                      unsigned(description.id), bitrate_text(rate->target()).c_str(), cuts->count,
+                      std::chrono::duration<double>(cuts->last - cuts->first).count(),
+                      bitrate_text(cuts->before).c_str(), bitrate_text(cuts->lowest).c_str());
+        notes.emplace_back(text);
+        cuts.reset();
     }
 
     /// Rate control hears a sample of `subscriber`'s path — from here, or as
@@ -523,9 +597,17 @@ struct MediaSession::OutgoingStream {
         if (uplink) path.capacity = std::min(path.capacity.value_or(*uplink), *uplink);
         subscriber.capacity = path.capacity;
         subscriber.carried = path.carried;
+        settle(now);
         const uint32_t before = rate->target();
-        if (std::exchange(subscriber.backpressured, false) || rate->overused(path)) {
-            return count(rate->on_overuse(now, path), before);
+        const bool backpressured = std::exchange(subscriber.backpressured, false);
+        if (backpressured || rate->overused(path)) {
+            return count(rate->on_overuse(now, path), before, now, [&] {
+                const std::string peer = subscriber.peer->id.short_hex();
+                return backpressured ? "the queue to " + peer + " filled up"
+                       : path.expired
+                           ? "frames expired on the way to " + peer
+                           : "frames waited " + ms_text(path.queue_delay) + " to go to " + peer;
+            });
         }
         // Raised no further than the narrowest path is known to carry; past
         // where one filled up, by more than a step once it carried more.
@@ -538,13 +620,15 @@ struct MediaSession::OutgoingStream {
             capacity = least(capacity, other.capacity);
             carried = least(carried, other.carried);
         }
-        return count(rate->on_clear(now, capacity, carried), before);
+        return count(rate->on_clear(now, capacity, carried), before, now,
+                     [] { return std::string(); });
     }
 
     /// Nobody watches any more: the next viewer starts afresh. Neither a cut
     /// nor a raise: no path asked for it.
     std::optional<uint32_t> restart_if_unwatched() {
         if (!rate || !fanout.copies.empty()) return std::nullopt;
+        cuts.reset();
         return rate->restart();
     }
 };
@@ -574,6 +658,66 @@ struct MediaSession::IncomingStream {
     /// The most the stream may take, as its sender said; 0: not rate-controlled.
     uint32_t relayed_most = 0;
     std::optional<Timestamp> keyframe_asked;  ///< of the sender, for those it passes it on to
+
+    /// The pictures' freezes, for the log: each from the frames turning
+    /// undecodable — a reference lost, or the player giving up on them — to
+    /// the keyframe that ends it.
+    struct Freezes {
+        bool decoded = false;  ///< the frames could be decoded since subscribing
+        std::optional<Timestamp> since;
+        uint64_t lost_then = 0;  ///< the tracker's count when last decodable
+        std::optional<Timestamp> told;
+        uint32_t untold = 0;  ///< ended since the last told
+        Duration longest_untold{};
+    };
+    Freezes freezes;
+
+    /// What the log is to hear of the freezes as of `now`: one that ended,
+    /// told at most once a kFreezesTold, those since the last told with it or
+    /// on their own once that has passed. Under `mutex`.
+    std::optional<std::string> note_freezes(const PeerId& peer, Timestamp now) {
+        if (!subscribed || description.kind() != MediaKind::Video) return std::nullopt;
+        Freezes& f = freezes;
+        // Made only for a line told: this runs for every frame that arrives.
+        const auto stream = [&] {
+            return "stream " + std::to_string(description.id) + " of " + peer.short_hex();
+        };
+        if (!tracker.decodable()) {
+            if (f.decoded && !f.since) f.since = now;
+            return std::nullopt;
+        }
+        f.decoded = true;
+        const uint64_t lost = tracker.stats().lost - f.lost_then;
+        f.lost_then = tracker.stats().lost;
+        const bool may_tell = !f.told || now - *f.told >= kFreezesTold;
+        if (!f.since) {
+            if (f.untold == 0 || !may_tell) return std::nullopt;
+            std::string text = stream() + ": " + std::to_string(f.untold) +
+                               " freeze(s) more, the longest " + ms_text(f.longest_untold);
+            f.told = now;
+            f.untold = 0;
+            f.longest_untold = {};
+            return text;
+        }
+        const Duration lasted = now - *f.since;
+        f.since.reset();
+        if (!may_tell) {
+            f.untold += 1;
+            f.longest_untold = std::max(f.longest_untold, lasted);
+            return std::nullopt;
+        }
+        std::string text = stream() + ": pictures again after " + ms_text(lasted) + " frozen, " +
+                           (lost > 0 ? std::to_string(lost) + " frame(s) lost"
+                                     : std::string("the player gave up on its frames"));
+        if (f.untold > 0) {
+            text += "; " + std::to_string(f.untold) + " freeze(s) before it since the last told," +
+                    " the longest " + ms_text(f.longest_untold);
+        }
+        f.told = now;
+        f.untold = 0;
+        f.longest_untold = {};
+        return text;
+    }
 };
 
 struct MediaSession::Sealing {
@@ -931,6 +1075,7 @@ Result<void> MediaSession::subscribe(const PeerId& peer, StreamId stream_id) {
         if (stream->subscribed) return {};
         stream->subscribed = true;
         stream->tracker.reset(clock_.now());
+        stream->freezes = {};
     }
     network_.send_reliable(peer, wire::encode_control(wire::Subscribe{stream_id}));
     return {};
@@ -1309,6 +1454,7 @@ void MediaSession::on_peer_path(const PeerId& peer, const PathStats& sample) {
     pace_to_uplink(all, uplink);
     for (const auto& [id, stream] : streams) {
         std::optional<uint32_t> bitrate;
+        std::vector<std::string> notes;
         {
             std::lock_guard lock(stream->mutex);
             OutgoingStream& s = *stream;
@@ -1319,7 +1465,9 @@ void MediaSession::on_peer_path(const PeerId& peer, const PathStats& sample) {
             std::optional<uint64_t> part;
             if (per_most) part = static_cast<uint64_t>(*per_most * max);
             bitrate = s.follow(*subscriber, share_of(signal, max / most), part, now);
+            notes.swap(s.notes);
         }
+        log_notes(notes);
         if (bitrate) notify(handlers_.bitrate_changed, id, *bitrate);
     }
     // What this node passes on is rate-controlled where it is sent from: its
@@ -1545,11 +1693,16 @@ void MediaSession::deliver_ready(const PeerId& peer, StreamId id, IncomingStream
     for (;;) {
         std::optional<EncodedFrame> frame;
         bool want_keyframe = false;
+        std::optional<std::string> note;
         {
             std::lock_guard lock(stream.mutex);
             frame = stream.tracker.pop();
-            if (!frame) want_keyframe = stream.subscribed && stream.tracker.want_keyframe(now);
+            if (!frame) {
+                want_keyframe = stream.subscribed && stream.tracker.want_keyframe(now);
+                note = stream.note_freezes(peer, now);
+            }
         }
+        if (note) LOG_INFO("session", *note);
         if (!frame) {
             if (want_keyframe) {
                 network_.send_reliable(peer, wire::encode_control(wire::KeyframeRequest{id}));
@@ -1656,14 +1809,19 @@ void MediaSession::limit_to_uplink(double per_most) {
     }
     for (const auto& [id, stream] : streams) {
         std::optional<uint32_t> bitrate;
+        std::vector<std::string> notes;
         {
             std::lock_guard lock(stream->mutex);
             OutgoingStream& s = *stream;
             if (!s.rate || s.fanout.copies.empty()) continue;
             const uint32_t before = s.rate->target();
-            bitrate = s.count(s.rate->limit(static_cast<uint64_t>(per_most * s.rate->limits().max)),
-                              before);
+            const auto part = static_cast<uint64_t>(per_most * s.rate->limits().max);
+            bitrate = s.count(s.rate->limit(part), before, clock_.now(), [&] {
+                return "the uplink is full, its part of it " + bitrate_text(double(part));
+            });
+            notes.swap(s.notes);
         }
+        log_notes(notes);
         if (bitrate) notify(handlers_.bitrate_changed, id, *bitrate);
     }
 }
@@ -1998,6 +2156,7 @@ void MediaSession::on_relayed_path(const PeerId& relay, const wire::RelayedPath&
     const std::shared_ptr<OutgoingStream> stream = find_outgoing(report.stream);
     if (!stream) return;
     std::optional<uint32_t> bitrate;
+    std::vector<std::string> notes;
     bool too_far = false;
     bool forwarder = false;
     {
@@ -2012,7 +2171,9 @@ void MediaSession::on_relayed_path(const PeerId& relay, const wire::RelayedPath&
         too_far = !in_time(s.reach(*through), *copy->relayed_rtt, s.description.lifetime);
         forwarder = through->peer->is_forwarder();
         bitrate = s.follow(*copy, report.signal, std::nullopt, clock_.now());
+        notes.swap(s.notes);
     }
+    log_notes(notes);
     if (bitrate) notify(handlers_.bitrate_changed, report.stream, *bitrate);
     // Its frames cannot arrive in time that way: as if the relay could not
     // reach it at all — unless it is a forwarder whose server carries the

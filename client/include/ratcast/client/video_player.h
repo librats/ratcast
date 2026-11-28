@@ -143,6 +143,8 @@ private:
     PlayoutSchedule schedule_;
     std::deque<Held> held_;       ///< decoded, until due
     Duration decode_estimate_{};  ///< how long decoding takes, smoothed
+    Timestamp started_at_{};      ///< for the log: how long the first picture took
+    bool shown_ = false;          ///< a picture was handed on since starting
 
     mutable std::mutex stats_mutex_;
     VideoPlayerStats stats_;

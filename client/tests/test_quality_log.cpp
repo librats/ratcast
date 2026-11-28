@@ -182,3 +182,38 @@ TEST(QualityLog, EachPartIsItsOwn) {
         << events[0].text;
     EXPECT_TRUE(has(events[0].text, "dropped 16")) << events[0].text;
 }
+
+TEST(QualityLog, TheSoundsAimIsToldAsItMovesFar) {
+    const auto second = [](Duration target) {
+        CallReport report;
+        report.interval = 1s;
+        ReceivedSoundReport voice;
+        voice.peer = kAnn;
+        voice.target = target;
+        report.voices.push_back(voice);
+        return report;
+    };
+    const std::string voice = "voice of " + kAnn.short_hex();
+
+    QualityLog log;
+    EXPECT_TRUE(log.update(second(40ms)).empty());  // where it starts
+    EXPECT_TRUE(log.update(second(80ms)).empty());  // 40 ms: not far
+    std::vector<QualityEvent> events = log.update(second(160ms));
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].quality, Quality::Fair);
+    EXPECT_EQ(events[0].text.rfind(voice + ": delay aimed at 160 ms, up from 40 | voice ", 0), 0u)
+        << events[0].text;
+
+    EXPECT_TRUE(log.update(second(100ms)).empty());  // 60 ms of 160: not half
+    events = log.update(second(60ms));
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].quality, Quality::Good);
+    EXPECT_TRUE(has(events[0].text, ": delay aimed at 60 ms, down from 160 | ")) << events[0].text;
+
+    // Gone and back: where it starts again.
+    CallReport without;
+    without.interval = 1s;
+    EXPECT_TRUE(log.update(without).empty());
+    EXPECT_TRUE(log.update(second(200ms)).empty());
+    EXPECT_TRUE(log.update(second(260ms)).empty());  // 60 ms, but not half again
+}

@@ -608,7 +608,8 @@ std::vector<ReportPart> report_parts(const CallReport& report) {
                           {sum("lost", s.lost),
                            sum("late", s.late),
                            {"made up", ms(s.concealed), Fold::Sum, "ms"},
-                           most_ms("delay", s.delay)}};
+                           most_ms("delay", s.delay)},
+                          ms(s.target)};
     };
 
     std::vector<ReportPart> parts;

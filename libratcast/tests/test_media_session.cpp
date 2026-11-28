@@ -10,11 +10,17 @@
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
+#include <string>
 #include <vector>
+
+#include "librats/util/logger.h"
 
 #include "wire/control_codec.h"
 #include "wire/frame_codec.h"
@@ -39,6 +45,34 @@ struct Message {
     uint64_t tag = 0;  ///< a live message's, for its outcome
     /// A live message's: when it is due, as librats tells a receiver.
     std::optional<Timestamp> deadline = std::nullopt;
+};
+
+/// What the process logs while it lives, read back from a file of its own.
+class LogCapture {
+public:
+    LogCapture()
+        : path_(std::filesystem::path(::testing::TempDir()) /
+                (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) +
+                 ".log")) {
+        std::filesystem::remove(path_);
+        librats::Logger& logger = librats::Logger::getInstance();
+        logger.set_log_file_path(path_.string());
+        logger.set_file_logging_enabled(true);
+    }
+    ~LogCapture() {
+        librats::Logger::getInstance().set_file_logging_enabled(false);
+        std::filesystem::remove(path_);
+    }
+
+    std::string text() const {
+        std::ifstream file(path_);
+        std::stringstream text;
+        text << file.rdbuf();
+        return text.str();
+    }
+
+private:
+    std::filesystem::path path_;
 };
 
 /// The number of the frame a live message carries.
@@ -477,6 +511,63 @@ TEST_F(MediaSessionTest, ALostReferenceBringsAKeyframe) {
     EXPECT_EQ(stats->frames.undecodable, 1u);
 }
 
+TEST_F(MediaSessionTest, AFreezeIsLoggedAsTheKeyframeEndsIt) {
+    const LogCapture log;
+    subscribe(receiver);
+    ASSERT_TRUE(send(0, true));
+    hub.deliver_all();
+    advance(1s);
+
+    hub.lose = [](const Message&) { return true; };
+    ASSERT_TRUE(send(1, false));
+    hub.deliver_all();
+    hub.lose = nullptr;
+    ASSERT_TRUE(send(2, false));
+    advance(150ms);  // frame 1 given up: frozen from here
+    advance(250ms);
+    EXPECT_EQ(log.text().find("pictures again"), std::string::npos) << log.text();
+    ASSERT_TRUE(send(3, true));
+    advance(10ms);
+    EXPECT_NE(log.text().find("stream 1 of " + sender.id.short_hex() +
+                              ": pictures again after 250 ms frozen, 1 frame(s) lost"),
+              std::string::npos)
+        << log.text();
+}
+
+TEST_F(MediaSessionTest, FreezesCloseTogetherAreLoggedTogether) {
+    const LogCapture log;
+    subscribe(receiver);
+    ASSERT_TRUE(send(0, true));
+    advance(1s);
+    // A frame lost and the keyframe after it, from `number` on.
+    const auto freeze = [&](FrameNumber number, Duration frozen) {
+        hub.lose = [](const Message&) { return true; };
+        ASSERT_TRUE(send(number, false));
+        hub.deliver_all();
+        hub.lose = nullptr;
+        ASSERT_TRUE(send(number + 1, false));
+        advance(150ms);
+        advance(frozen);
+        ASSERT_TRUE(send(number + 2, true));
+        advance(10ms);
+    };
+    freeze(1, 200ms);
+    freeze(4, 300ms);
+    freeze(7, 100ms);
+    const auto count = [&](std::string_view what) {
+        const std::string text = log.text();
+        size_t n = 0;
+        for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1))
+            ++n;
+        return n;
+    };
+    EXPECT_EQ(count("pictures again after"), 1u) << log.text();
+    advance(5s);
+    EXPECT_EQ(count("2 freeze(s) more, the longest 300 ms"), 1u) << log.text();
+    advance(5s);
+    EXPECT_EQ(count("freeze(s) more"), 1u) << log.text();
+}
+
 TEST_F(MediaSessionTest, AFrameGivenUpOnTheWayIsAKeyframeNeededAtOnce) {
     subscribe(receiver);
     ASSERT_TRUE(send(0, true));
@@ -778,6 +869,34 @@ TEST_F(MediaSessionTest, AFullQueueIsOveruse) {
     ASSERT_TRUE(send(0, true, 2));  // queued, but the queue is now full
     sender.session.on_peer_path(receiver.id, path());
     EXPECT_EQ(sender.bitrates, Bitrates{1'700'000});
+}
+
+TEST_F(MediaSessionTest, ARunOfCutsIsLoggedAsItStartsAndAsItSettles) {
+    const LogCapture log;
+    add_rated_stream();
+    subscribe(receiver, 2);
+    sender.endpoint.set_full(receiver.id, true);
+    ASSERT_TRUE(send(0, true, 2));
+    sender.session.on_peer_path(receiver.id, path());
+    EXPECT_NE(
+        log.text().find("stream 2: bitrate cut from 2.00 Mbit/s to 1.70 Mbit/s: the queue to " +
+                        receiver.id.short_hex() + " filled up"),
+        std::string::npos)
+        << log.text();
+
+    // Another cut in the run is not told on its own.
+    sender.endpoint.set_full(receiver.id, false);
+    advance(1s);
+    sender.session.on_peer_path(receiver.id, path(1));
+    EXPECT_EQ(log.text().find("bitrate cut", log.text().find("bitrate cut") + 1), std::string::npos)
+        << log.text();
+    EXPECT_EQ(log.text().find("bitrate at"), std::string::npos) << log.text();
+
+    advance(10s);
+    sender.session.on_peer_path(receiver.id, path(1));
+    EXPECT_NE(log.text().find("stream 2: bitrate at "), std::string::npos) << log.text();
+    EXPECT_NE(log.text().find("2 cut(s) in 1.0 s since 2.00 Mbit/s"), std::string::npos)
+        << log.text();
 }
 
 /// A path of 2 Mbit/s the sender keeps busy, `bytes` delivered and

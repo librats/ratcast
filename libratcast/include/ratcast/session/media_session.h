@@ -109,6 +109,13 @@
  * runs on a network thread and should only queue the frame for a decoder.
  * Frames of one stream reach the handler one at a time, in decode order —
  * audio and data frames in the order they arrived.
+ *
+ * The log ("session", written with no session lock held) hears of rate
+ * control's cuts — a run of them as it starts, with what made the first,
+ * and as it settles, ten seconds after its last — and of a stream played
+ * here that could not be decoded until a keyframe: how long, and what was
+ * lost; at most one such line a stream every five seconds, those in
+ * between told together.
  */
 
 #include <atomic>

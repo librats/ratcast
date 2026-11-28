@@ -212,6 +212,8 @@ struct ReportPart {
     Verdict verdict;
     std::string line;  ///< as report_lines() writes it
     std::vector<ReportTally> tallies;
+    /// Sound played: the delay its jitter buffer aims at, in milliseconds.
+    std::optional<double> aim_ms = {};
 };
 
 /// The parts of a report in report_lines()' order, the call not among them.

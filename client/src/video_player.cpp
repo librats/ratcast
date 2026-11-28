@@ -33,6 +33,8 @@ Result<void> VideoPlayer::start() {
     schedule_.reset();
     held_.clear();
     decode_estimate_ = Duration::zero();
+    started_at_ = SteadyClock::instance().now();
+    shown_ = false;
     {
         std::lock_guard lock(stats_mutex_);
         stats_.pace.restart();
@@ -188,6 +190,14 @@ void VideoPlayer::show_due() {
         VideoFrame picture = std::move(held_.front().picture);
         held_.pop_front();
         const Timestamp capture = picture.capture_time();
+        if (!std::exchange(shown_, true)) {
+            LOG_INFO("client", "stream " << stream_ << " of " << peer_.short_hex()
+                                         << ": first picture "
+                                         << std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                now - started_at_)
+                                                .count()
+                                         << " ms after subscribing");
+        }
         {
             std::lock_guard lock(stats_mutex_);
             ++stats_.pictures;

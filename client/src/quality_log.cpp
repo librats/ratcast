@@ -1,6 +1,7 @@
 #include "ratcast/client/quality_log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string_view>
 
@@ -68,6 +69,19 @@ std::vector<QualityEvent> QualityLog::update(const CallReport& report) {
     std::vector<std::string> seen;
     for (const ReportPart& part : report_parts(report)) {
         seen.push_back(part.name);
+        if (part.aim_ms) {
+            const auto [aim, first] = aims_.try_emplace(part.name, *part.aim_ms);
+            const double moved = std::abs(*part.aim_ms - aim->second);
+            if (!first && moved >= kAimMoveMs && moved >= aim->second * kAimShare) {
+                char text[96];
+                std::snprintf(text, sizeof text, ": delay aimed at %.0f ms, %s from %.0f | ",
+                              *part.aim_ms, *part.aim_ms > aim->second ? "up" : "down",
+                              aim->second);
+                events.push_back({*part.aim_ms > aim->second ? Quality::Fair : Quality::Good,
+                                  part.name + text + part.line});
+                aim->second = *part.aim_ms;
+            }
+        }
         const Quality quality = part.verdict.quality;
         auto it = spells_.find(part.name);
         if (it == spells_.end()) {
@@ -112,6 +126,8 @@ std::vector<QualityEvent> QualityLog::update(const CallReport& report) {
         }
     }
 
+    std::erase_if(
+        aims_, [&](const auto& aim) { return std::ranges::find(seen, aim.first) == seen.end(); });
     for (auto it = spells_.begin(); it != spells_.end();) {
         if (std::ranges::find(seen, it->first) != seen.end()) {
             ++it;
@@ -135,6 +151,7 @@ std::vector<QualityEvent> QualityLog::finish() {
                               summary(spell)});
     }
     spells_.clear();
+    aims_.clear();
     return events;
 }
 

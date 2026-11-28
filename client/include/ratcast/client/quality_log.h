@@ -19,6 +19,11 @@
  *     longest gap between pictures, the most a path's round trip took).
  * A spell lasts from the first report that is not good to the last, good
  * ones shorter than kGoodAgain between them included.
+ *
+ * It tells too where the sound played aims its delay, as that moves far
+ * (kAimMoveMs, and kAimShare of where it was told): the jitter buffer
+ * raised for frames that come late — the sound, and the pictures held to it,
+ * that much later — or come down again.
  */
 
 #include <chrono>
@@ -32,7 +37,8 @@
 namespace ratcast {
 
 struct QualityEvent {
-    /// What it tells of: a spell's start or worse, or Good as it ends.
+    /// What it tells of: a spell's start or worse, or Good as it ends; Fair
+    /// for the sound's delay aimed higher, Good for lower.
     Quality quality = Quality::Good;
     std::string text;
 };
@@ -43,6 +49,10 @@ public:
     static constexpr Duration kFairTold = std::chrono::seconds(3);
     /// Good for this long, a part's spell is over.
     static constexpr Duration kGoodAgain = std::chrono::seconds(3);
+    /// The sound's aim is told as it moves this far from where it was told
+    /// (or first seen), and by this share of that.
+    static constexpr double kAimMoveMs = 50;
+    static constexpr double kAimShare = 0.5;
 
     /// What `report` changes, in its parts' order, then the parts gone.
     std::vector<QualityEvent> update(const CallReport& report);
@@ -66,6 +76,8 @@ private:
     static std::string summary(const Spell& spell);
 
     std::map<std::string, Spell> spells_;
+    /// Where each part's sound aims its delay as last told, or first seen.
+    std::map<std::string, double> aims_;
 };
 
 }  // namespace ratcast
