@@ -43,6 +43,7 @@ constexpr int kCloseTimeoutMs = 1000;
 // ScreenCast's source types, cursor modes and persist modes.
 constexpr uint32_t kSourceMonitor = 1;
 constexpr uint32_t kSourceWindow = 2;
+constexpr uint32_t kSourceVirtual = 4;
 constexpr uint32_t kCursorHidden = 1;
 constexpr uint32_t kCursorEmbedded = 2;
 constexpr uint32_t kPersistUntilRevoked = 2;
@@ -50,6 +51,22 @@ constexpr uint32_t kPersistUntilRevoked = 2;
 // Responses to a request.
 constexpr uint32_t kResponseSuccess = 0;
 constexpr uint32_t kResponseCancelled = 1;
+
+/// Source types as a log reads them: "monitors, windows", or "none".
+std::string describe_sources(uint32_t types) {
+    std::string named;
+    const auto add = [&](uint32_t type, const char* name) {
+        if ((types & type) == 0) return;
+        if (!named.empty()) named += ", ";
+        named += name;
+        types &= ~type;
+    };
+    add(kSourceMonitor, "monitors");
+    add(kSourceWindow, "windows");
+    add(kSourceVirtual, "virtual");
+    if (types != 0) named += (named.empty() ? "" : ", ") + std::to_string(types);
+    return named.empty() ? "none" : named;
+}
 
 struct VariantDeleter {
     void operator()(GVariant* variant) const noexcept { g_variant_unref(variant); }
@@ -250,7 +267,8 @@ public:
         }
         if (*response.code == kResponseCancelled) return fail(Errc::Cancelled);
         if (*response.code != kResponseSuccess || !response.results) {
-            LOG_WARN("engine", "screen cast portal: " << method << " refused");
+            LOG_WARN("engine", "screen cast portal: " << method << " refused (response "
+                                                      << response.code.value_or(0) << ")");
             return fail(Errc::Unavailable);
         }
         return std::move(response.results);
@@ -343,10 +361,16 @@ Result<std::unique_ptr<ScreenCast>> start_screen_cast(const ScreenCastRequest& r
         LOG_WARN("engine", "no screen cast portal on this desktop");
         return fail(Errc::Unavailable);
     }
-    const uint32_t types =
-        ((request.monitors ? kSourceMonitor : 0) | (request.windows ? kSourceWindow : 0)) &
-        *sources;
-    if (types == 0) return fail(Errc::Unavailable);
+    const uint32_t asked =
+        (request.monitors ? kSourceMonitor : 0) | (request.windows ? kSourceWindow : 0);
+    LOG_INFO("engine", "screen cast portal " << *version << ": asked for "
+                                             << describe_sources(asked) << ", it offers "
+                                             << describe_sources(*sources));
+    const uint32_t types = asked & *sources;
+    if (types == 0) {
+        LOG_WARN("engine", "screen cast portal offers no " << describe_sources(asked));
+        return fail(Errc::Unavailable);
+    }
     const uint32_t cursor_modes =
         *version >= 2 ? portal.property("AvailableCursorModes").value_or(0) : 0;
     const uint32_t cursor_mode = request.cursor ? kCursorEmbedded : kCursorHidden;
