@@ -183,8 +183,9 @@ void StreamThread::on_core_error(int res, const char* message) {
 }
 
 void StreamThread::on_state_changed(pw_stream_state old, pw_stream_state state, const char* error) {
-    LOG_DEBUG("engine", "PipeWire stream: " << pw_stream_state_as_string(old) << " -> "
-                                            << pw_stream_state_as_string(state));
+    LOG_INFO("engine", "PipeWire stream " << pw_stream_get_name(stream_) << ": "
+                                          << pw_stream_state_as_string(old) << " -> "
+                                          << pw_stream_state_as_string(state));
     pw_thread_loop_signal(loop_, false);  // for a teardown waiting on it
     if (state == PW_STREAM_STATE_ERROR) {
         LOG_WARN("engine", "PipeWire stream failed: " << (error ? error : "unknown error"));

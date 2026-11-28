@@ -435,7 +435,7 @@ private:
         candidate.tune(config, *context, options);
         const int error = avcodec_open2(context.get(), &codec, options.get());
         if (error < 0) {
-            LOG_DEBUG("engine", "encoder " << info.name << " cannot open: " << av::describe(error));
+            LOG_INFO("engine", "encoder " << info.name << " cannot open: " << av::describe(error));
             return fail(error == AVERROR(EINVAL) ? Errc::InvalidArgument : Errc::Unavailable);
         }
         return context;

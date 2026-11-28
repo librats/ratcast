@@ -81,16 +81,16 @@ public:
             for (const int32_t buffer_format : kBufferFormats) {
                 const int32_t color_format = surface_ ? kColorFormatSurface : buffer_format;
                 if (start(setup, color_format)) {
-                    LOG_DEBUG("engine",
-                              name_ << ": colour format " << color_format
-                                    << (setup.profile ? ", profile asked" : "")
-                                    << (setup.constant_bitrate ? ", constant bitrate" : ""));
+                    LOG_INFO("engine", name_
+                                           << ": colour format " << color_format
+                                           << (setup.profile ? ", profile asked" : "")
+                                           << (setup.constant_bitrate ? ", constant bitrate" : ""));
                     return {};
                 }
                 if (surface_) break;  // its one format
             }
         }
-        LOG_DEBUG("engine", name_ << " will not take " << config_.width << "x" << config_.height);
+        LOG_INFO("engine", name_ << " will not take " << config_.width << "x" << config_.height);
         return fail(Errc::Unavailable);
     }
 
@@ -261,7 +261,7 @@ private:
                 info_.input_format = layout_.nv12() ? PixelFormat::NV12 : PixelFormat::I420;
                 return true;
             }
-            LOG_DEBUG("engine", name_ << " takes pictures in a layout the engine does not write");
+            LOG_INFO("engine", name_ << " takes pictures in a layout the engine does not write");
         }
         AMediaCodec_delete(codec_);
         codec_ = nullptr;

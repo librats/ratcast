@@ -335,7 +335,7 @@ Result<std::unique_ptr<SurfaceDrawer>> SurfaceDrawer::open(ANativeWindow* window
     if (!window) return fail(Errc::InvalidArgument);
     auto drawer = std::make_unique<EglDrawer>(window);
     if (Result<void> opened = drawer->open(); !opened) {
-        LOG_DEBUG("engine", "no OpenGL ES 3 to draw into the window with: " << eglGetError());
+        LOG_INFO("engine", "no OpenGL ES 3 to draw into the window with: " << eglGetError());
         return fail(opened.error());
     }
     return std::unique_ptr<SurfaceDrawer>(std::move(drawer));

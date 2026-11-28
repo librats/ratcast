@@ -358,8 +358,8 @@ private:
             finish(fail(Errc::Unavailable));
             return;
         }
-        LOG_DEBUG("engine",
-                  "PipeWire: " << (message ? message : "") << " (" << spa_strerror(res) << ")");
+        LOG_WARN("engine",
+                 "PipeWire: " << (message ? message : "") << " (" << spa_strerror(res) << ")");
     }
 
     // ── The data thread ─────────────────────────────────────────────────────

@@ -99,7 +99,7 @@ Result<std::unique_ptr<VideoDecoder>> open_decoder(const AVCodec& codec,
     options.set("max_frame_delay", "1");  // libdav1d: no frames held back for its threads
     const int error = avcodec_open2(context.get(), &codec, options.get());
     if (error < 0) {
-        LOG_DEBUG("engine", "decoder " << codec.name << " cannot open: " << av::describe(error));
+        LOG_INFO("engine", "decoder " << codec.name << " cannot open: " << av::describe(error));
         return fail(Errc::Unavailable);
     }
 

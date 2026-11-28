@@ -171,8 +171,8 @@ void VideoPlayer::decode(const Arrival& arrival) {
         if (!decoded) ++stats_.decode_errors;
     }
     if (!decoded) {
-        LOG_DEBUG("client", "stream " << stream_ << ": frame " << frame.info.number
-                                      << " failed to decode: " << to_string(decoded.error()));
+        LOG_WARN("client", "stream " << stream_ << ": frame " << frame.info.number
+                                     << " failed to decode: " << to_string(decoded.error()));
         {
             std::lock_guard lock(mutex_);
             awaiting_keyframe_ = true;

@@ -220,8 +220,8 @@ private:
             specification.get(), attributes.get(), kCFAllocatorDefault,
             &VideoToolboxEncoder::on_output, this, &session);
         if (status != noErr) {
-            LOG_DEBUG("engine", info_.name << (low_latency ? " with low-latency rate control" : "")
-                                           << " cannot open: " << status);
+            LOG_INFO("engine", info_.name << (low_latency ? " with low-latency rate control" : "")
+                                          << " cannot open: " << status);
             return fail(Errc::Unavailable);
         }
         session_.reset(session);
@@ -229,8 +229,8 @@ private:
             close();
             return tuned;
         }
-        LOG_DEBUG("engine",
-                  info_.name << (low_latency ? ": low-latency rate control" : ": real time"));
+        LOG_INFO("engine",
+                 info_.name << (low_latency ? ": low-latency rate control" : ": real time"));
         return {};
     }
 
@@ -266,7 +266,7 @@ private:
 
         if (const OSStatus status = VTCompressionSessionPrepareToEncodeFrames(session_.get());
             status != noErr) {
-            LOG_DEBUG("engine", info_.name << " cannot prepare: " << status);
+            LOG_INFO("engine", info_.name << " cannot prepare: " << status);
             return fail(Errc::Unavailable);
         }
         return {};
@@ -298,8 +298,8 @@ private:
         const OSStatus status = VTSessionSetProperty(session_.get(), key, value);
         if (status != noErr) {
             const char* name = CFStringGetCStringPtr(key, kCFStringEncodingUTF8);
-            LOG_DEBUG("engine",
-                      info_.name << " refused " << (name ? name : "a property") << ": " << status);
+            LOG_INFO("engine",
+                     info_.name << " refused " << (name ? name : "a property") << ": " << status);
         }
         return status == noErr;
     }

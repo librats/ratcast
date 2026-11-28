@@ -211,7 +211,7 @@ Result<std::unique_ptr<Nv12Converter>> Nv12Converter::create(std::shared_ptr<Dev
         FAILED(enumerator->CheckVideoProcessorFormat(DXGI_FORMAT_NV12, &out)) ||
         !(in & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
         !(out & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) {
-        LOG_DEBUG("engine", "the GPU's video processor cannot turn BGRA into NV12");
+        LOG_INFO("engine", "the GPU's video processor cannot turn BGRA into NV12");
         return fail(Errc::Unavailable);
     }
     state->device = std::move(device);

@@ -92,7 +92,7 @@ Result<BufferRefPtr> make_hw_frames(const std::shared_ptr<GpuDevice>& device, ui
         static_cast<ID3D11Multithread*>(context->user_opaque)->Release();
     };
     if (const int error = av_hwdevice_ctx_init(device_ref.get()); error < 0) {
-        LOG_DEBUG("engine", "no D3D11 device for FFmpeg: " << describe(error));
+        LOG_INFO("engine", "no D3D11 device for FFmpeg: " << describe(error));
         return fail(errc_of(error));
     }
 
@@ -109,8 +109,8 @@ Result<BufferRefPtr> make_hw_frames(const std::shared_ptr<GpuDevice>& device, ui
     // are what hardware encoders are made to take.
     static_cast<AVD3D11VAFramesContext*>(frames_context.hwctx)->BindFlags = D3D11_BIND_DECODER;
     if (const int error = av_hwframe_ctx_init(frames.get()); error < 0) {
-        LOG_DEBUG("engine",
-                  "no D3D11 frames of " << width << "x" << height << ": " << describe(error));
+        LOG_INFO("engine",
+                 "no D3D11 frames of " << width << "x" << height << ": " << describe(error));
         return fail(errc_of(error));
     }
     return frames;
