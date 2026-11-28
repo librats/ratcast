@@ -586,42 +586,106 @@ CallReport compare(const CallSnapshot& earlier, const CallSnapshot& now) {
     return report;
 }
 
-std::vector<std::string> report_lines(const CallReport& report) {
-    std::vector<std::string> lines;
-    for (const SentStreamReport& sent : report.sent) lines.push_back(sent_line(sent));
-    if (report.video) lines.push_back(video_line("pictures", *report.video));
-    for (const ReceivedVideoReport& camera : report.cameras) {
-        lines.push_back(video_line(of("camera", camera.peer).c_str(), camera));
+std::vector<ReportPart> report_parts(const CallReport& report) {
+    using Fold = ReportTally::Fold;
+    const auto sum = [](const char* name, uint64_t count) {
+        return ReportTally{name, double(count), Fold::Sum, ""};
+    };
+    const auto most_ms = [](const char* name, Duration time) {
+        return ReportTally{name, ms(time), Fold::Max, "ms"};
+    };
+    const auto video = [&](std::string name, const char* label, const ReceivedVideoReport& v) {
+        return ReportPart{std::move(name),
+                          v.verdict,
+                          video_line(label, v),
+                          {sum("lost", v.lost), sum("late", v.late), sum("dropped", v.dropped),
+                           most_ms("frame gap", v.pace.intervals().max())}};
+    };
+    const auto sound = [&](std::string name, const char* label, const ReceivedSoundReport& s) {
+        return ReportPart{std::move(name),
+                          s.verdict,
+                          sound_line(label, s),
+                          {sum("lost", s.lost),
+                           sum("late", s.late),
+                           {"made up", ms(s.concealed), Fold::Sum, "ms"},
+                           most_ms("delay", s.delay)}};
+    };
+
+    std::vector<ReportPart> parts;
+    for (const SentStreamReport& sent : report.sent) {
+        ReportPart part{"sent " + sent.label + " " + std::to_string(sent.stream),
+                        sent.verdict,
+                        sent_line(sent),
+                        {}};
+        switch (sent.kind) {
+            case MediaKind::Video:
+                part.tallies = {sum("skipped", sent.skipped), sum("dropped", sent.dropped),
+                                sum("keyframes", sent.keyframes)};
+                break;
+            case MediaKind::Audio: part.tallies = {sum("dropped", sent.skipped)}; break;
+            case MediaKind::Data:
+                part.tallies = {{"skipped", double(sent.skipped), Fold::Sum, "bytes"}};
+                break;
+        }
+        parts.push_back(std::move(part));
     }
-    if (report.sound) lines.push_back(sound_line("sound", *report.sound));
+    if (report.video) {
+        parts.push_back(video(of("pictures of", report.video->peer), "pictures", *report.video));
+    }
+    for (const ReceivedVideoReport& camera : report.cameras) {
+        parts.push_back(
+            video(of("camera of", camera.peer), of("camera", camera.peer).c_str(), camera));
+    }
+    if (report.sound) parts.push_back(sound("sound", "sound", *report.sound));
     for (const ReceivedSoundReport& voice : report.voices) {
-        lines.push_back(sound_line(of("voice", voice.peer).c_str(), voice));
+        parts.push_back(sound(of("voice of", voice.peer), of("voice", voice.peer).c_str(), voice));
     }
     if (const auto& feed = report.feed) {
-        lines.push_back(format("%-15s %s  lost %llu  late %llu  buffer %3.0f ms  %s", "feed",
-                               rate(feed->bitrate).c_str(),
-                               static_cast<unsigned long long>(feed->lost),
-                               static_cast<unsigned long long>(feed->late), ms(feed->buffer),
-                               quality(feed->verdict).c_str()));
+        parts.push_back(
+            {"feed",
+             feed->verdict,
+             format("%-15s %s  lost %llu  late %llu  buffer %3.0f ms  %s", "feed",
+                    rate(feed->bitrate).c_str(), static_cast<unsigned long long>(feed->lost),
+                    static_cast<unsigned long long>(feed->late), ms(feed->buffer),
+                    quality(feed->verdict).c_str()),
+             {sum("lost", feed->lost), sum("late", feed->late)}});
     }
     if (report.apart.count() > 0) {
-        lines.push_back(format("%-15s %4.1f ms apart (p95 %4.1f, max %4.1f)", "in step",
-                               ms(report.apart.percentile(0.5)), ms(report.apart.percentile(0.95)),
-                               ms(report.apart.max())));
+        parts.push_back({"in step",
+                         report.in_step,
+                         format("%-15s %4.1f ms apart (p95 %4.1f, max %4.1f)", "in step",
+                                ms(report.apart.percentile(0.5)), ms(report.apart.percentile(0.95)),
+                                ms(report.apart.max())),
+                         {most_ms("apart", report.apart.max())}});
     }
     if (report.together) {
-        lines.push_back(format("%-15s every viewer at %3.0f ms", "together", ms(*report.together)));
+        parts.push_back({"together",
+                         {},
+                         format("%-15s every viewer at %3.0f ms", "together", ms(*report.together)),
+                         {}});
     }
     for (const PathReport& p : report.paths) {
-        lines.push_back(format(
-            "path %-10s %srtt %5.1f ms  bandwidth %s%s  queue %4.0f ms  loss %4.1f%%  expired %llu"
-            "  repair %s  %s",
-            // Not kept busy, the estimate is what was used: a floor.
-            p.peer.short_hex().c_str(), p.relayed ? "relayed  " : "", ms(p.rtt),
-            p.busy ? "" : ">= ", rate(double(p.bandwidth)).c_str(), ms(p.queue), p.loss * 100,
-            static_cast<unsigned long long>(p.expired), rate(p.repair).c_str(),
-            quality(p.verdict).c_str()));
+        parts.push_back(
+            {of("path to", p.peer),
+             p.verdict,
+             format("path %-10s %srtt %5.1f ms  bandwidth %s%s  queue %4.0f ms  loss %4.1f%%"
+                    "  expired %llu  repair %s  %s",
+                    // Not kept busy, the estimate is what was used: a floor.
+                    p.peer.short_hex().c_str(), p.relayed ? "relayed  " : "", ms(p.rtt),
+                    p.busy ? "" : ">= ", rate(double(p.bandwidth)).c_str(), ms(p.queue),
+                    p.loss * 100, static_cast<unsigned long long>(p.expired),
+                    rate(p.repair).c_str(), quality(p.verdict).c_str()),
+             {sum("expired", p.expired),
+              {"loss", p.loss * 100, Fold::Max, "%"},
+              most_ms("rtt", p.rtt),
+              most_ms("queue", p.queue)}});
     }
+    return parts;
+}
+
+std::vector<std::string> report_lines(const CallReport& report) {
+    std::vector<std::string> lines;
+    for (ReportPart& part : report_parts(report)) lines.push_back(std::move(part.line));
     lines.push_back(
         format("%-15s cpu %3.0f%%  %s", "call", report.cpu, quality(report.verdict).c_str()));
     return lines;

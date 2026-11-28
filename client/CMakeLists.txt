@@ -23,6 +23,7 @@ add_library(ratcast_client STATIC
     src/people.cpp
     src/log_file.cpp
     src/playback_meter.cpp
+    src/quality_log.cpp
     src/playout_clock.cpp
     src/playout_schedule.cpp
     src/preview.cpp

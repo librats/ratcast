@@ -1304,6 +1304,7 @@ void CallController::start_monitoring() {
 }
 
 void CallController::stop_monitoring() {
+    if (monitor_) log_quality(quality_log_.finish());
     reporting_.stop();
     printing_.stop();
     logging_.stop();
@@ -1320,6 +1321,7 @@ void CallController::stop_monitoring() {
 void CallController::update_stats() {
     if (!monitor_) return;
     const CallReport report = monitor_->report();
+    log_quality(quality_log_.update(report));
     stats_ = to_variant(report_sections(report));
     quality_ = QString::fromLatin1(to_string(report.verdict.quality));
     quality_reason_ = QString::fromStdString(report.verdict.reason);
@@ -1331,6 +1333,16 @@ void CallController::print_stats() {
     printed_seconds_ += unsigned(stats_every_);
     std::fputs(report_text(printer_->report(), printed_seconds_).c_str(), stdout);
     std::fflush(stdout);
+}
+
+void CallController::log_quality(const std::vector<QualityEvent>& events) {
+    for (const QualityEvent& event : events) {
+        if (event.quality == Quality::Poor) {
+            LOG_WARN("quality", event.text);
+        } else {
+            LOG_INFO("quality", event.text);
+        }
+    }
 }
 
 void CallController::log_stats() {

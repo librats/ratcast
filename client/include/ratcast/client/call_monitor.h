@@ -34,8 +34,10 @@
  * The call's is the worst of them, with its part named.
  *
  * CallMonitor keeps the last snapshot and reports what changed since;
- * report_lines() writes a report for a console, a line a part, and
- * report_sections() lays it out for a panel.
+ * report_lines() writes a report for a console, a line a part,
+ * report_sections() lays it out for a panel, and report_parts() hands its
+ * parts out by name, with what each counted, for QualityLog (quality_log.h)
+ * to follow.
  */
 
 #include <cstdint>
@@ -189,6 +191,31 @@ struct CallReport {
 
 /// What happened between two snapshots of a call, `earlier` taken first.
 CallReport compare(const CallSnapshot& earlier, const CallSnapshot& now);
+
+/// A count of a part of a report, as what a spell of trouble saw adds them
+/// up: summed over it ("lost", "made up"), or the most of any report in it
+/// ("rtt", "longest gap").
+struct ReportTally {
+    enum class Fold : uint8_t { Sum, Max };
+
+    const char* name = "";
+    double value = 0;
+    Fold fold = Fold::Sum;
+    const char* unit = "";  ///< "", "ms", "%" or "bytes"
+};
+
+/// A part of a report — a stream sent or played, the sound and pictures in
+/// step, a path — known by a name that tells it from the others for as long
+/// as it lasts: "sent screen 1", "pictures of 1a2b3c4d", "path to 1a2b3c4d".
+struct ReportPart {
+    std::string name;
+    Verdict verdict;
+    std::string line;  ///< as report_lines() writes it
+    std::vector<ReportTally> tallies;
+};
+
+/// The parts of a report in report_lines()' order, the call not among them.
+std::vector<ReportPart> report_parts(const CallReport& report);
 
 /// A report for a console: a line a part, the call's quality last.
 std::vector<std::string> report_lines(const CallReport& report);

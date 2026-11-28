@@ -43,7 +43,9 @@
  *
  * In a room, a CallMonitor reports on it every second: what each stream sent
  * and played does and how well, laid out for a panel, and the call's quality
- * with the reason; and, if asked, on standard output every so many seconds.
+ * with the reason; each part's spells of trouble in the log as they come and
+ * go (QualityLog), the whole of it there every minute; and, if asked, on
+ * standard output every so many seconds.
  *
  * Everything that is not about the UI — the sources, what is published and
  * how, playing, judging how it goes — is client's (Call, screen_share.h,
@@ -85,6 +87,7 @@
 #include "ratcast/client/call_monitor.h"
 #include "ratcast/client/camera.h"
 #include "ratcast/client/preview.h"
+#include "ratcast/client/quality_log.h"
 #include "ratcast/client/screen_share.h"
 #include "ratcast/client/voice.h"
 #include "ratcast/engine/audio_device.h"
@@ -581,6 +584,8 @@ private:
     void update_stats();
     void print_stats();
     void log_stats();
+    /// Poor as a warning, the rest as information.
+    static void log_quality(const std::vector<QualityEvent>& events);
     /// Back to Idle; `notice` says why, if it was not the user.
     void end(QString notice = {});
 
@@ -677,6 +682,7 @@ private:
     std::unique_ptr<CallMonitor> monitor_;
     std::unique_ptr<CallMonitor> printer_;
     std::unique_ptr<CallMonitor> logger_;
+    QualityLog quality_log_;  ///< fed the panel's reports
 };
 
 }  // namespace ratcast::app
