@@ -102,10 +102,10 @@ struct Candidate {
     /// one before, so that a film's pictures two and three refreshes apart in
     /// turn swing it — one large, the next next to nothing, half as much
     /// again spent in all (libaom 3.8) — or from how long it lasts, which
-    /// FFmpeg says is the config's frame rate (libaom 3.14: a film at 60
-    /// spends 0.4 of it): given its pictures evenly spaced, at their average
-    /// spacing (PictureSpacing), each lasting as long, their capture times
-    /// kept apart.
+    /// FFmpeg says is the config's frame rate unless told to pass the frame's
+    /// on (libaom 3.13: a film at 60 spends 0.4 of it): given its pictures
+    /// evenly spaced, at their average spacing (PictureSpacing), each lasting
+    /// as long, their capture times kept apart.
     bool even_times = false;
     /// Its bitrate changed in flight starts it over with a keyframe: FFmpeg's
     /// NVENC wrapper resets the encoder with an IDR at every change. Told
@@ -426,6 +426,11 @@ private:
                                         static_cast<int>(config.frame_rate_den)};
         av::set_color_space(*context, config.color_space);
         context->max_b_frames = 0;
+#ifdef AV_CODEC_FLAG_FRAME_DURATION
+        // How long each lasts (wrap()), which FFmpeg drops on the way in
+        // without this, telling the encoder the config's frame rate instead.
+        if (candidate.even_times) context->flags |= AV_CODEC_FLAG_FRAME_DURATION;
+#endif
         context->gop_size = config.keyframe_interval > 0
                                 ? static_cast<int>(config.keyframe_interval)
                                 : kNoPeriodicKeyframes;
@@ -494,8 +499,9 @@ private:
             frame_->pts = *even_pts_;
             capture_of_.emplace(*even_pts_, pts);
 #if LIBAVUTIL_VERSION_MAJOR >= 58
-            // Lasting as long, which a newer libaom (3.14) takes its rate
-            // from in place of the times (FFmpeg tells it the config's
+            // Lasting as long, which a newer libaom (3.13) takes its rate
+            // from in place of the times (passed on by
+            // AV_CODEC_FLAG_FRAME_DURATION; FFmpeg tells it the config's
             // otherwise).
             frame_->duration = std::max<int64_t>(std::llround(spacing_.average()), 1);
 #endif
