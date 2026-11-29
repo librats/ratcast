@@ -27,6 +27,11 @@ constexpr Duration kLeastGap = 2500us;
 constexpr Duration kOverFor = 1s;
 constexpr Duration kDropEvery = 100ms;
 
+/// A delay this far past max_delay is jumped back to the target at once. Only
+/// a player that stopped asking gets there: playing on, the delay grows no
+/// further than the target, at most max_delay.
+constexpr Duration kStalledPast = 100ms;
+
 }  // namespace
 
 JitterBuffer::JitterBuffer(Config config)
@@ -160,6 +165,15 @@ JitterBuffer::Next JitterBuffer::next(Timestamp now) {
 
     for (;;) {
         delay_ = now - cursor_ - *fastest_.least();
+        if (delay_ > config_.max_delay + kStalledPast) {
+            // What was made up before the stall is told by no frame now.
+            stats_.concealed += stats_.unexplained;
+            stats_.unexplained = Duration::zero();
+            const Duration jump = delay_ - target_;
+            cursor_ += jump;
+            stats_.skipped += jump;
+            delay_ = target_;
+        }
         // Frames the cursor went past while they waited (it cut silence, or
         // dropped a frame) are of no use now.
         while (!frames_.empty() && frames_.front().info.capture_time + kTolerance < cursor_) {

@@ -46,6 +46,9 @@ public:
     Duration silence = 0ms;
     /// (how long after the start, the floor from then on)
     std::vector<std::pair<Duration, Duration>> floors;
+    /// (how long after the start, how long the player then asks for nothing):
+    /// a device that stalled, frames arriving all the while.
+    std::vector<std::pair<Duration, Duration>> stalls;
 
     Timestamp capture_of(FrameNumber number) const {
         return kSent + frame * static_cast<int64_t>(number) +
@@ -66,7 +69,13 @@ public:
         Timestamp now = kReceived;
         auto next_arrival = arrivals.begin();
         auto next_floor = floors.begin();
+        auto next_stall = stalls.begin();
         while (now < kReceived + until) {
+            if (next_stall != stalls.end() && kReceived + next_stall->first <= now) {
+                now += next_stall->second;
+                ++next_stall;
+                continue;  // what came meanwhile is pushed before the next ask
+            }
             for (; next_floor != floors.end() && kReceived + next_floor->first <= now;
                  ++next_floor) {
                 buffer_.set_min_delay(next_floor->second);
@@ -300,6 +309,37 @@ TEST(JitterBufferTest, ADelayLongOverTargetCostsFramesWhereThereIsNoSilence) {
     const JitterBuffer::Stats& stats = sim.buffer().stats();
     EXPECT_GT(stats.dropped, 0u);
     EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
+}
+
+TEST(JitterBufferTest, APlayerThatStoppedAskingIsCaughtUpAtOnce) {
+    // A voice's buffer (200 ms lifetime, room for it in 10 ms frames), whose
+    // device stops pulling for 5 s — a headset the system moves the stream
+    // back to — while frames come on and run out of room.
+    Simulation sim({.max_delay = 200ms, .max_frames = 28});
+    sim.stalls = {{2s, 5s}};
+    sim.run(12s, 550);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_GE(stats.skipped, 4900ms);
+    EXPECT_LE(stats.skipped, 5100ms);
+    // The first frame played after the stall is one of then, not of 5 s
+    // before; the last plays too.
+    const auto resumed = std::ranges::find_if(sim.played, [](const Played& p) {
+        return p.kind == Kind::Frame && p.capture_time > kSent + 2s + 200ms;
+    });
+    ASSERT_NE(resumed, sim.played.end());
+    EXPECT_GE(resumed->capture_time, kSent + 7s - 100ms);
+    EXPECT_EQ(sim.frames_played().back(), 549u);
+    EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + 10ms);
+    // Nothing made up past the stall but its own frame's worth.
+    EXPECT_LE(stats.concealed, 100ms);
+}
+
+TEST(JitterBufferTest, AStallWithinMaxDelayIsWorkedOffAsBefore) {
+    Simulation sim({.max_delay = 200ms, .max_frames = 28});
+    sim.stalls = {{2s, 150ms}};
+    sim.run(10s, 450);
+    EXPECT_EQ(sim.buffer().stats().skipped, 0ms);
+    EXPECT_EQ(sim.frames_played().back(), 449u);
 }
 
 TEST(JitterBufferTest, DropsDuplicatesAndFramesPastTheirTime) {

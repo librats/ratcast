@@ -33,6 +33,11 @@
  *     too, by cutting it short.
  *     Only a delay well over target for a second together, in sound without
  *     silence, costs a frame: it is dropped.
+ *   - A delay far past max_delay — the player stopped asking for a while, as
+ *     a device does while the system moves it (a headset come back) — is
+ *     not worked off: what it holds is past its time, and frames lost to
+ *     the room it ran out of would be made up for as long as the delay
+ *     lasts, for good. The cursor jumps to the target at once instead.
  *   - A floor under the target (set_min_delay(): lip sync, when the pictures
  *     need longer than the sound) is pursued through sound too: a delay
  *     more than a frame short of it for a second together has a frame's worth
@@ -85,6 +90,9 @@ public:
         Duration silence{};     ///< DTX's silence, as long as it was played
         Duration expanded{};    ///< added to raise the delay
         Duration cut{};         ///< taken out of silence to lower it
+        /// Jumped over at once, the delay far past max_delay: the player
+        /// stopped asking for a while (a device that stalled, or moved).
+        Duration skipped{};
         /// Made up since the last frame played, while none was there: silence
         /// or a loss, which the next frame to come will tell (it goes to
         /// `silence` or `concealed` then). One come too late tells it up to
