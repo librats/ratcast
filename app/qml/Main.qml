@@ -2540,6 +2540,7 @@ ApplicationWindow {
         onShownChanged: if (shown) {
             if (!root.mobile)
                 draft.forceActiveFocus()
+            messages.following = true
             messages.positionViewAtEnd()
         }
 
@@ -2588,18 +2589,33 @@ ApplicationWindow {
                     id: messages
 
                     // At the newest: a message coming is followed; scrolled
-                    // up to read, the view stays.
+                    // up to read, the view stays. Only the user's own scrolling
+                    // decides which — a flick, a drag, the wheel, the bar: the
+                    // view's own moves (its messages measured as they come,
+                    // their pictures loaded, positionViewAtEnd() on estimates)
+                    // pass through places short of the end, and would stop it.
                     property bool following: true
                     // For the delegates, whose own `call` would hide the id.
                     readonly property CallController room: call
+
+                    function atEnd() {
+                        return originY + contentHeight + bottomMargin - contentY - height < 24
+                    }
+                    function follow() {
+                        if (following && !moving && !messagesBar.pressed)
+                            positionViewAtEnd()
+                    }
 
                     anchors.fill: parent
                     clip: true
                     model: call.chat
                     bottomMargin: 8
-                    onContentYChanged: following = atYEnd
-                    onCountChanged: if (following) Qt.callLater(positionViewAtEnd)
-                    ScrollBar.vertical: ScrollBar {}
+                    onMovementEnded: following = atEnd()
+                    onContentYChanged: if (messagesBar.pressed) following = atEnd()
+                    onCountChanged: Qt.callLater(follow)
+                    onContentHeightChanged: Qt.callLater(follow)
+                    onHeightChanged: Qt.callLater(follow)
+                    ScrollBar.vertical: ScrollBar { id: messagesBar }
 
                     delegate: MessageView {
                         required property string name
@@ -2732,7 +2748,12 @@ ApplicationWindow {
                         wrapMode: TextArea.Wrap
 
                         function send() {
-                            if (call.say(text)) clear()
+                            // One's own message is seen sent, wherever one read.
+                            if (call.say(text)) {
+                                clear()
+                                messages.following = true
+                                Qt.callLater(messages.follow)
+                            }
                         }
                         function sendOn(event) {
                             if (event.modifiers & Qt.ShiftModifier) {
