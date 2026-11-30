@@ -580,12 +580,20 @@
         <translation>Qual tela compartilhar?</translation>
     </message>
     <message>
+        <source>Share which window?</source>
+        <translation>Qual janela compartilhar?</translation>
+    </message>
+    <message>
         <source>%1 × %2, main</source>
         <translation>%1 × %2, principal</translation>
     </message>
     <message>
         <source>%1 × %2</source>
         <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>%1, %2 × %3</source>
+        <translation>%1, %2 × %3</translation>
     </message>
     <message>
         <source>Room</source>
@@ -1283,10 +1291,6 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>Não é possível usar o microfone (%1).</translation>
-    </message>
-    <message>
-        <source>This desktop cannot share a single window: share a screen instead.</source>
-        <translation>Esta área de trabalho não consegue compartilhar uma única janela: compartilhe uma tela.</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

@@ -860,8 +860,9 @@ void CallController::share(bool window, bool sound) {
 #endif
     // No data_dir: the desktop asks every time, as a room's member chooses
     // anew what to show. A choice kept would stand for the dialog for good.
-    // Where the desktop has no dialog (X11), the screens are offered here
-    // (screenChoices) and the dialog's thread waits for the answer.
+    // Where the desktop has no dialog (X11), the screens or the windows are
+    // offered here (screenChoices) and the dialog's thread waits for the
+    // answer.
     auto answer = std::make_shared<ScreenAnswer>();
     screen_answer_ = answer;
     config.choose = [this, generation = generation_, answer](
@@ -871,6 +872,8 @@ void CallController::share(bool window, bool sound) {
         for (const ScreenChoice& choice : choices) {
             offered.push_back(QVariantMap{
                 {QStringLiteral("name"), QString::fromStdString(choice.name)},
+                {QStringLiteral("window"), choice.window},
+                {QStringLiteral("program"), QString::fromStdString(choice.program)},
                 {QStringLiteral("x"), choice.x},
                 {QStringLiteral("y"), choice.y},
                 {QStringLiteral("width"), choice.width},
@@ -912,9 +915,7 @@ void CallController::share_opened(uint64_t generation, const ScreenShareConfig& 
     if (generation != generation_) return;  // left meanwhile
     set_choosing(false);
     if (!sources) {
-        if (sources.error() == Errc::Unsupported && config.window) {
-            set_notice(tr("This desktop cannot share a single window: share a screen instead."));
-        } else if (sources.error() != Errc::Cancelled) {
+        if (sources.error() != Errc::Cancelled) {
             set_notice(tr("The screen cannot be shared (%1).").arg(describe(sources.error())));
         }
         return;

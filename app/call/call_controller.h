@@ -193,8 +193,9 @@ class CallController : public QObject {
     Q_PROPERTY(bool sharing READ sharing NOTIFY sharingChanged)
     Q_PROPERTY(bool choosing READ choosing NOTIFY choosingChanged)
     /// While choosing, where the desktop has no dialog of its own (X11): the
-    /// screens to choose among, a map each — name, x, y, width, height,
-    /// primary —, answered by chooseScreen(); empty otherwise.
+    /// screens or the windows to choose among, a map each — name (a window's
+    /// title), window, program (a window's), x, y, width, height, primary —,
+    /// answered by chooseScreen(); empty otherwise.
     Q_PROPERTY(QVariantList screenChoices READ screenChoices NOTIFY screenChoicesChanged)
     /// How a share is sent: "auto" — at as many lines as the path and the
     /// computer carry, up to the screen's (SizeAdapter) —, "original" — the
@@ -351,7 +352,7 @@ public:
     /// Stop sharing; or, while the desktop's dialog is open, call it off,
     /// a share going on as it was.
     Q_INVOKABLE void stopSharing();
-    /// The screen of screenChoices at `index` shared; -1 (or one not there):
+    /// The one of screenChoices at `index` shared; -1 (or one not there):
     /// none, the choice called off as stopSharing() calls it off.
     Q_INVOKABLE void chooseScreen(int index);
     /// Watch the share of the member of `id`; "": none.

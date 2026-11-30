@@ -7,8 +7,8 @@
  * What is captured is the user's choice, made in the system's own picker —
  * on Linux the desktop portal's dialog, the only way under Wayland; under X11,
  * where most desktops have no portal that hands screens out, the application's
- * own among the screens (ScreenCaptureOptions::choose), each read from the X
- * server, and a window the portal's where there is one that does (GNOME's); on
+ * own (ScreenCaptureOptions::choose) among the screens or the windows, each
+ * read from the X server; on
  * Windows Windows.Graphics.Capture's, which offers screens and windows alike
  * whatever the options say; on macOS ScreenCaptureKit's, in an application
  * (a process with none captures the main screen); on Android MediaProjection's
@@ -19,7 +19,7 @@
  * A restore token from an earlier capture stands in for the picker: pass it
  * back to capture the same screen or window again without asking, where the
  * system supports that (GNOME and KDE do; under X11 a token names a screen by
- * its output, "HDMI-1"; on Windows a token names a screen by
+ * its output, "HDMI-1", a window by its program; on Windows a token names a screen by
  * its display, a window by its program and class; on macOS a screen by its
  * display's UUID, a window by its application, from macOS 15.2 on; Android
  * asks every time).
@@ -28,8 +28,9 @@
  * in, no faster than `max_frame_rate`. A compositor sends a picture only when
  * the screen changes, so a still screen sends none. The capture ends by
  * itself — the EndHandler hears it — when the window closes or the user stops
- * sharing from the desktop. Under X11 a screen is read at the frame rate,
- * still or not, and ends as it is unplugged.
+ * sharing from the desktop. Under X11 a screen or a window is read at the
+ * frame rate, still or not — a window hidden behind others too, one minimised
+ * sending nothing until it is back —, a screen ending as it is unplugged.
  */
 
 #include <cstddef>
@@ -47,12 +48,16 @@
 
 namespace ratcast {
 
-/// A screen the application offers the user itself, where the system has no
-/// picker of its own (Linux under X11).
+/// A screen or a window the application offers the user itself, where the
+/// system has no picker of its own (Linux under X11).
 struct ScreenChoice {
     std::string token = {};  ///< a restore token for it: captured unasked
-    std::string name = {};   ///< as the system names it: "HDMI-1"
-    int32_t x = 0;           ///< where it is on the desktop
+    /// As the system names it: a screen by its output, "HDMI-1"; a window
+    /// by its title.
+    std::string name = {};
+    bool window = false;
+    std::string program = {};  ///< a window's, as it names itself: "Firefox"
+    int32_t x = 0;             ///< where it is on the desktop
     int32_t y = 0;
     uint32_t width = 0;
     uint32_t height = 0;
@@ -94,8 +99,9 @@ struct ScreenCaptureOptions {
     std::string restore_token;
 
     /// Where the system has no picker of its own (Linux under X11), what
-    /// chooses among the screens; none: the primary one. A restore token
-    /// naming one that is there stands for it.
+    /// chooses among the screens — or the windows, `monitors` false —;
+    /// none: the primary screen, the top window. A restore token naming one
+    /// that is there stands for it.
     ScreenChooser choose;
 };
 
@@ -108,9 +114,8 @@ public:
 
 /// Let the user choose a screen or window and get ready to capture it. Fails
 /// with Cancelled when the user declined or `stop` was requested, Unavailable
-/// when this system cannot capture the screen, Unsupported for a window where
-/// it captures only screens (X11 with no portal for now), InvalidArgument for
-/// options that offer nothing to choose.
+/// when this system cannot capture the screen (or there is no window to),
+/// InvalidArgument for options that offer nothing to choose.
 Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOptions& options,
                                                            std::stop_token stop = {});
 

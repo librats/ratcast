@@ -1,11 +1,13 @@
 // The capture's thread holds a connection of its own to the X server, opened
 // as it starts: XCB's connections may be shared between threads, but one per
-// reader keeps its requests and replies apart from anything else's.
+// reader keeps its requests and replies apart from anything else's, and a
+// window's redirection goes with it.
 
 #include "linux/x11_capture.h"
 
 #include <sys/ipc.h>
 #include <sys/shm.h>
+#include <xcb/composite.h>
 #include <xcb/randr.h>
 #include <xcb/shm.h>
 #include <xcb/xcb.h>
@@ -14,7 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <cstring>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -22,6 +24,8 @@
 #include <thread>
 #include <utility>
 
+#include "linux/x11_windows.h"
+#include "linux/xcb.h"
 #include "ratcast/engine/video_convert.h"
 #include "sleeper.h"
 
@@ -30,107 +34,26 @@
 namespace ratcast::x11 {
 namespace {
 
+using std::chrono::steady_clock;
+using xcb::Connection;
+using xcb::reply;
+using xcb::Reply;
+
 /// What a monitor's restore token starts with; its output's name follows.
-constexpr std::string_view kTokenPrefix = "x11-monitor:";
-/// How often a capture looks for its monitor again, in case it moved.
+constexpr std::string_view kMonitorToken = "x11-monitor:";
+/// What a window's starts with; its program's name follows.
+constexpr std::string_view kWindowToken = "x11-window:";
+/// How often a capture looks for its monitor again, in case it moved, and
+/// for a window's shadow, which it may change (maximised, it has none).
 constexpr auto kRecheckEvery = std::chrono::seconds(1);
 /// The frame rate when none is set: X11 sends no picture by itself.
 constexpr uint32_t kDefaultFrameRate = 60;
 
-/// A reply XCB allocated, freed with free() as it asks.
-struct FreeDeleter {
-    void operator()(void* reply) const noexcept { std::free(reply); }
-};
-template <typename T>
-using Reply = std::unique_ptr<T, FreeDeleter>;
+// X11's errors that say a window is not there.
+constexpr uint8_t kBadWindow = 3;
+constexpr uint8_t kBadDrawable = 9;
 
-/// The reply to the request of `cookie`, through XCB's `get`; none where the
-/// server answered with an error, which is let go here: never left to the
-/// event queue, which nothing reads.
-template <typename T, typename Cookie>
-Reply<T> reply(xcb_connection_t* connection, Cookie cookie,
-               T* (*get)(xcb_connection_t*, Cookie, xcb_generic_error_t**)) {
-    xcb_generic_error_t* error = nullptr;
-    Reply<T> answer(get(connection, cookie, &error));
-    std::free(error);
-    return answer;
-}
-
-/// A connection to the display named by DISPLAY, and its screen.
-class Connection {
-public:
-    /// Fails with Unavailable when the display cannot be reached.
-    static Result<Connection> open() {
-        int number = 0;
-        xcb_connection_t* connection = xcb_connect(nullptr, &number);
-        Connection opened(connection);  // disconnected on any return
-        if (xcb_connection_has_error(connection)) {
-            LOG_WARN("engine", "cannot connect to the X server");
-            return fail(Errc::Unavailable);
-        }
-        xcb_screen_iterator_t screens = xcb_setup_roots_iterator(xcb_get_setup(connection));
-        for (int i = 0; i < number && screens.rem; ++i) xcb_screen_next(&screens);
-        if (!screens.rem) return fail(Errc::Unavailable);
-        opened.screen_ = screens.data;
-        return opened;
-    }
-
-    xcb_connection_t* get() const noexcept { return connection_.get(); }
-    const xcb_screen_t& screen() const noexcept { return *screen_; }
-    xcb_window_t root() const noexcept { return screen_->root; }
-    bool broken() const noexcept { return xcb_connection_has_error(get()) != 0; }
-
-    /// Whether the extension is there, as the server said when asked.
-    bool has(xcb_extension_t* extension) const {
-        const xcb_query_extension_reply_t* reply = xcb_get_extension_data(get(), extension);
-        return reply && reply->present;
-    }
-
-    /// Whether the screen's pixels read as BGRx: 32 bits each, little
-    /// endian, red, green and blue in the low three bytes from the top.
-    bool reads_bgrx() const {
-        const xcb_setup_t* setup = xcb_get_setup(get());
-        if (setup->image_byte_order != XCB_IMAGE_ORDER_LSB_FIRST) return false;
-        bool packed = false;
-        for (xcb_format_iterator_t formats = xcb_setup_pixmap_formats_iterator(setup); formats.rem;
-             xcb_format_next(&formats)) {
-            if (formats.data->depth == screen_->root_depth) {
-                packed = formats.data->bits_per_pixel == 32 && formats.data->scanline_pad == 32;
-            }
-        }
-        if (!packed) return false;
-        for (xcb_depth_iterator_t depths = xcb_screen_allowed_depths_iterator(screen_); depths.rem;
-             xcb_depth_next(&depths)) {
-            for (xcb_visualtype_iterator_t visuals = xcb_depth_visuals_iterator(depths.data);
-                 visuals.rem; xcb_visualtype_next(&visuals)) {
-                const xcb_visualtype_t& visual = *visuals.data;
-                if (visual.visual_id != screen_->root_visual) continue;
-                return visual.red_mask == 0xff0000 && visual.green_mask == 0xff00 &&
-                       visual.blue_mask == 0xff;
-            }
-        }
-        return false;
-    }
-
-private:
-    struct Disconnect {
-        void operator()(xcb_connection_t* connection) const noexcept { xcb_disconnect(connection); }
-    };
-
-    explicit Connection(xcb_connection_t* connection) : connection_(connection) {}
-
-    std::unique_ptr<xcb_connection_t, Disconnect> connection_;
-    const xcb_screen_t* screen_ = nullptr;
-};
-
-/// The name of `atom`; empty if the server says none.
-std::string atom_name(const Connection& connection, xcb_atom_t atom) {
-    const auto name =
-        reply(connection.get(), xcb_get_atom_name(connection.get(), atom), xcb_get_atom_name_reply);
-    if (!name) return {};
-    return {xcb_get_atom_name_name(name.get()),
-            static_cast<size_t>(xcb_get_atom_name_name_length(name.get()))};
-}
+// ── Monitors ────────────────────────────────────────────────────────────────
 
 /// The screen's size as it is now: the setup's is that of when we connected.
 std::pair<uint32_t, uint32_t> screen_size(const Connection& connection) {
@@ -166,7 +89,7 @@ std::vector<ScreenChoice> randr_monitors(const Connection& connection, uint32_t 
         const int32_t bottom = std::min<int32_t>(info.y + info.height, int32_t(screen_height));
         if (right <= left || bottom <= top) continue;
         ScreenChoice monitor;
-        monitor.name = atom_name(connection, info.name);
+        monitor.name = xcb::atom_name(connection, info.name);
         if (monitor.name.empty()) monitor.name = "monitor " + std::to_string(monitors.size() + 1);
         monitor.x = left;
         monitor.y = top;
@@ -185,7 +108,9 @@ std::vector<ScreenChoice> monitors_of(const Connection& connection) {
     if (monitors.empty()) {
         monitors.push_back({.name = "screen", .width = width, .height = height, .primary = true});
     }
-    for (ScreenChoice& monitor : monitors) monitor.token = std::string(kTokenPrefix) + monitor.name;
+    for (ScreenChoice& monitor : monitors) {
+        monitor.token = std::string(kMonitorToken) + monitor.name;
+    }
     return monitors;
 }
 
@@ -195,10 +120,41 @@ const ScreenChoice* find_monitor(const std::vector<ScreenChoice>& monitors, std:
     return found == monitors.end() ? nullptr : &*found;
 }
 
+// ── Windows ─────────────────────────────────────────────────────────────────
+
+/// A window as the user chooses among them.
+ScreenChoice choice_of(const WindowInfo& info) {
+    return {
+        .token = info.program.empty() ? std::string() : std::string(kWindowToken) + info.program,
+        .name = info.title,
+        .window = true,
+        .program = info.program,
+        .x = info.x,
+        .y = info.y,
+        .width = info.width,
+        .height = info.height,
+    };
+}
+
+// ── Reading ─────────────────────────────────────────────────────────────────
+
+/// Where a picture is read from, as things are now.
+struct Area {
+    xcb_drawable_t drawable = XCB_NONE;
+    int32_t x = 0;  ///< within the drawable
+    int32_t y = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    int32_t screen_x = 0;  ///< where its top left is on the screen: for the pointer
+    int32_t screen_y = 0;
+
+    friend bool operator==(const Area&, const Area&) = default;
+};
+
 /// Memory shared with the X server, which it writes pictures into.
 class SharedSegment {
 public:
-    SharedSegment(xcb_connection_t* connection) : connection_(connection) {}
+    explicit SharedSegment(xcb_connection_t* connection) : connection_(connection) {}
     SharedSegment(const SharedSegment&) = delete;
     SharedSegment& operator=(const SharedSegment&) = delete;
     ~SharedSegment() { release(); }
@@ -248,7 +204,7 @@ private:
     size_t size_ = 0;
 };
 
-/// The pointer's image drawn over a BGRx picture of the screen's part at
+/// The pointer's image drawn over a BGRx picture of what is on the screen at
 /// (`left`, `top`): its pixels are ARGB, premultiplied.
 void draw_pointer(const xcb_xfixes_get_cursor_image_reply_t& pointer, uint8_t* pixels,
                   size_t stride, int32_t left, int32_t top, uint32_t width, uint32_t height) {
@@ -278,7 +234,7 @@ void draw_pointer(const xcb_xfixes_get_cursor_image_reply_t& pointer, uint8_t* p
     }
 }
 
-/// What reads a monitor's pictures, on the capture's thread.
+/// What reads the pictures, on the capture's thread.
 class Reader {
 public:
     /// Fails with Unavailable when the display cannot be reached or read.
@@ -304,11 +260,12 @@ public:
 
     const Connection& connection() const noexcept { return connection_; }
 
-    /// The monitor's part of the screen as it is now; none when the server
-    /// would not give it (it moved off the screen, the screen shrank).
-    std::optional<VideoFrame> read(const ScreenChoice& monitor, Timestamp now) {
-        uint32_t width = monitor.width;
-        uint32_t height = monitor.height;
+    /// The picture of `area` as it is now; none when the server would not
+    /// give it (the monitor moved off the screen, the window is minimised or
+    /// smaller than it was).
+    std::optional<VideoFrame> read(const Area& area, Timestamp now) {
+        uint32_t width = area.width;
+        uint32_t height = area.height;
         if (format_ != PixelFormat::BGRA) {  // 4:2:0 wants even sizes
             width &= ~1u;
             height &= ~1u;
@@ -323,18 +280,17 @@ public:
 
         xcb_connection_t* c = connection_.get();
         // Both asked at once: one round trip for the two.
-        const auto x = int16_t(monitor.x);
-        const auto y = int16_t(monitor.y);
+        const auto x = int16_t(area.x);
+        const auto y = int16_t(area.y);
         const auto w = uint16_t(width);
         const auto h = uint16_t(height);
         xcb_shm_get_image_cookie_t shared_image{};
         xcb_get_image_cookie_t image{};
         if (shared_) {
-            shared_image = xcb_shm_get_image(c, connection_.root(), x, y, w, h, ~0u,
+            shared_image = xcb_shm_get_image(c, area.drawable, x, y, w, h, ~0u,
                                              XCB_IMAGE_FORMAT_Z_PIXMAP, segment_.segment(), 0);
         } else {
-            image =
-                xcb_get_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, connection_.root(), x, y, w, h, ~0u);
+            image = xcb_get_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, area.drawable, x, y, w, h, ~0u);
         }
         std::optional<xcb_xfixes_get_cursor_image_cookie_t> pointer;
         if (pointer_) pointer = xcb_xfixes_get_cursor_image(c);
@@ -354,7 +310,8 @@ public:
         if (!pixels) return std::nullopt;
 
         if (pointer_reply) {
-            draw_pointer(*pointer_reply, pixels, stride, monitor.x, monitor.y, width, height);
+            draw_pointer(*pointer_reply, pixels, stride, area.screen_x, area.screen_y, width,
+                         height);
         }
         const VideoFrame::Plane plane{pixels, stride};
         const VideoFrame view(PixelFormat::BGRA, width, height, {&plane, 1}, nullptr, now);
@@ -378,25 +335,184 @@ private:
     bool pointer_ = false;  ///< drawing the pointer in
 };
 
-class MonitorCapture final : public ScreenCapture {
+// ── What is followed ────────────────────────────────────────────────────────
+
+/// A monitor or a window, followed as it moves, on the capture's thread.
+class Target {
 public:
-    MonitorCapture(ScreenChoice monitor, const ScreenCaptureOptions& options, Clock& clock)
-        : monitor_(std::move(monitor)), options_(options), clock_(clock) {
+    enum class Change : uint8_t { None, Moved, Gone };
+
+    virtual ~Target() = default;
+
+    /// Ready to be read on the capture's connection; fails when it cannot be.
+    virtual Result<void> prepare(const Connection& connection) = 0;
+    /// Where it is after a read, `read` whether that gave a picture.
+    virtual Change follow(const Connection& connection, bool read,
+                          steady_clock::time_point now) = 0;
+
+    const Area& area() const noexcept { return area_; }
+
+protected:
+    Area area_;
+};
+
+class MonitorTarget final : public Target {
+public:
+    explicit MonitorTarget(ScreenChoice monitor) : monitor_(std::move(monitor)) {}
+
+    Result<void> prepare(const Connection& connection) override {
+        place(connection);
+        recheck_ = steady_clock::now() + kRecheckEvery;
+        return {};
+    }
+
+    Change follow(const Connection& connection, bool read, steady_clock::time_point now) override {
+        if (read && now < recheck_) return Change::None;
+        recheck_ = now + kRecheckEvery;
+        const std::vector<ScreenChoice> monitors = monitors_of(connection);
+        const ScreenChoice* found = find_monitor(monitors, monitor_.name);
+        if (!found) return Change::Gone;
+        if (found->x == monitor_.x && found->y == monitor_.y && found->width == monitor_.width &&
+            found->height == monitor_.height) {
+            return Change::None;
+        }
+        monitor_ = *found;
+        place(connection);
+        return Change::Moved;
+    }
+
+private:
+    void place(const Connection& connection) {
+        area_ = {.drawable = connection.root(),
+                 .x = monitor_.x,
+                 .y = monitor_.y,
+                 .width = monitor_.width,
+                 .height = monitor_.height,
+                 .screen_x = monitor_.x,
+                 .screen_y = monitor_.y};
+    }
+
+    ScreenChoice monitor_;
+    steady_clock::time_point recheck_;
+};
+
+class WindowTarget final : public Target {
+public:
+    explicit WindowTarget(xcb_window_t window) : window_(window) {}
+
+    Result<void> prepare(const Connection& connection) override {
+        xcb_connection_t* c = connection.get();
+        const auto attributes =
+            reply(c, xcb_get_window_attributes(c, window_), xcb_get_window_attributes_reply);
+        const auto geometry = reply(c, xcb_get_geometry(c, window_), xcb_get_geometry_reply);
+        if (!attributes || !geometry) {
+            LOG_WARN("engine", "the window to capture is gone");
+            return fail(Errc::Unavailable);
+        }
+        if (!connection.reads_bgrx(attributes->visual, geometry->depth)) {
+            LOG_WARN("engine", "the window's pixels (depth " << int(geometry->depth)
+                                                             << ") are not BGRx: cannot read them");
+            return fail(Errc::Unavailable);
+        }
+        // Its frame's picture kept apart: the window all there whatever is
+        // over it, for as long as this connection lasts.
+        if (connection.has(&xcb_composite_id)) {
+            const auto version =
+                reply(c, xcb_composite_query_version(c, 0, 4), xcb_composite_query_version_reply);
+            const Reply<xcb_generic_error_t> refused(xcb_request_check(
+                c, xcb_composite_redirect_window_checked(c, toplevel_of(connection, window_),
+                                                         XCB_COMPOSITE_REDIRECT_AUTOMATIC)));
+            if (!version || refused) {
+                LOG_INFO("engine", "the window is read as it shows: Composite would not keep it");
+            }
+        } else {
+            LOG_INFO("engine", "the window is read as it shows: the X server has no Composite");
+        }
+        shadow_ = frame_extents(connection, window_);
+        recheck_ = steady_clock::now() + kRecheckEvery;
+        if (locate(connection) == Change::Gone) return fail(Errc::Unavailable);
+        return {};
+    }
+
+    Change follow(const Connection& connection, bool, steady_clock::time_point now) override {
+        if (now >= recheck_) {
+            shadow_ = frame_extents(connection, window_);
+            recheck_ = now + kRecheckEvery;
+        }
+        return locate(connection);
+    }
+
+private:
+    /// Its size and place now: both asked at once.
+    Change locate(const Connection& connection) {
+        xcb_connection_t* c = connection.get();
+        const xcb_get_geometry_cookie_t geometry_asked = xcb_get_geometry(c, window_);
+        const xcb_translate_coordinates_cookie_t position_asked =
+            xcb_translate_coordinates(c, window_, connection.root(), 0, 0);
+        uint8_t error = 0;
+        const auto geometry = reply(c, geometry_asked, xcb_get_geometry_reply, &error);
+        const auto position = reply(c, position_asked, xcb_translate_coordinates_reply);
+        if (!geometry) {
+            return error == kBadWindow || error == kBadDrawable ? Change::Gone : Change::None;
+        }
+        if (!position) return Change::None;
+        Area area{.drawable = window_};
+        if (shadow_.left + shadow_.right < geometry->width &&
+            shadow_.top + shadow_.bottom < geometry->height) {
+            area.x = int32_t(shadow_.left);
+            area.y = int32_t(shadow_.top);
+            area.width = geometry->width - shadow_.left - shadow_.right;
+            area.height = geometry->height - shadow_.top - shadow_.bottom;
+        } else {
+            area.width = geometry->width;
+            area.height = geometry->height;
+        }
+        area.screen_x = position->dst_x + area.x;
+        area.screen_y = position->dst_y + area.y;
+        if (area == area_) return Change::None;
+        const bool resized = area.width != area_.width || area.height != area_.height;
+        area_ = area;
+        return resized ? Change::Moved : Change::None;  // moved alone: only the pointer cares
+    }
+
+    const xcb_window_t window_;
+    FrameExtents shadow_;
+    steady_clock::time_point recheck_;
+};
+
+// ── The capture ─────────────────────────────────────────────────────────────
+
+class X11Capture final : public ScreenCapture {
+public:
+    using MakeTarget = std::function<std::unique_ptr<Target>()>;
+
+    X11Capture(std::string name, std::string token, MakeTarget make,
+               const ScreenCaptureOptions& options, Clock& clock)
+        : name_(std::move(name)),
+          token_(std::move(token)),
+          make_(std::move(make)),
+          options_(options),
+          clock_(clock) {
         options_.choose = {};  // asked already
         if (options_.max_frame_rate == 0) options_.max_frame_rate = kDefaultFrameRate;
     }
-    ~MonitorCapture() override { stop(); }
+    ~X11Capture() override { stop(); }
 
     Result<void> start(Sink sink, EndHandler ended) override {
         std::lock_guard lock(mutex_);
         if (thread_.joinable()) return fail(Errc::InvalidArgument);
         Result<std::unique_ptr<Reader>> reader = Reader::open(options_);
         if (!reader) return fail(reader.error());
-        LOG_INFO("engine", "capturing " << monitor_.name << " from the X server, " << monitor_.width
-                                        << "x" << monitor_.height);
-        thread_ = std::jthread([this, reader = std::move(*reader), sink = std::move(sink),
+        std::unique_ptr<Target> target = make_();
+        if (Result<void> prepared = target->prepare((*reader)->connection()); !prepared) {
+            return prepared;
+        }
+        LOG_INFO("engine", "capturing " << name_ << " from the X server, " << target->area().width
+                                        << "x" << target->area().height);
+        thread_ = std::jthread([this, reader = std::move(*reader), target = std::move(target),
+                                sink = std::move(sink),
                                 ended = std::move(ended)](std::stop_token stop) mutable {
-            run(*reader, sink, ended, stop);
+            run(*reader, *target, sink, ended, stop);
         });
         return {};
     }
@@ -409,52 +525,42 @@ public:
         thread_ = {};
     }
 
-    const std::string& restore_token() const noexcept override { return monitor_.token; }
+    const std::string& restore_token() const noexcept override { return token_; }
 
 private:
-    void run(Reader& reader, const Sink& sink, const EndHandler& ended, std::stop_token stop) {
-        using std::chrono::steady_clock;
+    void run(Reader& reader, Target& target, const Sink& sink, const EndHandler& ended,
+             std::stop_token stop) {
         const auto interval = std::chrono::duration_cast<steady_clock::duration>(
             std::chrono::duration<double>(1.0 / options_.max_frame_rate));
-        // The monitor where it is now; its name and token stay.
-        ScreenChoice monitor = monitor_;
         Sleeper sleeper;
         steady_clock::time_point next = steady_clock::now();
-        steady_clock::time_point recheck = next + kRecheckEvery;
-        bool failing = false;  ///< reads failing: said once
+        bool failing = false;  ///< reads giving nothing: said once
         const auto end = [&](Result<void> outcome) {
             if (ended) ended(std::move(outcome));
         };
 
         while (!stop.stop_requested()) {
-            std::optional<VideoFrame> picture = reader.read(monitor, clock_.now());
+            std::optional<VideoFrame> picture = reader.read(target.area(), clock_.now());
+            const Target::Change change =
+                target.follow(reader.connection(), picture.has_value(), steady_clock::now());
             if (reader.connection().broken()) {
-                LOG_WARN("engine", "the X server went: the screen's capture ends");
+                LOG_WARN("engine", "the X server went: the capture of " << name_ << " ends");
                 return end(fail(Errc::Unavailable));
             }
-            const steady_clock::time_point now = steady_clock::now();
-            bool moved = false;
-            if (!picture || now >= recheck) {
-                const std::vector<ScreenChoice> monitors = monitors_of(reader.connection());
-                const ScreenChoice* found = find_monitor(monitors, monitor.name);
-                if (!found) {
-                    LOG_INFO("engine", "the screen " << monitor.name << " went: its capture ends");
-                    return end({});
-                }
-                if (found->x != monitor.x || found->y != monitor.y ||
-                    found->width != monitor.width || found->height != monitor.height) {
-                    LOG_INFO("engine", "the screen " << monitor.name << " is now " << found->width
-                                                     << "x" << found->height);
-                    monitor = *found;
-                    moved = true;
-                }
-                recheck = now + kRecheckEvery;
+            if (change == Target::Change::Gone) {
+                LOG_INFO("engine", name_ << " went: its capture ends");
+                return end({});
+            }
+            if (change == Target::Change::Moved) {
+                LOG_INFO("engine",
+                         name_ << " is now " << target.area().width << "x" << target.area().height);
             }
             if (picture) {
                 failing = false;
                 sink(std::move(*picture));
-            } else if (!moved && !failing) {  // where it is, and still none
-                LOG_WARN("engine", "the X server gave no picture of " << monitor.name);
+            } else if (change == Target::Change::None && !failing) {
+                // Where it was, and still none: a window minimised.
+                LOG_INFO("engine", "the X server gives no picture of " << name_ << " for now");
                 failing = true;
             }
             // Due on the grid while the sink keeps up; from now on when it
@@ -464,12 +570,44 @@ private:
         }
     }
 
-    const ScreenChoice monitor_;  ///< as chosen
+    const std::string name_;   ///< for the log
+    const std::string token_;  ///< its restore token
+    const MakeTarget make_;    ///< a target anew each start
     ScreenCaptureOptions options_;
     Clock& clock_;
     std::mutex mutex_;  ///< serialises start() and stop()
     std::jthread thread_;
 };
+
+/// The one of `choices` that `options` chooses: what its token names (with
+/// `matches`), else what its chooser picks, else `fallback`'s. None when the
+/// user declined or `stop` was requested.
+Result<size_t> choose(const std::vector<ScreenChoice>& choices, const ScreenCaptureOptions& options,
+                      std::stop_token stop, size_t fallback) {
+    if (!options.restore_token.empty()) {
+        const auto named = std::ranges::find(choices, options.restore_token, &ScreenChoice::token);
+        if (named != choices.end()) return size_t(named - choices.begin());
+    }
+    if (options.choose && choices.size() > 1) {
+        const std::optional<size_t> index = options.choose(choices, stop);
+        if (stop.stop_requested() || !index) return fail(Errc::Cancelled);
+        if (*index >= choices.size()) return fail(Errc::InvalidArgument);
+        return *index;
+    }
+    return fallback;
+}
+
+/// A connection to a display whose pixels can be read.
+Result<Connection> open_readable(std::stop_token stop) {
+    if (stop.stop_requested()) return fail(Errc::Cancelled);
+    Result<Connection> connection = Connection::open();
+    if (!connection) return fail(connection.error());
+    if (!connection->reads_bgrx()) {
+        LOG_WARN("engine", "the X server's pixels are not 32-bit BGRx: cannot read them");
+        return fail(Errc::Unavailable);
+    }
+    return connection;
+}
 
 }  // namespace
 
@@ -485,36 +623,56 @@ Result<std::vector<ScreenChoice>> list_monitors() {
     return monitors_of(*connection);
 }
 
-Result<std::unique_ptr<ScreenCapture>> open_monitor(const ScreenCaptureOptions& options,
-                                                    std::stop_token stop, Clock& clock) {
-    if (stop.stop_requested()) return fail(Errc::Cancelled);
+Result<std::vector<ScreenChoice>> list_windows() {
     Result<Connection> connection = Connection::open();
     if (!connection) return fail(connection.error());
-    if (!connection->reads_bgrx()) {
-        LOG_WARN("engine", "the X server's pixels are not 32-bit BGRx: cannot read them");
+    std::vector<ScreenChoice> choices;
+    for (const WindowInfo& window : x11::list_windows(*connection)) {
+        choices.push_back(choice_of(window));
+    }
+    return choices;
+}
+
+Result<std::unique_ptr<ScreenCapture>> open_monitor(const ScreenCaptureOptions& options,
+                                                    std::stop_token stop, Clock& clock) {
+    Result<Connection> connection = open_readable(stop);
+    if (!connection) return fail(connection.error());
+    const std::vector<ScreenChoice> monitors = monitors_of(*connection);
+    const auto primary = std::ranges::find_if(monitors, &ScreenChoice::primary);
+    const Result<size_t> index =
+        choose(monitors, options, stop,
+               primary != monitors.end() ? size_t(primary - monitors.begin()) : 0);
+    if (!index) return fail(index.error());
+    const ScreenChoice& chosen = monitors[*index];
+    LOG_INFO("engine", "the screen " << chosen.name << " chosen, of " << monitors.size()
+                                     << " the X server has");
+    return std::unique_ptr<ScreenCapture>(std::make_unique<X11Capture>(
+        "the screen " + chosen.name, chosen.token,
+        [chosen] { return std::make_unique<MonitorTarget>(chosen); }, options, clock));
+}
+
+Result<std::unique_ptr<ScreenCapture>> open_window(const ScreenCaptureOptions& options,
+                                                   std::stop_token stop, Clock& clock) {
+    Result<Connection> connection = open_readable(stop);
+    if (!connection) return fail(connection.error());
+    const std::vector<WindowInfo> windows = x11::list_windows(*connection);
+    if (windows.empty()) {
+        LOG_WARN("engine", "the X server has no window to capture");
         return fail(Errc::Unavailable);
     }
-    const std::vector<ScreenChoice> monitors = monitors_of(*connection);
-
-    const ScreenChoice* chosen = nullptr;
-    if (options.restore_token.starts_with(kTokenPrefix)) {
-        chosen = find_monitor(monitors,
-                              std::string_view(options.restore_token).substr(kTokenPrefix.size()));
-    }
-    if (!chosen && options.choose && monitors.size() > 1) {
-        const std::optional<size_t> index = options.choose(monitors, stop);
-        if (stop.stop_requested() || !index) return fail(Errc::Cancelled);
-        if (*index >= monitors.size()) return fail(Errc::InvalidArgument);
-        chosen = &monitors[*index];
-    }
-    if (!chosen) {
-        const auto primary = std::ranges::find_if(monitors, &ScreenChoice::primary);
-        chosen = primary != monitors.end() ? &*primary : &monitors.front();
-    }
-    LOG_INFO("engine", "the screen " << chosen->name << " chosen, of " << monitors.size()
-                                     << " the X server has");
-    return std::unique_ptr<ScreenCapture>(
-        std::make_unique<MonitorCapture>(*chosen, options, clock));
+    std::vector<ScreenChoice> choices;
+    for (const WindowInfo& window : windows) choices.push_back(choice_of(window));
+    const Result<size_t> index = choose(choices, options, stop, 0);  // the top one
+    if (!index) return fail(index.error());
+    const WindowInfo& chosen = windows[*index];
+    // The title stays out of the log: it may say what the user would not.
+    LOG_INFO("engine", "a window of " << (chosen.program.empty() ? "a program" : chosen.program)
+                                      << " chosen, of " << windows.size() << " the X server has");
+    const xcb_window_t window = chosen.window;
+    return std::unique_ptr<ScreenCapture>(std::make_unique<X11Capture>(
+        "a window of " + (chosen.program.empty() ? std::string("a program") : chosen.program),
+        choices[*index].token, [window] { return std::make_unique<WindowTarget>(window); }, options,
+        clock));
 }
 
 }  // namespace ratcast::x11

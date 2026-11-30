@@ -580,12 +580,20 @@
         <translation>共享哪个屏幕？</translation>
     </message>
     <message>
+        <source>Share which window?</source>
+        <translation>共享哪个窗口？</translation>
+    </message>
+    <message>
         <source>%1 × %2, main</source>
         <translation>%1 × %2，主屏幕</translation>
     </message>
     <message>
         <source>%1 × %2</source>
         <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>%1, %2 × %3</source>
+        <translation>%1，%2 × %3</translation>
     </message>
     <message>
         <source>Room</source>
@@ -1283,10 +1291,6 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>无法使用麦克风（%1）。</translation>
-    </message>
-    <message>
-        <source>This desktop cannot share a single window: share a screen instead.</source>
-        <translation>此桌面无法单独共享窗口，请改为共享整个屏幕。</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

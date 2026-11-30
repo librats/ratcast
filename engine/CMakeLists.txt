@@ -97,9 +97,14 @@ if(RATCAST_PIPEWIRE_FOUND)
         src/linux/screen_capture.cpp
     )
     target_link_libraries(ratcast_engine PRIVATE ratcast::pipewire ratcast::gio)
-    # A screen under X11, where most desktops have no portal that casts.
+    # A screen or a window under X11, where most desktops have no portal that
+    # casts.
     if(RATCAST_X11_FOUND)
-        target_sources(ratcast_engine PRIVATE src/linux/x11_capture.cpp)
+        target_sources(ratcast_engine PRIVATE
+            src/linux/x11_capture.cpp
+            src/linux/x11_windows.cpp
+            src/linux/xcb.cpp
+        )
         target_link_libraries(ratcast_engine PRIVATE ratcast::xcb)
     else()
         target_sources(ratcast_engine PRIVATE src/linux/x11_capture_unavailable.cpp)

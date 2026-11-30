@@ -580,12 +580,20 @@
         <translation>कौन-सी स्क्रीन शेयर करें?</translation>
     </message>
     <message>
+        <source>Share which window?</source>
+        <translation>कौन-सी विंडो शेयर करें?</translation>
+    </message>
+    <message>
         <source>%1 × %2, main</source>
         <translation>%1 × %2, मुख्य</translation>
     </message>
     <message>
         <source>%1 × %2</source>
         <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>%1, %2 × %3</source>
+        <translation>%1, %2 × %3</translation>
     </message>
     <message>
         <source>Room</source>
@@ -1283,10 +1291,6 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>माइक्रोफ़ोन इस्तेमाल नहीं हो सकता (%1)।</translation>
-    </message>
-    <message>
-        <source>This desktop cannot share a single window: share a screen instead.</source>
-        <translation>यह डेस्कटॉप अकेली विंडो शेयर नहीं कर सकता: इसकी जगह स्क्रीन शेयर करें।</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

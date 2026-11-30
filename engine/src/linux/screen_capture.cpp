@@ -1,16 +1,13 @@
 // Screen capture on Linux: the portal grants a PipeWire node, which
 // pipewire::Capture then reads. The cast lives as long as the capture does.
-// Under X11 a screen is read from the X server instead — most desktops there
-// have no portal that casts — and a window is the portal's where one casts
-// them.
+// Under X11 a screen or a window is read from the X server instead: most
+// desktops there have no portal that casts.
 
 #include "ratcast/engine/screen_capture.h"
 
 #include "linux/pipewire_capture.h"
 #include "linux/portal.h"
 #include "linux/x11_capture.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace {
@@ -50,11 +47,8 @@ Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOp
                                                            std::stop_token stop) {
     if (!options.monitors && !options.windows) return fail(Errc::InvalidArgument);
     if (x11::session()) {
-        if (options.monitors) return x11::open_monitor(options, std::move(stop));
-        if (!portal::screen_cast_sources().windows) {
-            LOG_WARN("engine", "a window cannot be captured under X11 with no portal that casts");
-            return fail(Errc::Unsupported);
-        }
+        return options.monitors ? x11::open_monitor(options, std::move(stop))
+                                : x11::open_window(options, std::move(stop));
     }
     portal::ScreenCastRequest request;
     request.monitors = options.monitors;

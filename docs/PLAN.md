@@ -790,12 +790,24 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     side: the application's (`ScreenCaptureOptions::choose`, `ScreenShareConfig::choose`), asked
     on the opening thread, which waits on it as on the portal's dialog; none, the primary
     monitor (`ratcast-send`). The app lays the screens out as they stand on the desktop
-    (`CallController::screenChoices`, `chooseScreen()`), a single screen shared unasked. A window
-    under X11 is still the portal's where one casts them (GNOME's), else Unsupported, the user
-    told to share a screen. Tested against an Xvfb of the tests' own: its monitors made by
-    SetMonitor, its root painted and read back, the pointer, a monitor moved and unplugged.
-  - **(b) Windows**: XComposite (a window's own pixmap, behind others too), named by its
-    `WM_CLASS`; XDamage, so that a still screen sends nothing as a compositor's does.
+    (`CallController::screenChoices`, `chooseScreen()`), a single screen shared unasked. Tested
+    against an Xvfb of the tests' own: its monitors made by SetMonitor, its root painted and read
+    back, the pointer, a monitor moved and unplugged.
+  - **(b) Windows** ✅: those the window manager lists (EWMH's `_NET_CLIENT_LIST_STACKING`, the
+    top one first; with none, the root's mapped children with a name), less panels, menus,
+    tooltips and the like and this process's own; each named by its title and its program
+    (`WM_CLASS`), which a restore token names (`engine/src/linux/x11_windows.h`). A window is read
+    from its own picture: its frame redirected (Composite, automatic) for as long as the
+    capture's connection lasts, so that it is all there whatever lies over it — where the server
+    has no Composite, what shows of it. GTK's shadow around a window that draws its own frame
+    (`_GTK_FRAME_EXTENTS`) is left out. Its size and place asked with each picture: resized, it is
+    read at its new size; minimised, nothing comes until it is back; closed, the capture ends.
+    The app lists the windows by title, program and size (`screenChoices`' `window`, `program`);
+    the portal is no longer asked under X11, nor anything told Unsupported. Tested as (a), the
+    test standing in for a window manager: the list and what it leaves out, a window under
+    another read whole, the shadow, resized, hidden and back, closed.
+  - Left: XDamage, so that a still screen sends nothing as a compositor's does (it is read at
+    the frame rate); a window's picture in the list.
 
 Put off after 4.5: 4.1–4.4 need machines the dev VM is not — an Intel or AMD GPU with VA-API,
 NVIDIA, Windows, a Mac — and are taken up a step at a time as one is at hand. The app (stage 6)

@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y pkg-config
           libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev
           libpipewire-0.3-dev libglib2.0-dev dbus libwebrtc-audio-processing-dev
-          libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev xvfb
+          libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev xvfb
 
       # The sound tests tap other applications: without the leave given, each
       # tap waits three minutes to be refused (the script says why).
@@ -191,7 +191,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y ninja-build pkg-config
           libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev
           libpipewire-0.3-dev libglib2.0-dev dbus libwebrtc-audio-processing-dev
-          libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev xvfb
+          libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev xvfb
       - run: cmake --preset ${{ matrix.preset }} -DRATCAST_BUILD_APP=OFF
       - run: cmake --build --preset ${{ matrix.preset }}
       - run: ctest --preset ${{ matrix.preset }}

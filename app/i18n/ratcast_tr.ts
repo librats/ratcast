@@ -580,12 +580,20 @@
         <translation>Hangi ekran paylaşılsın?</translation>
     </message>
     <message>
+        <source>Share which window?</source>
+        <translation>Hangi pencere paylaşılsın?</translation>
+    </message>
+    <message>
         <source>%1 × %2, main</source>
         <translation>%1 × %2, ana ekran</translation>
     </message>
     <message>
         <source>%1 × %2</source>
         <translation>%1 × %2</translation>
+    </message>
+    <message>
+        <source>%1, %2 × %3</source>
+        <translation>%1, %2 × %3</translation>
     </message>
     <message>
         <source>Room</source>
@@ -1283,10 +1291,6 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>Mikrofon kullanılamıyor (%1).</translation>
-    </message>
-    <message>
-        <source>This desktop cannot share a single window: share a screen instead.</source>
-        <translation>Bu masaüstü tek bir pencereyi paylaşamıyor: bunun yerine bir ekran paylaşın.</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

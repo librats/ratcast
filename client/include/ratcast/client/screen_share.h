@@ -48,8 +48,8 @@ struct ScreenShareConfig {
     /// time.
     std::string data_dir = {};
     /// Where the desktop has no dialog of its own (X11), the application's,
-    /// which waits on the user as the desktop's would; none: the main screen
-    /// (ScreenCaptureOptions::choose).
+    /// which waits on the user as the desktop's would; none: the main screen,
+    /// the top window (ScreenCaptureOptions::choose).
     ScreenChooser choose = {};
     /// Codec and encoder, the most rate control goes up to — for 1080 lines
     /// at 60 frames a second, other sizes and rates in proportion
@@ -81,8 +81,7 @@ struct ScreenShareSources {
 /// Ask the desktop for a screen or a window (the dialog, unless the choice
 /// kept from last time stands) and open the other applications' sound. Fails with
 /// Cancelled when the user declined or `cancel` was requested, Unavailable
-/// when this system cannot capture the screen or its sound, Unsupported for a
-/// window where only screens are (X11 with no portal that casts).
+/// when this system cannot capture the screen or its sound.
 Result<ScreenShareSources> open_screen_share(const ScreenShareConfig& config,
                                              std::stop_token cancel = {});
 

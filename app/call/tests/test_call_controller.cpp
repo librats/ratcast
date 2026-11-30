@@ -1381,16 +1381,36 @@ TEST_F(CallControllerTest, ScreensAreChosenHereWhereTheDesktopHasNoDialog) {
     EXPECT_TRUE(ann_.screenChoices().isEmpty());
 }
 
-TEST_F(CallControllerTest, AWindowTheDesktopCannotShareSaysToShareAScreen) {
-    CallController::Environment screens_only = environment();
-    screens_only.open_share = [](const ScreenShareConfig&, std::stop_token) {
-        return Result<ScreenShareSources>(fail(Errc::Unsupported));
+TEST_F(CallControllerTest, WindowsAreChosenHereByTitleAndProgram) {
+    CallController::Environment x11 = environment();
+    x11.open_share = [open = x11.open_share](const ScreenShareConfig& config,
+                                             std::stop_token cancel) -> Result<ScreenShareSources> {
+        EXPECT_TRUE(config.window);
+        const std::vector<ScreenChoice> windows = {
+            {.token = "x11-window:Firefox",
+             .name = "A page — Mozilla Firefox",
+             .window = true,
+             .program = "Firefox",
+             .width = 1280,
+             .height = 800},
+            {.token = "x11-window:mpv", .name = "film.mkv", .window = true, .program = "mpv"},
+        };
+        if (config.choose(windows, cancel) != std::optional<size_t>(1)) {
+            return fail(Errc::Cancelled);
+        }
+        return open(config, cancel);
     };
-    ann_.setEnvironment(screens_only);
+    ann_.setEnvironment(x11);
     make_room();
     ann_.share(true, true);
-    ASSERT_TRUE(wait_for([&] { return !ann_.choosing(); }));
-    EXPECT_TRUE(ann_.notice().contains("share a screen")) << ann_.notice().toStdString();
+    ASSERT_TRUE(wait_for([&] { return ann_.screenChoices().size() == 2; }));
+    const QVariantMap first = ann_.screenChoices()[0].toMap();
+    EXPECT_TRUE(first["window"].toBool());
+    EXPECT_EQ(first["name"].toString(), QString::fromUtf8("A page — Mozilla Firefox"));
+    EXPECT_EQ(first["program"].toString(), "Firefox");
+    EXPECT_EQ(first["width"].toInt(), 1280);
+    ann_.chooseScreen(1);
+    ASSERT_TRUE(wait_for([&] { return ann_.sharing(); }));
 }
 
 // Members known by whose they are: a tag beside the name, asked to be friends
