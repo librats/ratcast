@@ -47,6 +47,10 @@ if(RATCAST_PIPEWIRE_FOUND)
         linux/test_video_node.cpp
     )
     target_link_libraries(engine_tests PRIVATE ratcast::pipewire ratcast::gio)
+    if(RATCAST_X11_FOUND)
+        target_sources(engine_tests PRIVATE linux/test_x11_capture.cpp)
+        target_link_libraries(engine_tests PRIVATE ratcast::xcb)
+    endif()
 elseif(WIN32)
     target_sources(engine_tests PRIVATE
         windows/test_camera_capture.cpp

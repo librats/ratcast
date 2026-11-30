@@ -576,6 +576,18 @@
         <translation>اطلب</translation>
     </message>
     <message>
+        <source>Share which screen?</source>
+        <translation>أي شاشة تريد مشاركتها؟</translation>
+    </message>
+    <message>
+        <source>%1 × %2, main</source>
+        <translation>%1 × %2، الرئيسية</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
         <source>Room</source>
         <translation>الغرفة</translation>
     </message>
@@ -1271,6 +1283,10 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>تعذّر استخدام الميكروفون (%1).</translation>
+    </message>
+    <message>
+        <source>This desktop cannot share a single window: share a screen instead.</source>
+        <translation>لا يستطيع سطح المكتب هذا مشاركة نافذة واحدة: شارك شاشة بدلًا منها.</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

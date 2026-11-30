@@ -27,6 +27,7 @@ Result<ScreenShareSources> open_screen_share(const ScreenShareConfig& config,
     options.windows = config.window;
     options.max_frame_rate = config.video.frame_rate_num;
     options.gpu = config.gpu;
+    options.choose = config.choose;
     if (!config.data_dir.empty())
         std::getline(std::ifstream(token_path(config)), options.restore_token);
 

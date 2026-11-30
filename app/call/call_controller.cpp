@@ -860,6 +860,38 @@ void CallController::share(bool window, bool sound) {
 #endif
     // No data_dir: the desktop asks every time, as a room's member chooses
     // anew what to show. A choice kept would stand for the dialog for good.
+    // Where the desktop has no dialog (X11), the screens are offered here
+    // (screenChoices) and the dialog's thread waits for the answer.
+    auto answer = std::make_shared<ScreenAnswer>();
+    screen_answer_ = answer;
+    config.choose = [this, generation = generation_, answer](
+                        const std::vector<ScreenChoice>& choices,
+                        std::stop_token cancel) -> std::optional<size_t> {
+        QVariantList offered;
+        for (const ScreenChoice& choice : choices) {
+            offered.push_back(QVariantMap{
+                {QStringLiteral("name"), QString::fromStdString(choice.name)},
+                {QStringLiteral("x"), choice.x},
+                {QStringLiteral("y"), choice.y},
+                {QStringLiteral("width"), choice.width},
+                {QStringLiteral("height"), choice.height},
+                {QStringLiteral("primary"), choice.primary},
+            });
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, generation, offered, answer] {
+                if (generation != generation_ || !choosing_) return;
+                std::unique_lock lock(answer->mutex);
+                if (answer->answer) return;  // called off meanwhile
+                lock.unlock();
+                set_screen_choices(offered);
+            },
+            Qt::QueuedConnection);
+        std::unique_lock lock(answer->mutex);
+        answer->answered.wait(lock, cancel, [&] { return answer->answer.has_value(); });
+        return answer->answer.value_or(std::nullopt);
+    };
     set_choosing(true);
     // The desktop's dialog waits on the user: off the GUI thread. The last
     // one has said its say: assigning joins it.
@@ -880,7 +912,9 @@ void CallController::share_opened(uint64_t generation, const ScreenShareConfig& 
     if (generation != generation_) return;  // left meanwhile
     set_choosing(false);
     if (!sources) {
-        if (sources.error() != Errc::Cancelled) {
+        if (sources.error() == Errc::Unsupported && config.window) {
+            set_notice(tr("This desktop cannot share a single window: share a screen instead."));
+        } else if (sources.error() != Errc::Cancelled) {
             set_notice(tr("The screen cannot be shared (%1).").arg(describe(sources.error())));
         }
         return;
@@ -960,8 +994,22 @@ void CallController::setShareFrameRate(int frames) {
     Q_EMIT shareFrameRateChanged();
 }
 
+void CallController::chooseScreen(int index) {
+    if (!choosing_ || !screen_answer_) return;
+    {
+        std::lock_guard lock(screen_answer_->mutex);
+        if (screen_answer_->answer) return;  // answered already
+        screen_answer_->answer = index >= 0 && index < screen_choices_.size()
+                                     ? std::optional<size_t>(size_t(index))
+                                     : std::nullopt;
+    }
+    screen_answer_->answered.notify_all();
+    set_screen_choices({});
+}
+
 void CallController::stopSharing() {
     if (choosing_) {
+        chooseScreen(-1);        // ours, if it is the one asking
         dialog_.request_stop();  // its answer, Cancelled, ends it
         return;
     }
@@ -1740,9 +1788,16 @@ void CallController::set_sharing(bool sharing) {
 }
 
 void CallController::set_choosing(bool choosing) {
+    if (!choosing) set_screen_choices({});
     if (choosing == choosing_) return;
     choosing_ = choosing;
     Q_EMIT choosingChanged();
+}
+
+void CallController::set_screen_choices(QVariantList choices) {
+    if (choices.isEmpty() && screen_choices_.isEmpty()) return;
+    screen_choices_ = std::move(choices);
+    Q_EMIT screenChoicesChanged();
 }
 
 void CallController::set_watching(QString id) {

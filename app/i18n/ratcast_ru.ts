@@ -576,6 +576,18 @@
         <translation>Спросить</translation>
     </message>
     <message>
+        <source>Share which screen?</source>
+        <translation>Какой экран показать?</translation>
+    </message>
+    <message>
+        <source>%1 × %2, main</source>
+        <translation>%1 × %2, основной</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
         <source>Room</source>
         <translation>Комната</translation>
     </message>
@@ -1271,6 +1283,10 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>Не удаётся использовать микрофон (%1).</translation>
+    </message>
+    <message>
+        <source>This desktop cannot share a single window: share a screen instead.</source>
+        <translation>Этот рабочий стол не умеет показывать отдельное окно: покажите экран целиком.</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

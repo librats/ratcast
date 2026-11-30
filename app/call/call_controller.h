@@ -70,10 +70,12 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -190,6 +192,10 @@ class CallController : public QObject {
     /// to choose one.
     Q_PROPERTY(bool sharing READ sharing NOTIFY sharingChanged)
     Q_PROPERTY(bool choosing READ choosing NOTIFY choosingChanged)
+    /// While choosing, where the desktop has no dialog of its own (X11): the
+    /// screens to choose among, a map each — name, x, y, width, height,
+    /// primary —, answered by chooseScreen(); empty otherwise.
+    Q_PROPERTY(QVariantList screenChoices READ screenChoices NOTIFY screenChoicesChanged)
     /// How a share is sent: "auto" — at as many lines as the path and the
     /// computer carry, up to the screen's (SizeAdapter) —, "original" — the
     /// screen's —, or at no more than "1440", "1080" or "720" lines. Kept
@@ -345,6 +351,9 @@ public:
     /// Stop sharing; or, while the desktop's dialog is open, call it off,
     /// a share going on as it was.
     Q_INVOKABLE void stopSharing();
+    /// The screen of screenChoices at `index` shared; -1 (or one not there):
+    /// none, the choice called off as stopSharing() calls it off.
+    Q_INVOKABLE void chooseScreen(int index);
     /// Watch the share of the member of `id`; "": none.
     Q_INVOKABLE void watch(const QString& id);
     /// How loud the member of `id` is heard on this side alone: from 0
@@ -432,6 +441,7 @@ public:
     bool cameraMirrored() const { return camera_mirrored_; }
     bool sharing() const { return sharing_; }
     bool choosing() const { return choosing_; }
+    QVariantList screenChoices() const { return screen_choices_; }
     QString shareSize() const { return share_size_; }
     void setShareSize(const QString& size);
     int shareFrameRate() const { return share_frame_rate_; }
@@ -473,6 +483,7 @@ Q_SIGNALS:
     void cameraMirroredChanged();
     void sharingChanged();
     void choosingChanged();
+    void screenChoicesChanged();
     void shareSizeChanged();
     void shareFrameRateChanged();
     void watchingChanged();
@@ -497,6 +508,7 @@ private:
     void set_notice(QString notice);
     void set_sharing(bool sharing);
     void set_choosing(bool choosing);
+    void set_screen_choices(QVariantList choices);
     /// shareSize and shareFrameRate as the settings keep them.
     void load_share_settings();
     void set_watching(QString id);
@@ -645,6 +657,7 @@ private:
     bool camera_mirrored_ = true;
     bool sharing_ = false;
     bool choosing_ = false;
+    QVariantList screen_choices_;
     QString watching_;
     QVariantMap watched_;
     QTimer levels_;
@@ -670,8 +683,16 @@ private:
 
     /// Counts rooms begun: events and dialogs of an earlier one are dropped.
     uint64_t generation_ = 0;
-    std::jthread dialog_;              ///< the desktop's
-    std::unique_ptr<InCall> in_call_;  ///< while in a room
+    /// The user's answer among the screens, which the dialog's thread waits
+    /// for: none yet, or the index chosen (none: called off).
+    struct ScreenAnswer {
+        std::mutex mutex;
+        std::condition_variable_any answered;
+        std::optional<std::optional<size_t>> answer;
+    };
+    std::shared_ptr<ScreenAnswer> screen_answer_;  ///< the last share's
+    std::jthread dialog_;                          ///< the desktop's, or ours
+    std::unique_ptr<InCall> in_call_;              ///< while in a room
     std::unique_ptr<VoiceChannel> voice_;
     std::unique_ptr<ScreenAwake> awake_;         ///< while a share is watched
     std::shared_ptr<Preview> share_preview_;     ///< while sharing; its pictures hold it too

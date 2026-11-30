@@ -102,7 +102,9 @@ latest build from [Releases](https://github.com/librats/ratcast/releases).
 2. They open the link — it opens the app, which joins — or paste it and press **Join**. The
    `rats://…` link the page opens works too, and on the command line: `ratcast rats://…`.
 3. Press **Share**, choose a screen or a window, and decide whether to share its sound.
-   The others press **Watch**.
+   The others press **Watch**. On Linux under X11 (XFCE, MATE, Cinnamon), where the desktop
+   has no dialog of its own, ratcast shows the screens to choose among; a single window is
+   shared there only where the desktop's portal offers it (GNOME).
 
 While watching, press **F** or double-click the picture to go full screen, and **Esc** to leave
 it. **Ctrl+I** shows how the call is going: bitrate, latency and losses.
@@ -186,7 +188,8 @@ ctest --preset debug
 If you already cloned without `--recursive`, run `git submodule update --init --recursive`.
 
 **Requirements:** CMake 3.22+, Ninja and a C++20 compiler. The media libraries are optional:
-FFmpeg, libopus, PipeWire (Linux) and `webrtc-audio-processing-1`, found through pkg-config.
+FFmpeg, libopus, PipeWire (Linux), XCB (`xcb-shm`, `xcb-randr`, `xcb-xfixes`: a screen under X11)
+and `webrtc-audio-processing-1`, found through pkg-config.
 Without one of them, the parts that need it are left out. The app also needs Qt 6.6+ with Qt Quick,
 Qt Shader Tools, Qt SVG and QtGui's private headers, and Qt's Linguist tools (6.7+) for its
 translations. On Debian and Ubuntu, install

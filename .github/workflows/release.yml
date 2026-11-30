@@ -255,12 +255,14 @@ jobs:
           echo "name=ratcast-$version-linux-x86_64" >> "$GITHUB_OUTPUT"
 
       # From the system: PipeWire and GIO (the AppImage uses the machine's, as
-      # its daemon and desktop are), what vcpkg builds with, what Qt's xcb
-      # platform links, and Xvfb with Mesa for the package check.
+      # its daemon and desktop are), XCB's for a screen under X11, what vcpkg
+      # builds with, what Qt's xcb platform links, and Xvfb with Mesa for the
+      # package check.
       - name: Install system packages
         run: >
           sudo apt-get update && sudo apt-get install -y ninja-build pkg-config nasm
           autoconf-archive libpipewire-0.3-dev libglib2.0-dev libgl-dev libegl-dev
+          libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev
           libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0
           libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
           libxcb-randr0 xvfb libgl1-mesa-dri
@@ -310,7 +312,7 @@ jobs:
           -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_TOOLS=OFF -DRATCAST_BUILD_APP=ON
           -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPUS=ON -DRATCAST_WITH_WEBRTC_APM=ON
           -DRATCAST_UPDATES=ON
-          -DRATCAST_WITH_PIPEWIRE=ON
+          -DRATCAST_WITH_PIPEWIRE=ON -DRATCAST_WITH_X11=ON
 
       - name: Build
         run: cmake --build build --parallel

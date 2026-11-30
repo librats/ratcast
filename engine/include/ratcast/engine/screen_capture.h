@@ -5,7 +5,10 @@
  * @brief Capturing a screen or a single window.
  *
  * What is captured is the user's choice, made in the system's own picker —
- * on Linux the desktop portal's dialog, the only way under Wayland; on
+ * on Linux the desktop portal's dialog, the only way under Wayland; under X11,
+ * where most desktops have no portal that hands screens out, the application's
+ * own among the screens (ScreenCaptureOptions::choose), each read from the X
+ * server, and a window the portal's where there is one that does (GNOME's); on
  * Windows Windows.Graphics.Capture's, which offers screens and windows alike
  * whatever the options say; on macOS ScreenCaptureKit's, in an application
  * (a process with none captures the main screen); on Android MediaProjection's
@@ -15,7 +18,8 @@
  *
  * A restore token from an earlier capture stands in for the picker: pass it
  * back to capture the same screen or window again without asking, where the
- * system supports that (GNOME and KDE do; on Windows a token names a screen by
+ * system supports that (GNOME and KDE do; under X11 a token names a screen by
+ * its output, "HDMI-1"; on Windows a token names a screen by
  * its display, a window by its program and class; on macOS a screen by its
  * display's UUID, a window by its application, from macOS 15.2 on; Android
  * asks every time).
@@ -24,19 +28,43 @@
  * in, no faster than `max_frame_rate`. A compositor sends a picture only when
  * the screen changes, so a still screen sends none. The capture ends by
  * itself — the EndHandler hears it — when the window closes or the user stops
- * sharing from the desktop.
+ * sharing from the desktop. Under X11 a screen is read at the frame rate,
+ * still or not, and ends as it is unplugged.
  */
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
+#include <vector>
 
 #include "ratcast/core/result.h"
 #include "ratcast/engine/video_frame.h"
 #include "ratcast/engine/video_source.h"
 
 namespace ratcast {
+
+/// A screen the application offers the user itself, where the system has no
+/// picker of its own (Linux under X11).
+struct ScreenChoice {
+    std::string token = {};  ///< a restore token for it: captured unasked
+    std::string name = {};   ///< as the system names it: "HDMI-1"
+    int32_t x = 0;           ///< where it is on the desktop
+    int32_t y = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    bool primary = false;  ///< the one the system calls its main screen
+};
+
+/// The application's own picker: the index of the one of `choices` the user
+/// chose, none if they declined. Called on open_screen_capture()'s thread,
+/// which waits for it, only when there is more than one to choose from;
+/// `stop` is requested as open_screen_capture()'s is, and then it returns.
+using ScreenChooser = std::function<std::optional<size_t>(const std::vector<ScreenChoice>& choices,
+                                                          std::stop_token stop)>;
 
 struct ScreenCaptureOptions {
     bool monitors = true;  ///< offer whole screens
@@ -64,6 +92,11 @@ struct ScreenCaptureOptions {
 
     /// From an earlier capture's restore_token(): the same choice, unasked.
     std::string restore_token;
+
+    /// Where the system has no picker of its own (Linux under X11), what
+    /// chooses among the screens; none: the primary one. A restore token
+    /// naming one that is there stands for it.
+    ScreenChooser choose;
 };
 
 class ScreenCapture : public VideoSource {
@@ -75,8 +108,9 @@ public:
 
 /// Let the user choose a screen or window and get ready to capture it. Fails
 /// with Cancelled when the user declined or `stop` was requested, Unavailable
-/// when this system cannot capture the screen, InvalidArgument for options
-/// that offer nothing to choose.
+/// when this system cannot capture the screen, Unsupported for a window where
+/// it captures only screens (X11 with no portal for now), InvalidArgument for
+/// options that offer nothing to choose.
 Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOptions& options,
                                                            std::stop_token stop = {});
 

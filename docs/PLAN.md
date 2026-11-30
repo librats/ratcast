@@ -775,6 +775,27 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
   sender's own veth takes librats' GSO runs for one packet each, which adds ~30 ms to ratcast's
   p99 on `cap-drop`; netsim, which sees packets as a router does, does not. Its timers are the
   host's: on this VM up to 10 ms late.
+- **4.6 Linux under X11:** in two steps, the X11 fallback of the table above.
+  - **(a) Screens** ✅: most X11 desktops — XFCE, MATE, Cinnamon (Linux Mint's), a window manager
+    alone — have no portal that casts: xdg-desktop-portal answers there with version 0 and
+    nothing offered, a backend of another desktop's named for ScreenCast that never starts (a
+    user's log, XFCE: wlr's, skipped for want of `WAYLAND_DISPLAY`). Under X11 (a display, no
+    Wayland compositor) a screen is read from the X server as Chrome and OBS read it there
+    (`engine/src/linux/x11_capture.h`, XCB): RandR 1.5's monitors, each named by its output and
+    a restore token by that name, or the whole screen as one; a thread of its own reads the
+    monitor's part of the root window at the frame rate through MIT-SHM (a plain GetImage where
+    the server is on another machine), draws the pointer in from XFixes' image, converts the
+    picture, and looks for its monitor again each second and as a read fails — moved or resized,
+    read where it is now; unplugged, the capture ends with success. No picker on the system's
+    side: the application's (`ScreenCaptureOptions::choose`, `ScreenShareConfig::choose`), asked
+    on the opening thread, which waits on it as on the portal's dialog; none, the primary
+    monitor (`ratcast-send`). The app lays the screens out as they stand on the desktop
+    (`CallController::screenChoices`, `chooseScreen()`), a single screen shared unasked. A window
+    under X11 is still the portal's where one casts them (GNOME's), else Unsupported, the user
+    told to share a screen. Tested against an Xvfb of the tests' own: its monitors made by
+    SetMonitor, its root painted and read back, the pointer, a monitor moved and unplugged.
+  - **(b) Windows**: XComposite (a window's own pixmap, behind others too), named by its
+    `WM_CLASS`; XDamage, so that a still screen sends nothing as a compositor's does.
 
 Put off after 4.5: 4.1–4.4 need machines the dev VM is not — an Intel or AMD GPU with VA-API,
 NVIDIA, Windows, a Mac — and are taken up a step at a time as one is at hand. The app (stage 6)

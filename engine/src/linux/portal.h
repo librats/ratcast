@@ -44,6 +44,14 @@ public:
     virtual const std::string& restore_token() const noexcept = 0;
 };
 
+/// What the portal casts: none of it where there is no portal, or one whose
+/// desktop has no backend that casts (it says version 0, offering nothing).
+struct ScreenCastSources {
+    bool monitors = false;
+    bool windows = false;
+};
+ScreenCastSources screen_cast_sources();
+
 /// Ask for a screen cast, and wait for the user to choose. Cancelled when the
 /// user declined or `stop` was requested; Unavailable when there is no portal
 /// or it cannot cast what was asked for.

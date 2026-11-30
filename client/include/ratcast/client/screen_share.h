@@ -5,7 +5,8 @@
  * @brief Sharing a screen or a window, with the sound the computer plays.
  *
  * Two steps, as a UI takes them: open_screen_share() asks the desktop what to
- * share — its own dialog, which waits on the user, so off the UI thread — and
+ * share — its own dialog, which waits on the user, so off the UI thread; where
+ * the desktop has none (X11's), the application's own, `choose` — and
  * opens the computer's sound beside it: what the applications play, never this
  * one's own, so that a call's voices do not go back out with the film; publish_screen_share() puts
  * both on a call. The desktop's choice may be kept in a data directory, so the next share of the
@@ -28,6 +29,7 @@
 #include "ratcast/client/video_publisher.h"
 #include "ratcast/core/result.h"
 #include "ratcast/engine/audio_source.h"
+#include "ratcast/engine/screen_capture.h"
 #include "ratcast/engine/video_codec.h"
 #include "ratcast/engine/video_source.h"
 
@@ -45,6 +47,10 @@ struct ScreenShareConfig {
     /// Where the desktop's choice is kept, one file per kind; "": asked each
     /// time.
     std::string data_dir = {};
+    /// Where the desktop has no dialog of its own (X11), the application's,
+    /// which waits on the user as the desktop's would; none: the main screen
+    /// (ScreenCaptureOptions::choose).
+    ScreenChooser choose = {};
     /// Codec and encoder, the most rate control goes up to — for 1080 lines
     /// at 60 frames a second, other sizes and rates in proportion
     /// (bitrate_for_size()) — and the frame rate at most; the size comes from
@@ -75,7 +81,8 @@ struct ScreenShareSources {
 /// Ask the desktop for a screen or a window (the dialog, unless the choice
 /// kept from last time stands) and open the other applications' sound. Fails with
 /// Cancelled when the user declined or `cancel` was requested, Unavailable
-/// when this system cannot capture the screen or its sound.
+/// when this system cannot capture the screen or its sound, Unsupported for a
+/// window where only screens are (X11 with no portal that casts).
 Result<ScreenShareSources> open_screen_share(const ScreenShareConfig& config,
                                              std::stop_token cancel = {});
 

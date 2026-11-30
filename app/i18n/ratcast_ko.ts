@@ -576,6 +576,18 @@
         <translation>요청</translation>
     </message>
     <message>
+        <source>Share which screen?</source>
+        <translation>어떤 화면을 공유할까요?</translation>
+    </message>
+    <message>
+        <source>%1 × %2, main</source>
+        <translation>%1 × %2, 기본</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
         <source>Room</source>
         <translation>방</translation>
     </message>
@@ -1271,6 +1283,10 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>마이크를 사용할 수 없어요 (%1).</translation>
+    </message>
+    <message>
+        <source>This desktop cannot share a single window: share a screen instead.</source>
+        <translation>이 데스크톱은 창 하나만 공유할 수 없어요. 대신 화면을 공유하세요.</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

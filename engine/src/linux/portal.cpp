@@ -345,6 +345,27 @@ Result<std::unique_ptr<Inhibition>> inhibit_idle(const std::string& reason, std:
     return std::unique_ptr<Inhibition>(std::make_unique<Inhibited>(connection, request));
 }
 
+ScreenCastSources screen_cast_sources() {
+    GDBusConnection* connection = connect_session_bus();
+    if (!connection) return {};
+    ScreenCastSources offered;
+    {
+        const MainContext context;
+        Portal portal(connection, context.get(), {});
+        const std::optional<uint32_t> version = portal.property("version");
+        const std::optional<uint32_t> sources = portal.property("AvailableSourceTypes");
+        LOG_INFO("engine", "screen cast portal " << version.value_or(0) << " offers "
+                                                 << describe_sources(sources.value_or(0)));
+        if (version.value_or(0) > 0 && sources) {
+            offered.monitors = (*sources & kSourceMonitor) != 0;
+            offered.windows = (*sources & kSourceWindow) != 0;
+        }
+    }
+    g_dbus_connection_close_sync(connection, nullptr, nullptr);
+    g_object_unref(connection);
+    return offered;
+}
+
 Result<std::unique_ptr<ScreenCast>> start_screen_cast(const ScreenCastRequest& request,
                                                       std::stop_token stop) {
     if (!request.monitors && !request.windows) return fail(Errc::InvalidArgument);

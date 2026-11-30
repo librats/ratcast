@@ -576,6 +576,18 @@
         <translation>確認する</translation>
     </message>
     <message>
+        <source>Share which screen?</source>
+        <translation>どの画面を共有しますか？</translation>
+    </message>
+    <message>
+        <source>%1 × %2, main</source>
+        <translation>%1 × %2、メイン</translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation>%1 × %2</translation>
+    </message>
+    <message>
         <source>Room</source>
         <translation>ルーム</translation>
     </message>
@@ -1271,6 +1283,10 @@
     <message>
         <source>The microphone cannot be used (%1).</source>
         <translation>マイクを使用できません（%1）。</translation>
+    </message>
+    <message>
+        <source>This desktop cannot share a single window: share a screen instead.</source>
+        <translation>このデスクトップではウィンドウ単位で共有できません。画面を共有してください。</translation>
     </message>
     <message>
         <source>The screen cannot be shared (%1).</source>

@@ -1314,6 +1314,85 @@ TEST_F(CallControllerTest, LeavingOrStoppingWhileTheDialogIsOpenCallsItOff) {
     EXPECT_TRUE(ann_.notice().isEmpty());
 }
 
+// Where the desktop has no dialog (X11): the screens offered in the window,
+// the share waiting on the answer as on the desktop's dialog.
+TEST_F(CallControllerTest, ScreensAreChosenHereWhereTheDesktopHasNoDialog) {
+    std::atomic<int> chosen{-2};
+    CallController::Environment x11 = environment();
+    x11.open_share = [&chosen, open = x11.open_share](
+                         const ScreenShareConfig& config,
+                         std::stop_token cancel) -> Result<ScreenShareSources> {
+        const std::vector<ScreenChoice> screens = {
+            {.token = "x11-monitor:DP-1", .name = "DP-1", .width = 2560, .height = 1440},
+            {.token = "x11-monitor:HDMI-1",
+             .name = "HDMI-1",
+             .x = 2560,
+             .width = 1920,
+             .height = 1080,
+             .primary = true},
+        };
+        const std::optional<size_t> index = config.choose(screens, cancel);
+        chosen = index ? int(*index) : -1;
+        if (!index) return fail(Errc::Cancelled);
+        return open(config, cancel);
+    };
+    ann_.setEnvironment(x11);
+    make_room();
+
+    ann_.share(false, true);
+    ASSERT_TRUE(wait_for([&] { return ann_.screenChoices().size() == 2; }));
+    EXPECT_TRUE(ann_.choosing());
+    const QVariantMap second = ann_.screenChoices()[1].toMap();
+    EXPECT_EQ(second["name"].toString(), "HDMI-1");
+    EXPECT_EQ(second["x"].toInt(), 2560);
+    EXPECT_EQ(second["width"].toInt(), 1920);
+    EXPECT_EQ(second["height"].toInt(), 1080);
+    EXPECT_TRUE(second["primary"].toBool());
+    ann_.chooseScreen(1);
+    EXPECT_TRUE(ann_.screenChoices().isEmpty());
+    ASSERT_TRUE(wait_for([&] { return ann_.sharing(); }));
+    EXPECT_EQ(chosen, 1);
+    ann_.stopSharing();
+
+    // Called off from the screens offered, or as the button calls the
+    // desktop's dialog off: nothing shared, nothing said.
+    for (const bool from_the_button : {false, true}) {
+        chosen = -2;
+        ann_.share(false, true);
+        ASSERT_TRUE(wait_for([&] { return !ann_.screenChoices().isEmpty(); }));
+        if (from_the_button) {
+            ann_.stopSharing();
+        } else {
+            ann_.chooseScreen(-1);
+        }
+        ASSERT_TRUE(wait_for([&] { return !ann_.choosing(); }));
+        EXPECT_EQ(chosen, -1);
+        EXPECT_FALSE(ann_.sharing());
+        EXPECT_TRUE(ann_.screenChoices().isEmpty());
+        EXPECT_TRUE(ann_.notice().isEmpty()) << ann_.notice().toStdString();
+    }
+
+    // Left while asked: the share's thread let go at once.
+    ann_.share(false, true);
+    ASSERT_TRUE(wait_for([&] { return !ann_.screenChoices().isEmpty(); }));
+    ann_.leave();
+    EXPECT_EQ(chosen, -1);
+    EXPECT_FALSE(ann_.choosing());
+    EXPECT_TRUE(ann_.screenChoices().isEmpty());
+}
+
+TEST_F(CallControllerTest, AWindowTheDesktopCannotShareSaysToShareAScreen) {
+    CallController::Environment screens_only = environment();
+    screens_only.open_share = [](const ScreenShareConfig&, std::stop_token) {
+        return Result<ScreenShareSources>(fail(Errc::Unsupported));
+    };
+    ann_.setEnvironment(screens_only);
+    make_room();
+    ann_.share(true, true);
+    ASSERT_TRUE(wait_for([&] { return !ann_.choosing(); }));
+    EXPECT_TRUE(ann_.notice().contains("share a screen")) << ann_.notice().toStdString();
+}
+
 // Members known by whose they are: a tag beside the name, asked to be friends
 // from the room, a friend once accepted, heard as loud as their person is set
 // to be — whichever device or room they come in.
