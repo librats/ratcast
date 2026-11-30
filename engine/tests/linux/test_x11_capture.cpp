@@ -13,10 +13,12 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <xcb/randr.h>
 #include <xcb/xcb.h>
+#include <xcb/xcbext.h>
 #include <xcb/xfixes.h>
 
 #include <chrono>
@@ -296,19 +298,39 @@ protected:
     }
 
     /// A monitor of RandR's, made by this name (the server replaces none in place).
+    ///
+    /// Sent by hand: libxcb before 1.16 (Ubuntu 24.04's) sizes SetMonitor
+    /// wrong, failing an assertion or sending what the server refuses or
+    /// misreads.
     static void set_monitor(const char* name, int16_t x, int16_t y, uint16_t width, uint16_t height,
                             bool primary = false) {
-        xcb_randr_monitor_info_t info{};
-        info.name = atom(name);
-        info.primary = primary;
-        info.x = x;
-        info.y = y;
-        info.width = width;
-        info.height = height;
-        info.width_in_millimeters = width / 4;
-        info.height_in_millimeters = height / 4;
-        std::free(xcb_request_check(connection_,
-                                    xcb_randr_set_monitor_checked(connection_, root_, &info)));
+        struct {
+            uint8_t major_opcode = 0;  // libxcb's to fill in
+            uint8_t minor_opcode = 0;
+            uint16_t length = 0;
+            xcb_window_t window = 0;
+            xcb_randr_monitor_info_t info{};  // no outputs
+        } request;
+        static_assert(sizeof(request) == 32);
+        request.window = root_;
+        request.info.name = atom(name);
+        request.info.primary = primary;
+        request.info.x = x;
+        request.info.y = y;
+        request.info.width = width;
+        request.info.height = height;
+        request.info.width_in_millimeters = width / 4u;
+        request.info.height_in_millimeters = height / 4u;
+        iovec parts[3] = {};  // the first two libxcb's own
+        parts[2] = {.iov_base = &request, .iov_len = sizeof(request)};
+        xcb_protocol_request_t protocol{
+            .count = 1, .ext = &xcb_randr_id, .opcode = XCB_RANDR_SET_MONITOR, .isvoid = 1};
+        const xcb_void_cookie_t sent{
+            xcb_send_request(connection_, XCB_REQUEST_CHECKED, parts + 2, &protocol)};
+        xcb_generic_error_t* error = xcb_request_check(connection_, sent);
+        EXPECT_EQ(error, nullptr) << "SetMonitor " << name << ": error "
+                                  << int(error ? error->error_code : 0);
+        std::free(error);
     }
 
     static void delete_monitor(const char* name) {
