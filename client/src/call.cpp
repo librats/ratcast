@@ -64,6 +64,8 @@ librats::NodeConfig node_config(const CallConfig& config) {
     node.data_dir = config.data_dir;
     node.protocol = config.protocol;
     node.enable_network_monitor = config.watch_network;
+    node.enable_tcp = config.tcp;
+    node.enable_udp = config.udp;
     node.udp_idle_timeout =
         std::chrono::duration_cast<std::chrono::milliseconds>(config.lost_after);
     // Paths are sampled every 100 ms, as MediaService's rate control asks.
@@ -300,7 +302,21 @@ Call::Call(CallConfig config, CallHandlers handlers)
                 known_servers_.told(servers);
             });
         node_.add_subsystem(std::make_unique<librats::HolePunch>());
-        node_.add_subsystem(std::make_unique<librats::Relay>());
+        // And by each other: two members no punch joins, and whose server will
+        // not carry them (a network that blocks it), meet through a member both
+        // reach — the circuit end to end, sealed, the member reading nothing.
+        // Members only: a server carries its own.
+        librats::Relay::Config relay;
+        relay.serve = true;
+        relay.may_carry = [this](const PeerId& from, const PeerId& to) {
+            return !is_server(from) && !is_server(to);
+        };
+        // A call lasts as long as it lasts, as at a server: two members no punch
+        // joins have no other way, and would lose each other at the hour. Nothing
+        // is forgotten here — the room's node, and what it carries, goes as its
+        // member leaves.
+        relay.max_circuit_duration = std::chrono::seconds(0);
+        node_.add_subsystem(std::make_unique<librats::Relay>(std::move(relay)));
     }
     if (config_.mesh) {
         librats::PeerExchange::Config exchange;

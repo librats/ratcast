@@ -80,7 +80,7 @@ ratcast is built on [librats](https://github.com/librats/librats). It comes in t
 - **Encrypted end to end.** Connections use the Noise protocol, and every frame is also sealed
   with SFrame. A server that forwards a share can't read it.
 - **Gets through NATs.** It tries port mapping and hole punching first, then falls back to a
-  relay through a `ratcast-server` when nothing else works.
+  relay through another member of the room or a `ratcast-server` when nothing else works.
 - **Updates itself.** The app installs new releases from GitHub, but never while a call is on.
 
 ## Download

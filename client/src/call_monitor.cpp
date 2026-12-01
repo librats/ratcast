@@ -483,7 +483,7 @@ ReportSection sound_section(std::string title, const ReceivedSoundReport& s) {
 ReportSection path_section(const PathReport& p) {
     return {"Path to " + p.peer.short_hex(),
             p.verdict,
-            {{"Way", p.relayed ? "relayed by a server" : "straight"},
+            {{"Way", p.relayed ? "relayed" : "straight"},
              {"Round trip", milliseconds(p.rtt)},
              {"Bandwidth", (p.busy ? "" : ">= ") + rate(double(p.bandwidth))},
              {"Queue", milliseconds(p.queue)},

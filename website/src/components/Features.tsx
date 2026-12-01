@@ -165,7 +165,7 @@ function LatencyChart() {
   );
 }
 
-const ROUTES = ["Port mapping", "Hole punching", "Relay via server"];
+const ROUTES = ["Port mapping", "Hole punching", "Relay via a member or server"];
 
 function NatSteps() {
   const n = useTick(1200);
@@ -295,7 +295,7 @@ const CARDS: { span: string; icon: LucideIcon; title: string; text: string; demo
     span: "lg:col-span-2",
     icon: Network,
     title: "Gets through NATs",
-    text: "Port mapping and hole punching first, a relay through ratcast-server when nothing else works.",
+    text: "Port mapping and hole punching first, a relay through another member or ratcast-server when nothing else works.",
     demo: <NatSteps />,
   },
   {

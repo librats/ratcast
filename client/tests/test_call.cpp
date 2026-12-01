@@ -1,7 +1,7 @@
 // Calls on loopback, between real librats nodes: each side sending and
 // playing, a camera beside the screen, three in a call — everyone's voice and
 // camera, the screen of whom one watches — a room where everyone meets
-// everyone, hanging up, streams withdrawn and offered again, sources that run
+// everyone, two no link joins through a third, hanging up, streams withdrawn and offered again, sources that run
 // out, the monitor's reports, and the invites a call hands out.
 
 #include "ratcast/client/call.h"
@@ -926,6 +926,55 @@ TEST_F(CallTest, InARoomEveryoneMeetsEveryoneWhoeverTheyJoinThrough) {
     bob.start(room(RatsUrl{carl.address()}), false, false);
     bob.publish_voice();
     EXPECT_TRUE(wait_for(all_met));
+}
+
+TEST_F(CallTest, TwoMembersWithNoWayBetweenThemMeetThroughAThird) {
+    // Bob's network lets only UDP through and Carl's only TCP: no link of
+    // theirs can ever join them, and no server is there to carry them. Ann
+    // reaches both, and carries them — Carl's leg a TCP one, as a member's
+    // whose network blocks the other way.
+    Side ann;
+    ann.start(room(), false, false);
+    CallConfig udp_only = room(RatsUrl{ann.address()});
+    udp_only.tcp = false;
+    Side bob;
+    bob.start(std::move(udp_only), false, false);
+    CallConfig tcp_only = room(RatsUrl{ann.address()});
+    tcp_only.udp = false;
+    Side carl;
+    carl.start(std::move(tcp_only), false, false);
+    const std::vector<Side*> members{&ann, &bob, &carl};
+    for (Side* member : members) member->publish_voice();
+
+    const auto state = [&] {
+        std::string text;
+        for (Side* member : members) {
+            text += std::to_string((*member)->peers().size()) + " peers, " +
+                    std::to_string((*member)->voice_stats().size()) + " voices; " +
+                    ::testing::PrintToString(member->events()) + "\n";
+        }
+        return text;
+    };
+    ASSERT_TRUE(wait_for(
+        [&] {
+            return std::ranges::all_of(members, [&](Side* member) {
+                return (*member)->peers().size() == 2 && (*member)->voice_stats().size() == 2;
+            });
+        },
+        30s))
+        << state();
+    EXPECT_TRUE(bob->relayed(carl->id()));
+    EXPECT_TRUE(carl->relayed(bob->id()));
+    EXPECT_FALSE(bob->relayed(ann->id()));
+    EXPECT_FALSE(carl->relayed(ann->id()));
+
+    // And they hear each other through her, both ways.
+    const size_t from_carl = bob.heard_from(carl->id());
+    const size_t from_bob = carl.heard_from(bob->id());
+    EXPECT_TRUE(wait_for([&] {
+        return bob.heard_from(carl->id()) >= from_carl + 25 &&
+               carl.heard_from(bob->id()) >= from_bob + 25;
+    })) << state();
 }
 
 /// What a ratcast-server is to a call: a node it meets the others at, which

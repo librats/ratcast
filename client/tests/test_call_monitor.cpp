@@ -276,7 +276,7 @@ TEST(CallMonitor, APathThroughARelaySaysSo) {
               1);
     const std::vector<ReportSection> sections = report_sections(report);
     EXPECT_EQ(sections.back().title, "Path to " + kBob.short_hex());
-    EXPECT_EQ(sections.back().rows.front().second, "relayed by a server");
+    EXPECT_EQ(sections.back().rows.front().second, "relayed");
 }
 
 TEST(CallMonitor, TheCallIsTheWorstOfItsParts) {

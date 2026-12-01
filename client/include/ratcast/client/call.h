@@ -202,6 +202,11 @@ struct CallConfig {
     std::string protocol = RATCAST_PROTOCOL;
     /// Follow the host's network changes (interfaces, addresses, sleep).
     bool watch_network = true;
+    /// The transports the node dials and is dialed over (librats'
+    /// NodeConfig::enable_tcp, enable_udp); one off is a network that blocks
+    /// it. At least one.
+    bool tcp = true;
+    bool udp = true;
     /// A room: meet everyone the peers met (see above). Listens whatever
     /// `listen` says.
     bool mesh = false;
@@ -333,8 +338,9 @@ public:
     std::optional<IdentityCard> identity(const PeerId& peer) const;
     /// The path to `peer`, sampled every 100 ms: round trip, bandwidth, loss.
     std::optional<librats::PathStats> path(const PeerId& peer) const;
-    /// Whether that path goes through a relay — a server carrying the
-    /// connection, no punch having got through — rather than straight.
+    /// Whether that path goes through a relay — a server or another member
+    /// carrying the connection, no punch having got through — rather than
+    /// straight.
     bool relayed(const PeerId& peer) const;
 
     // ── What is said ────────────────────────────────────────────────────────
