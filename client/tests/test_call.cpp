@@ -1,8 +1,8 @@
 // Calls on loopback, between real librats nodes: each side sending and
 // playing, a camera beside the screen, three in a call — everyone's voice and
 // camera, the screen of whom one watches — a room where everyone meets
-// everyone, two no link joins through a third, hanging up, streams withdrawn and offered again, sources that run
-// out, the monitor's reports, and the invites a call hands out.
+// everyone, two no link joins through a third, hanging up, streams withdrawn and offered again,
+// sources that run out, the monitor's reports, and the invites a call hands out.
 
 #include "ratcast/client/call.h"
 #include "ratcast/client/call_monitor.h"
