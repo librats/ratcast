@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 
@@ -47,6 +48,11 @@ struct AudioPublisherConfig {
     AudioEncoderConfig encoder{.dtx = true, .expected_loss = 10};
     /// Blocks waiting for the encoder, at most.
     size_t max_queued = 64;
+    /// Each frame as it goes to the session, on the encoder's thread: what
+    /// a recording of this side's own sound takes. Must not block.
+    std::function<void(const StreamDescription& description, const FrameInfo& info,
+                       std::span<const uint8_t> payload)>
+        sent = {};
 };
 
 struct AudioPublisherStats {
@@ -96,6 +102,7 @@ private:
     EndHandler ended_;
     std::thread thread_;
     std::unique_ptr<AudioEncoder> encoder_;  ///< the encoder thread's, while it runs
+    StreamDescription description_;          ///< as announced, set before the thread runs
 
     // The hand-over from the source to the encoder thread.
     std::mutex mutex_;

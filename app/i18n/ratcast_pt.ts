@@ -536,6 +536,14 @@
         <translation>Solte para enviar no chat</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>A gravação foi salva: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Mostrar</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>Aceitar</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>Parar de compartilhar</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>Parar de gravar</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>Gravar</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>Gravando, %1 até agora: clique para parar</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>Gravar a sala em um arquivo</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>Vídeo com som</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>Só o som</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>Estatísticas</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>Cancelar a escolha</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>Gravar vídeo com som</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>Gravar só o som</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>Parar de gravar (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>Não é possível enviar &apos;%1&apos; (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>Não há pasta para guardar a gravação.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>A gravação não pode começar: não é possível gravar %1.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>A gravação parou: não é mais possível gravar %1.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

@@ -536,6 +536,14 @@
         <translation>松开以发送到聊天</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>录制已保存：%1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>显示</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>接受</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>停止共享</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>停止录制</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>录制</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>正在录制，已录 %1：点击停止</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>将房间录制到文件</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>带声音的视频</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>仅声音</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>统计</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>取消选择</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>录制带声音的视频</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>仅录制声音</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>停止录制（%1）</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>无法发送“%1”（%2）。</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>没有可保存录制的文件夹。</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>无法开始录制：无法写入 %1。</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>录制已停止：无法再写入 %1。</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

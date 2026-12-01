@@ -70,22 +70,32 @@ void AudioMixer::stop(Input& input) {
     }
 }
 
+void AudioMixer::set_tap(Tap tap) {
+    Tap before;
+    {
+        std::lock_guard lock(mutex_);
+        before = std::exchange(tap_, std::move(tap));
+    }
+    // Let go outside the lock: what it holds may take a while to go.
+}
+
 void AudioMixer::pull(std::span<float> out, Timestamp play_time) {
     std::lock_guard lock(mutex_);
     std::ranges::fill(out, 0.0f);
     if (inputs_.size() == 1 && inputs_.front()->volume() == 1.0f) {
         inputs_.front()->pull_(out, play_time);
-        return;
+    } else {
+        scratch_.resize(std::max(scratch_.size(), out.size()));
+        const std::span<float> share(scratch_.data(), out.size());
+        for (Input* input : inputs_) {
+            std::ranges::fill(share, 0.0f);
+            input->pull_(share, play_time);
+            const float volume = input->volume();
+            for (size_t i = 0; i < out.size(); ++i) out[i] += share[i] * volume;
+        }
+        for (float& sample : out) sample = std::clamp(sample, -1.0f, 1.0f);
     }
-    scratch_.resize(std::max(scratch_.size(), out.size()));
-    const std::span<float> share(scratch_.data(), out.size());
-    for (Input* input : inputs_) {
-        std::ranges::fill(share, 0.0f);
-        input->pull_(share, play_time);
-        const float volume = input->volume();
-        for (size_t i = 0; i < out.size(); ++i) out[i] += share[i] * volume;
-    }
-    for (float& sample : out) sample = std::clamp(sample, -1.0f, 1.0f);
+    if (tap_) tap_(out, play_time);
 }
 
 void AudioMixer::ended(Result<void> outcome) {

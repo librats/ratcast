@@ -536,6 +536,14 @@
         <translation>Déposez pour l’envoyer dans le chat</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>L’enregistrement est sauvegardé : %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Afficher</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>Accepter</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>Arrêter le partage</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>Arrêter l’enregistrement</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>Enregistrer</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>Enregistrement en cours, %1 pour l’instant : cliquez pour arrêter</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>Enregistrer le salon dans un fichier</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>Vidéo avec le son</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>Son seulement</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>Statistiques</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>Annuler le choix</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>Enregistrer la vidéo avec le son</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>Enregistrer le son seulement</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>Arrêter l’enregistrement (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>Impossible d’envoyer «&#xa0;%1&#xa0;» (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>Aucun dossier où garder l’enregistrement.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>L’enregistrement ne peut pas commencer : impossible d’écrire %1.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>L’enregistrement s’est arrêté : impossible d’écrire %1 plus longtemps.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

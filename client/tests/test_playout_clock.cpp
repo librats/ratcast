@@ -48,6 +48,18 @@ TEST_F(PlayoutClockTest, TheSoundWaitsForPicturesThatNeedLonger) {
     EXPECT_EQ(sync_.stats().floor, 0ms);
 }
 
+TEST_F(PlayoutClockTest, PicturesAreShownAsTheSoundIsHeardOrWhenTheyNeed) {
+    EXPECT_FALSE(sync_.shown_after()) << "nothing said yet";
+    sync_.pictures_need(30ms);
+    EXPECT_EQ(sync_.shown_after(), 30ms) << "no sound: their own time";
+    sync_.sound_played(kCapture, kCapture + 60ms, 25ms, 20ms);
+    EXPECT_EQ(sync_.shown_after(), 60ms) << "held to the sound";
+    sync_.pictures_need(100ms);
+    EXPECT_EQ(sync_.shown_after(), 100ms) << "the sound waits for them";
+    clock_.advance(1100ms);
+    EXPECT_FALSE(sync_.shown_after());
+}
+
 TEST_F(PlayoutClockTest, ASideQuietForASecondNoLongerCounts) {
     sync_.sound_played(kCapture, kCapture + 60ms, 25ms, 20ms);
     sync_.pictures_need(100ms);

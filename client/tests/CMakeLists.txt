@@ -26,6 +26,14 @@ ratcast_add_test(client_tests
         test_voice_meter.cpp
     LIBS
         ratcast::client
+    # A GPU's encoder sessions.
+    EXCLUSIVE "RecorderTest.Pictures*:RecorderTest.WhatComes*"
 )
 # The engine's Sleeper: waits that end on time, which Windows' own do not.
 target_include_directories(client_tests PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
+
+# Recordings read back by FFmpeg itself, their sound decoded by Opus.
+if(TARGET ratcast::ffmpeg AND TARGET ratcast::opus)
+    target_sources(client_tests PRIVATE test_recorder.cpp)
+    target_link_libraries(client_tests PRIVATE ratcast::ffmpeg)
+endif()

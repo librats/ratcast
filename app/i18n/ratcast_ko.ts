@@ -536,6 +536,14 @@
         <translation>놓으면 채팅으로 보내요</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>녹화를 저장했습니다: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>보기</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>수락</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>공유 중지</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>녹화 중지</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>녹화</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>녹화 중, 지금까지 %1: 클릭하면 중지합니다</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>방을 파일로 녹화</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>소리가 있는 영상</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>소리만</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>통계</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>선택 취소</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>소리가 있는 영상 녹화</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>소리만 녹음</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>녹화 중지 (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>보낼 수 없어요: &apos;%1&apos; (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>녹화를 저장할 폴더가 없습니다.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>녹화를 시작할 수 없습니다: %1에 쓸 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>녹화가 중지되었습니다: 더 이상 %1에 쓸 수 없습니다.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

@@ -72,6 +72,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -87,6 +88,7 @@
 #include "ratcast/client/known_servers.h"
 #include "ratcast/client/playout_clock.h"
 #include "ratcast/client/rats_url.h"
+#include "ratcast/client/recorder.h"
 #include "ratcast/client/video_player.h"
 #include "ratcast/client/video_publisher.h"
 #include "ratcast/core/result.h"
@@ -437,6 +439,20 @@ public:
     /// For stream stats (outgoing_stats(), incoming_stats()).
     MediaSession& session() noexcept;
 
+    // ── Recording ───────────────────────────────────────────────────────────
+
+    /// Record the call from now on as `config` says (recorder.h): the sound
+    /// as this side hears it — the output's, when the playback has one — and
+    /// sends it, and with RecordingKind::Video the pictures this side shares
+    /// or, sharing none, those it watches, their keyframes asked of whoever
+    /// sends them. Fails with InvalidArgument while recording, or as
+    /// Recorder::start() does.
+    Result<void> record(RecorderConfig config);
+    /// Stop recording, the files closed: the failure to write them, if any.
+    Result<void> stop_recording();
+    /// The recording under way; none.
+    std::optional<RecorderStats> recording() const;
+
 private:
     struct Published;
     template <typename Source, typename Publisher>
@@ -497,6 +513,13 @@ private:
     void leave_together(const PeerId& peer);
     /// A server, not a member.
     bool is_server(const PeerId& peer) const;
+    /// A frame this side sent: to the recording, if there is one.
+    void sent(const StreamDescription& description, const FrameInfo& info,
+              std::span<const uint8_t> payload);
+    std::shared_ptr<Recorder> recorder() const;
+    /// The recording's: a keyframe of `peer`'s `stream` — this side's own,
+    /// or one played.
+    void ask_keyframe(const PeerId& peer, StreamId stream);
 
     const CallConfig config_;
     const CallHandlers handlers_;
@@ -524,6 +547,14 @@ private:
     mutable std::mutex publishing_;
     /// Shared with a switch_source() under way, which works on its own.
     std::map<StreamId, std::shared_ptr<Published>> published_;
+
+    /// Pictures other than a camera's published: what a recording takes
+    /// before those watched.
+    std::atomic<int> screens_{0};
+
+    std::mutex recording_lifecycle_;  ///< serialises record() and stop_recording()
+    mutable std::mutex recording_;    ///< over recorder_
+    std::shared_ptr<Recorder> recorder_;
 
     PlayoutClock sync_;
     std::optional<AudioMixer> mixer_;  ///< over playback.sound, if any

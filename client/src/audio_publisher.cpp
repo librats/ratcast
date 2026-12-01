@@ -31,6 +31,7 @@ Result<void> AudioPublisher::start(AudioSource& source, EndHandler ended) {
     description.lifetime = config_.lifetime;
     description.label = config_.label;
     if (Result<void> added = session_.add_stream(description); !added) return added;
+    description_ = description;
 
     encoder_ = std::move(*encoder);
     {
@@ -137,6 +138,7 @@ void AudioPublisher::run() {
 
 void AudioPublisher::send(EncodedAudio&& frame) {
     const size_t size = frame.payload.size();
+    if (config_.sent) config_.sent(description_, frame.info, frame.payload.bytes());
     if (Result<void> sent =
             session_.send_frame(config_.stream, frame.info, std::move(frame.payload));
         !sent) {

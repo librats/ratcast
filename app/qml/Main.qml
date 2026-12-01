@@ -613,6 +613,63 @@ ApplicationWindow {
         }
     }
 
+    // A recording kept: where, told at the top for a while, its folder
+    // opened from here.
+    Popup {
+        id: recordedNotice
+
+        parent: Overlay.overlay
+        x: (parent.width - width) / 2
+        y: 12 + (shareNotice.visible ? shareNotice.height + 8 : 0)
+           + (friendNotice.visible ? friendNotice.height + 8 : 0)
+        width: Math.min(root.width - 32, 420)
+        padding: 12
+        closePolicy: Popup.CloseOnEscape
+
+        Timer {
+            id: recordedNoticeFor
+            interval: 10000
+            onTriggered: recordedNotice.close()
+        }
+        Connections {
+            target: call
+            function onRecordedChanged() {
+                recordedNotice.open()
+                recordedNoticeFor.restart()
+            }
+        }
+
+        RowLayout {
+            width: parent.width
+            spacing: 8
+
+            Glyph {
+                glyph: "save"
+                color: Material.accent
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The recording is saved: %1").arg(call.recorded.split(/[\\/]/).pop())
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Button {
+                text: qsTr("Show")
+                icon.source: "icons/folder-open.svg"
+                visible: !root.mobile
+                onClicked: {
+                    recordedNotice.close()
+                    call.showRecorded()
+                }
+            }
+            ToolButton {
+                display: AbstractButton.IconOnly
+                icon.source: "icons/x.svg"
+                onClicked: recordedNotice.close()
+            }
+        }
+    }
+
     // What came of being friends, told at the top over anything, a room or
     // full screen; one who asks answered from here too.
     Popup {
@@ -1074,6 +1131,15 @@ ApplicationWindow {
     }
 
     /// A quality as a colour: "good", "fair", "poor", or none yet.
+    /// `seconds` as a clock reads them: "4:07", "1:02:09".
+    function clockTime(seconds) {
+        const h = Math.floor(seconds / 3600)
+        const m = Math.floor(seconds / 60) % 60
+        const s = seconds % 60
+        const two = n => (n < 10 ? "0" : "") + n
+        return h > 0 ? h + ":" + two(m) + ":" + two(s) : m + ":" + two(s)
+    }
+
     function qualityColor(quality) {
         switch (quality) {
         case "good": return Material.color(Material.Green)
@@ -3120,6 +3186,44 @@ ApplicationWindow {
                     }
                 }
             }
+            // The room into a file: the pictures with the sound, as a
+            // recording of the screen keeps them, or the sound alone; red
+            // while it goes, its time beside it.
+            CallButton {
+                id: recordButton
+                visible: !root.compact
+                text: call.recording.length > 0 ? qsTr("Stop recording") : qsTr("Record")
+                tip: call.recording.length > 0
+                     ? qsTr("Recording, %1 so far: click to stop").arg(call.recordingSize)
+                     : qsTr("Record the room into a file")
+                iconName: call.recording.length > 0 ? "square" : "circle-dot"
+                alarm: call.recording.length > 0
+                onClicked: call.recording.length > 0 ? call.stopRecording() : recordMenu.open()
+
+                Menu {
+                    id: recordMenu
+                    y: -height
+
+                    // Pictures only where there are some: shared, or watched.
+                    MenuItem {
+                        text: qsTr("Video with sound")
+                        icon.source: "icons/video.svg"
+                        enabled: call.sharing || call.watching.length > 0
+                        onTriggered: call.startRecording(true)
+                    }
+                    MenuItem {
+                        text: qsTr("Sound only")
+                        icon.source: "icons/audio-lines.svg"
+                        onTriggered: call.startRecording(false)
+                    }
+                }
+            }
+            Label {
+                visible: call.recording.length > 0
+                text: root.clockTime(call.recordingTime)
+                font.features: { "tnum": 1 }
+                color: Material.color(Material.Red)
+            }
             // How the call goes, its quality the dot in the corner; why, on
             // hovering.
             CallButton {
@@ -3232,6 +3336,25 @@ ApplicationWindow {
                         icon.source: "icons/screen-share-off.svg"
                         visible: call.sharing || call.choosing
                         onTriggered: call.stopSharing()
+                    }
+                    MoreItem {
+                        text: qsTr("Record video with sound")
+                        icon.source: "icons/circle-dot.svg"
+                        visible: call.recording.length === 0
+                                 && (call.sharing || call.watching.length > 0)
+                        onTriggered: call.startRecording(true)
+                    }
+                    MoreItem {
+                        text: qsTr("Record sound only")
+                        icon.source: "icons/audio-lines.svg"
+                        visible: call.recording.length === 0
+                        onTriggered: call.startRecording(false)
+                    }
+                    MoreItem {
+                        text: qsTr("Stop recording (%1)").arg(root.clockTime(call.recordingTime))
+                        icon.source: "icons/square.svg"
+                        visible: call.recording.length > 0
+                        onTriggered: call.stopRecording()
                     }
                     MoreItem {
                         text: qsTr("Stats")

@@ -12,10 +12,12 @@
  * input alone at its own volume is pulled straight into the device's buffer.
  *
  * Once an input's stop() returns it is not pulled again. When the device
- * stops by itself, every running input hears it. Thread-safe.
+ * stops by itself, every running input hears it. What the device is given
+ * may be listened to as well (set_tap(): a recording). Thread-safe.
  */
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -40,6 +42,15 @@ public:
     /// A new input, stopped, at its own volume.
     std::unique_ptr<Input> input();
 
+    /// What each pull gives the device, `out` heard from `play_time` on.
+    /// Called on the device's thread, under the mixer's lock: it must not
+    /// block, nor call into the mixer.
+    using Tap = std::function<void(std::span<const float> out, Timestamp play_time)>;
+
+    /// Listen with `tap` from the next pull on, in place of any before; an
+    /// empty one stops. Once it returns, the tap before is not called again.
+    void set_tap(Tap tap);
+
 private:
     Result<void> start(Input& input);
     void stop(Input& input);
@@ -53,6 +64,7 @@ private:
     std::mutex mutex_;            ///< held by each pull
     std::vector<Input*> inputs_;  ///< running
     std::vector<float> scratch_;  ///< each input's share of a pull
+    Tap tap_;                     ///< under mutex_
 };
 
 class AudioMixer::Input final : public AudioOutput {

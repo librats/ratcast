@@ -3,6 +3,7 @@ import {
   AudioLines,
   Check,
   Copy,
+  CircleDot,
   Cpu,
   Gauge,
   Link2,
@@ -248,6 +249,26 @@ function UpdateBar() {
   );
 }
 
+function RecordingClock() {
+  const n = useTick(1000);
+  const clock = `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-sm">
+      <span className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-1.5">
+        <motion.span
+          className="size-2.5 rounded-full bg-red-500"
+          animate={{ opacity: [1, 0.25, 1] }}
+          transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+        REC {clock}
+      </span>
+      <span className="truncate rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-fog/70">
+        ratcast 2026-12-01 21-04-17.mkv
+      </span>
+    </div>
+  );
+}
+
 const CARDS: { span: string; icon: LucideIcon; title: string; text: string; demo: ReactNode }[] = [
   {
     span: "lg:col-span-3",
@@ -299,18 +320,25 @@ const CARDS: { span: string; icon: LucideIcon; title: string; text: string; demo
     demo: <NatSteps />,
   },
   {
-    span: "lg:col-span-2",
+    span: "lg:col-span-3",
     icon: Video,
     title: "Cameras",
     text: "Show yourself next to the share, or meet in a grid where whoever speaks is ringed.",
     demo: <CameraGrid />,
   },
   {
-    span: "lg:col-span-2",
+    span: "lg:col-span-3",
     icon: MessagesSquare,
     title: "Text chat, with files",
     text: "Write to the room beside the call; late joiners see the last hundred messages. Images and files go peer to peer to whoever asks, never ahead of the call.",
     demo: <ChatFeed />,
+  },
+  {
+    span: "lg:col-span-4",
+    icon: CircleDot,
+    title: "Recording",
+    text: "Record the room into a file on your device: the share you watch or send with the room's sound, its pictures kept as they came, so it costs next to nothing — or the sound alone.",
+    demo: <RecordingClock />,
   },
   {
     span: "lg:col-span-2",

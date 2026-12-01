@@ -536,6 +536,14 @@
         <translation>ドロップしてチャットに送信</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>録画を保存しました：%1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>表示</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>承認</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>共有を停止</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>録画を停止</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>録画</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>録画中（ここまで %1）：クリックで停止</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>ルームをファイルに録画</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>音声付きの動画</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>音声のみ</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>統計</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>選択を中止</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>音声付きの動画を録画</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>音声のみを録音</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>録画を停止（%1）</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>「%1」を送信できません（%2）。</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>録画を保存するフォルダーがありません。</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>録画を開始できません：%1 に書き込めません。</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>録画が停止しました：%1 にこれ以上書き込めません。</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

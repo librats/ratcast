@@ -536,6 +536,14 @@
         <translation>Sohbete göndermek için bırakın</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>Kayıt kaydedildi: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Göster</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>Kabul et</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>Paylaşımı durdur</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>Kaydı durdur</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>Kaydet</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>Kaydediliyor, şimdiye kadar %1: durdurmak için tıklayın</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>Odayı bir dosyaya kaydet</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>Sesli video</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>Yalnızca ses</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>İstatistikler</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>Seçimi iptal et</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>Sesli video kaydet</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>Yalnızca sesi kaydet</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>Kaydı durdur (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>&apos;%1&apos; gönderilemiyor (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>Kaydı saklayacak bir klasör yok.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>Kayıt başlayamıyor: %1 yazılamıyor.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>Kayıt durdu: %1 artık yazılamıyor.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

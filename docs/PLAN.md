@@ -2171,6 +2171,45 @@ Not decided until reached: who hosts the project's service, how names are kept f
 Cinema mode (5.5), HDR, polish; from stage 7, moderation (7.5, but the room's key: 15.1),
 push-to-talk and the room's sounds (7.3), rooms past a mesh (7.6).
 
+- **8.1 Recording** ✅: the room into a file, as a recorder of the screen keeps one — the
+  share watched or sent with the room's sound (Matroska), or the sound alone (Ogg Opus) —, on
+  the device of whoever records it, nowhere else.
+  Done so: the pictures are never coded again. `open_media_writer()` (engine,
+  `media_writer.h`, libavformat) puts encoded frames into the container as they are, the
+  track's parameter sets taken from its first keyframe (FFmpeg's `extract_extradata`: the
+  encoders carry them in band), which Matroska's muxer makes avcC / hvcC / av1C of; a change of
+  size goes on in the same track, its keyframe carrying the new sets. The sound is coded once
+  more, being a mix: `Recorder` (client, `recorder.h`) lays what was heard — the call's
+  output after its mixer, `AudioMixer::set_tap()`: the share's sound and the others' voices, as
+  loud as they played — and what this side sent of its own — its voice, its share's sound,
+  decoded from the frames its publishers send (`VideoPublisherConfig::sent`,
+  `AudioPublisherConfig::sent`) — on one timeline by their times, each input's blocks end to end
+  within 50 ms of where they say they go, a sample made or dropped past 1 ms to keep to them
+  (a device's clock drifts from the system's); held 500 ms for what comes late, then coded in
+  20 ms frames of stereo Opus. The pictures: those this side shares (their capture times are
+  this clock's), or else those it watches, timed as they will be shown —
+  `PlayoutClock::shown_after()`, the offset its own lip sync aims at, followed smoothly as the
+  sender's clock drifts. A frame whose references were lost on the way is left out until the
+  next keyframe, which the recorder asks of whoever sends them (also as it begins); pictures of
+  another sender or codec end the file and begin the next part, " (2)" before its extension, the
+  sound going on into the part before until they start. `Call::record()` /
+  `stop_recording()` / `recording()`; the app's `CallController` (`recording`,
+  `startRecording(video)`, the time and size each second, a failure to write a notice), the
+  files named by the moment in the user's videos or music folder (`Environment::videos`,
+  `music`), the button beside Share with its two choices, its time beside it, and a notice of
+  the file kept with its folder a click away; `ratcast-recv --record FILE` (`.opus`: the sound
+  alone).
+  Tested: the writer's files read back by FFmpeg — every codec an encoder opens here, across a
+  change of size, every picture decoded, the sound's length, what it refuses; the recorder on a
+  clock the test moves, its files decoded — a sine heard and another sent, each as loud where it
+  belongs, two senders two parts with the sound split where the second begins, a loss waited
+  out to the next keyframe, asked for; two calls over librats recording what one shares and the
+  other watches, and the sound alone; the controller's files in their folders, one recording at a
+  time, stopped as the room is left, and none without a folder.
+  Not here: telling the others that one records (a `Presence` flag, shown beside the member);
+  a folder chosen in the settings; recording on its own without pictures yet (a recording of
+  pictures starts with the first).
+
 ## librats track
 
 Transport work for ratcast, done in the submodule (its own `CLAUDE.md` and `ARCHITECTURE.md`,

@@ -1,6 +1,7 @@
 // AudioMixer over an output the test pulls by hand: inputs added up and
 // clamped, the device running only while an input does, an input stopped
-// never pulled again, and the device's end reaching every input.
+// never pulled again, the device's end reaching every input, and a tap
+// hearing what the device is given.
 
 #include "ratcast/engine/audio_mixer.h"
 
@@ -146,6 +147,30 @@ TEST(AudioMixer, TheDevicesEndReachesEveryInput) {
     ASSERT_TRUE(second->start(constant(0.1f), count));
     device.end();
     EXPECT_EQ(told, 2);
+}
+
+TEST(AudioMixer, ATapHearsWhatTheDeviceIsGiven) {
+    HandOutput device;
+    AudioMixer mixer(device);
+    std::vector<float> heard;
+    Timestamp at{};
+    mixer.set_tap([&](std::span<const float> out, Timestamp play_time) {
+        heard.assign(out.begin(), out.end());
+        at = play_time;
+    });
+    auto music = mixer.input();
+    auto voice = mixer.input();
+    ASSERT_TRUE(music->start(constant(0.25f), {}));
+    EXPECT_EQ(device.pull(), heard) << "one alone";
+    EXPECT_EQ(at, Timestamp{std::chrono::seconds(1)});
+    ASSERT_TRUE(voice->start(constant(0.9f), {}));
+    EXPECT_EQ(device.pull(), heard) << "added up and clamped";
+    EXPECT_EQ(heard, std::vector<float>(8, 1.0f));
+
+    mixer.set_tap({});
+    heard.clear();
+    device.pull();
+    EXPECT_TRUE(heard.empty()) << "no longer once stopped";
 }
 
 }  // namespace

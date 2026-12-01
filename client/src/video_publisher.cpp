@@ -504,6 +504,7 @@ void VideoPublisher::send(EncodedVideo&& frame) {
     next_number_ = info.number + 1;
 
     const size_t size = frame.payload.size();
+    if (config_.sent && announced_) config_.sent(*announced_, info, frame.payload.bytes());
     if (Result<void> sent = session_.send_frame(config_.stream, info, std::move(frame.payload));
         !sent) {
         LOG_WARN("client", "stream " << config_.stream << ": frame " << info.number

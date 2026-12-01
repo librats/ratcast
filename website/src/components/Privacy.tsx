@@ -5,7 +5,7 @@ import { Footer } from "./Footer";
 import { Logo } from "./Nav";
 
 /** When the policy last changed: change it with the text. */
-export const PRIVACY_UPDATED = "November 23, 2026";
+export const PRIVACY_UPDATED = "December 1, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -82,9 +82,10 @@ export function Privacy() {
             </li>
           </ul>
           <p>
-            The app does not read your contacts, location or anything else on the device, and does not record calls.
-            It reads a file or a photo only when you send it in a room's chat — chosen, dropped on the window or
-            pasted.
+            The app does not read your contacts, location or anything else on the device, and records a call only
+            when you start a recording yourself: then what you hear and say in the room, with the share you watch or
+            send, is written to a file on your device and nowhere else. It reads a file or a photo only when you send
+            it in a room's chat — chosen, dropped on the window or pasted.
           </p>
         </Section>
 
@@ -200,7 +201,11 @@ export function Privacy() {
             </li>
             <li>
               the files of a room's chat: images others sent, and images you pasted, in the app's cache until you
-              enter the next room; any other file you download, in your downloads folder, where it stays.
+              enter the next room; any other file you download, in your downloads folder, where it stays;
+            </li>
+            <li>
+              the recordings you make: in your videos folder (a share with the room's sound) or your music folder (the
+              sound alone), where they stay.
             </li>
           </ul>
           <p>

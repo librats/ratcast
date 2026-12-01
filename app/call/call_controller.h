@@ -234,6 +234,17 @@ class CallController : public QObject {
     /// friends, its name the person's. Null: a room of nobody's.
     Q_PROPERTY(
         ratcast::app::PeopleController* people READ people WRITE setPeople NOTIFY peopleChanged)
+    /// What is being recorded (Call::record()): "video" — the pictures
+    /// shared or watched, with the call's sound, into the user's videos
+    /// (.mkv) —, "sound" — the call's sound alone, into their music (.opus)
+    /// —, or "" for nothing. It stops as the room is left.
+    Q_PROPERTY(QString recording READ recording NOTIFY recordingChanged)
+    /// For how long, in seconds, and how much is written, a size to read.
+    Q_PROPERTY(int recordingTime READ recordingTime NOTIFY recordingTimeChanged)
+    Q_PROPERTY(QString recordingSize READ recordingSize NOTIFY recordingTimeChanged)
+    /// The file of the last recording, once it stopped (its first, of a
+    /// recording of pictures from more than one sender or codec); "" before.
+    Q_PROPERTY(QString recorded READ recorded NOTIFY recordedChanged)
 
 public:
     enum class State { Idle, Joining, InRoom };
@@ -308,6 +319,10 @@ public:
         /// (`call.files_dir`, which each room begins without the last one's
         /// files, and where what is pasted is written).
         QString downloads = {};
+        /// Where a recording goes: of the pictures with their sound, and of
+        /// the sound alone; "": none is made.
+        QString videos = {};
+        QString music = {};
 
         /// This computer's: its desktop, its speaker, the user's data
         /// directory, settings and name, discoverable through the DHT, the
@@ -404,6 +419,13 @@ public:
     Q_INVOKABLE void copy(const QString& text);
     /// Look at what devices there are now, for the user to choose from.
     Q_INVOKABLE void listDevices();
+    /// Record the room from now on: the pictures with the sound (`video`),
+    /// or the sound alone. In a room, recording nothing yet; a notice if it
+    /// cannot begin.
+    Q_INVOKABLE void startRecording(bool video);
+    Q_INVOKABLE void stopRecording();
+    /// The folder of the last recording, in the file manager.
+    Q_INVOKABLE void showRecorded();
 
     State state() const { return state_; }
     QStringList invites() const { return invites_; }
@@ -462,6 +484,10 @@ public:
     void setStatsEvery(int seconds);
     PeopleController* people() const { return people_; }
     void setPeople(PeopleController* people);
+    QString recording() const { return recording_; }
+    int recordingTime() const { return recording_time_; }
+    QString recordingSize() const { return recording_size_; }
+    QString recorded() const { return recorded_; }
 
 Q_SIGNALS:
     void stateChanged();
@@ -496,6 +522,9 @@ Q_SIGNALS:
     void statsEveryChanged();
     void peopleChanged();
     void draftFilesChanged();
+    void recordingChanged();
+    void recordingTimeChanged();
+    void recordedChanged();
 
 private:
     struct Pictures;
@@ -512,6 +541,11 @@ private:
     void set_screen_choices(QVariantList choices);
     /// shareSize and shareFrameRate as the settings keep them.
     void load_share_settings();
+    /// How the recording goes, each second: its time, its size, a failure.
+    void update_recording();
+    /// The recording stopped, the file kept as `recorded`; `notice` says
+    /// why, if it was not the user.
+    void finish_recording(QString notice = {});
     void set_watching(QString id);
     /// Start the call `config` says and be in `state`: talking, reporting.
     void start(CallConfig config, State state);
@@ -665,6 +699,12 @@ private:
     QTimer reporting_;
     QTimer printing_;
     QTimer logging_;
+    QTimer recording_timer_;
+    QString recording_;       ///< "video", "sound" or ""
+    QString recording_path_;  ///< its first file
+    int recording_time_ = 0;
+    QString recording_size_;
+    QString recorded_;
     QVariantList stats_;
     QString quality_;
     QString quality_reason_;

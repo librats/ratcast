@@ -113,6 +113,9 @@ struct Call::Published {
     virtual Result<void> set_size(uint32_t, bool) { return fail(Errc::InvalidArgument); }
 
     const std::string label;
+    /// Pictures other than a camera's: what a recording takes before those
+    /// watched.
+    bool screen = false;
 };
 
 /// A source and its publisher: stopped (or destroyed) before the source.
@@ -124,7 +127,9 @@ struct Call::PublishedAs final : Published {
     PublishedAs(std::unique_ptr<Source> source, MediaSession& session, Config config)
         : Published(config.label),
           source(std::move(source)),
-          publisher(session, std::move(config)) {}
+          publisher(session, std::move(config)) {
+        screen = kVideo && label != kCameraLabel;
+    }
 
     void stop() override { publisher.stop(); }
     PublisherStats stats() const override { return publisher.stats(); }
@@ -379,6 +384,7 @@ Call::Call(CallConfig config, CallHandlers handlers)
 
 Call::~Call() {
     closing_ = true;
+    (void)stop_recording();
     speakers_.request_stop();
     if (speakers_.joinable()) speakers_.join();
     std::map<StreamId, std::shared_ptr<Published>> published;
@@ -625,9 +631,19 @@ template <typename Source, typename Publisher, typename Config>
 Result<Publisher*> Call::add(std::unique_ptr<Source> source, Config config) {
     if (!source) return fail(Errc::InvalidArgument);
     const StreamId stream = config.stream;
+    if constexpr (requires { config.sent; }) {
+        // What this side sends, for a recording too.
+        config.sent = [this, before = std::move(config.sent)](const StreamDescription& description,
+                                                              const FrameInfo& info,
+                                                              std::span<const uint8_t> payload) {
+            if (before) before(description, info, payload);
+            sent(description, info, payload);
+        };
+    }
     auto published = std::make_shared<PublishedAs<Source, Publisher>>(std::move(source), session(),
                                                                       std::move(config));
     const std::string label = published->label;
+    const bool screen = published->screen;
     Publisher& publisher = published->publisher;
     Source& input = *published->source;
     {
@@ -636,6 +652,7 @@ Result<Publisher*> Call::add(std::unique_ptr<Source> source, Config config) {
             return fail(Errc::InvalidArgument);
         }
     }
+    if (screen) ++screens_;
     const Result<void> started = publisher.start(input, [this, stream,
                                                          label](Result<void> outcome) {
         if (outcome) {
@@ -696,6 +713,7 @@ void Call::unpublish(StreamId stream) {
         published_.erase(it);
     }
     LOG_INFO("call", "no longer sending " << published->label << " " << stream);
+    if (published->screen) --screens_;
     published->stop();
 }
 
@@ -708,6 +726,87 @@ std::vector<SentStreamStats> Call::sent_stats() const {
                         media_->session().outgoing_stats(stream).value_or(OutgoingStreamStats{})});
     }
     return sent;
+}
+
+// ── Recording ───────────────────────────────────────────────────────────────
+
+Result<void> Call::record(RecorderConfig config) {
+    std::lock_guard lifecycle(recording_lifecycle_);
+    if (recorder()) return fail(Errc::InvalidArgument);
+    config.keyframe_needed = [this](const PeerId& peer, StreamId stream) {
+        ask_keyframe(peer, stream);
+    };
+    Result<std::unique_ptr<Recorder>> started = Recorder::start(std::move(config));
+    if (!started) {
+        LOG_WARN("call", "cannot record: " << to_string(started.error()));
+        return fail(started.error());
+    }
+    std::shared_ptr<Recorder> recording = std::move(*started);
+    {
+        std::lock_guard lock(recording_);
+        recorder_ = recording;
+    }
+    if (mixer_) {
+        mixer_->set_tap([recording, format = config_.playback.sound->format()](
+                            std::span<const float> out, Timestamp play_time) {
+            recording->heard(out, format, play_time);
+        });
+    }
+    // The pictures begin with a keyframe: asked for now, not as they come.
+    {
+        std::lock_guard lock(publishing_);
+        for (const auto& [stream, published] : published_) {
+            if (published->screen) published->request_keyframe();
+        }
+    }
+    std::lock_guard lock(playing_);
+    if (video_) session().request_keyframe(video_.player->peer(), video_.description.id);
+    return {};
+}
+
+Result<void> Call::stop_recording() {
+    std::lock_guard lifecycle(recording_lifecycle_);
+    std::shared_ptr<Recorder> recording;
+    {
+        std::lock_guard lock(recording_);
+        recording = std::move(recorder_);
+    }
+    if (!recording) return {};
+    if (mixer_) mixer_->set_tap({});
+    return recording->stop();
+}
+
+std::optional<RecorderStats> Call::recording() const {
+    const std::shared_ptr<Recorder> recording = recorder();
+    if (!recording) return std::nullopt;
+    return recording->stats();
+}
+
+std::shared_ptr<Recorder> Call::recorder() const {
+    std::lock_guard lock(recording_);
+    return recorder_;
+}
+
+void Call::sent(const StreamDescription& description, const FrameInfo& info,
+                std::span<const uint8_t> payload) {
+    const std::shared_ptr<Recorder> recording = recorder();
+    if (!recording) return;
+    if (description.kind() == MediaKind::Video && description.label != kCameraLabel) {
+        recording->picture(id(), description, info, Buffer::copy_of(payload), info.capture_time);
+    } else if (description.kind() == MediaKind::Audio) {
+        recording->sound(description, info, Buffer::copy_of(payload));
+    }
+}
+
+void Call::ask_keyframe(const PeerId& peer, StreamId stream) {
+    if (peer == id()) {
+        std::lock_guard lock(publishing_);
+        if (const auto it = published_.find(stream); it != published_.end()) {
+            it->second->request_keyframe();
+        }
+    } else {
+        session().request_keyframe(peer, stream);
+    }
 }
 
 // ── What plays ──────────────────────────────────────────────────────────────
@@ -986,6 +1085,14 @@ void Call::received(const PeerId& peer, EncodedFrame frame) {
     std::lock_guard lock(playing_);
     const StreamId stream = frame.info.stream;
     if (plays(video_, peer, stream)) {
+        // Recorded where this side shares nothing, as they will be shown:
+        // when the sound captured with them is heard.
+        if (const std::shared_ptr<Recorder> recording = recorder(); recording && screens_ == 0) {
+            const std::optional<Duration> shown = sync_.shown_after();
+            recording->picture(
+                peer, video_.description, frame.info, frame.payload,
+                shown ? frame.info.capture_time + *shown : SteadyClock::instance().now());
+        }
         video_.player->push(std::move(frame));
         keep_together(peer);
     } else if (plays(sound_, peer, stream)) {

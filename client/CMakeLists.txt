@@ -28,6 +28,7 @@ add_library(ratcast_client STATIC
     src/playout_schedule.cpp
     src/preview.cpp
     src/rats_url.cpp
+    src/recorder.cpp
     src/screen_share.cpp
     src/size_adapter.cpp
     src/system_info.cpp

@@ -536,6 +536,14 @@
         <translation>Отпустите, чтобы отправить в чат</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>Запись сохранена: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Показать</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>Принять</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>Остановить показ</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>Остановить запись</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>Записать</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>Идёт запись, уже %1: нажмите, чтобы остановить</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>Записать комнату в файл</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>Видео со звуком</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>Только звук</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>Статистика</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>Отменить выбор</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>Записать видео со звуком</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>Записать только звук</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>Остановить запись (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>Не удаётся отправить «%1» (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>Нет папки, куда сохранить запись.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>Запись не началась: не удаётся записать %1.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>Запись остановлена: больше не удаётся записывать %1.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

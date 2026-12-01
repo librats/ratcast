@@ -2,12 +2,17 @@
 
 #include "about/libraries_backend.h"
 #include "ratcast/engine/file_source.h"
+#include "ratcast/engine/media_writer.h"
 #include "ratcast/engine/video_convert.h"
 #include "video/codec_backend.h"
 
 namespace ratcast {
 
 Result<std::unique_ptr<FileSource>> open_file_source(const FileSourceOptions&, Clock&) {
+    return fail(Errc::Unavailable);
+}
+
+Result<std::unique_ptr<MediaWriter>> open_media_writer(const MediaWriterConfig&) {
     return fail(Errc::Unavailable);
 }
 

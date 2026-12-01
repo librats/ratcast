@@ -536,6 +536,14 @@
         <translation>चैट में भेजने के लिए छोड़ें</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>रिकॉर्डिंग सहेज ली गई: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>दिखाएँ</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>स्वीकार करें</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>शेयर करना बंद करें</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>रिकॉर्डिंग रोकें</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>रिकॉर्ड करें</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>रिकॉर्डिंग जारी, अब तक %1: रोकने के लिए क्लिक करें</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>कमरे को फ़ाइल में रिकॉर्ड करें</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>आवाज़ के साथ वीडियो</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>केवल आवाज़</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>आँकड़े</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>चुनना रद्द करें</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>आवाज़ के साथ वीडियो रिकॉर्ड करें</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>केवल आवाज़ रिकॉर्ड करें</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>रिकॉर्डिंग रोकें (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>&apos;%1&apos; भेजा नहीं जा सकता (%2)।</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>रिकॉर्डिंग रखने के लिए कोई फ़ोल्डर नहीं है।</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>रिकॉर्डिंग शुरू नहीं हो सकती: %1 में लिखा नहीं जा सकता।</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>रिकॉर्डिंग रुक गई: %1 में अब और नहीं लिखा जा सकता।</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

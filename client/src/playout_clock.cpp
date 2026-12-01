@@ -71,6 +71,21 @@ void PlayoutClock::picture_shown(Timestamp capture) {
     apart_sum_us_ += apart.count();
 }
 
+std::optional<Duration> PlayoutClock::shown_after() const {
+    const Timestamp now = clock_.now();
+    std::lock_guard lock(mutex_);
+    const std::optional<Sound> heard = sound(now);
+    const std::optional<Duration> own = pictures(now);
+    std::optional<Duration> aim;
+    if (in_step_ && heard) {
+        aim = heard->heard;
+    } else if (together_) {
+        aim = together_->offset;
+    }
+    if (!aim) return own;
+    return own ? std::max(*own, *aim) : aim;
+}
+
 std::optional<Duration> PlayoutClock::need() const {
     const Timestamp now = clock_.now();
     std::lock_guard lock(mutex_);

@@ -536,6 +536,14 @@
         <translation>أفلِت للإرسال في الدردشة</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>حُفظ التسجيل: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>عرض</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>قبول</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>إيقاف المشاركة</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>إيقاف التسجيل</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>تسجيل</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>جارٍ التسجيل، %1 حتى الآن: انقر للإيقاف</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>سجّل الغرفة في ملف</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>فيديو مع الصوت</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>الصوت فقط</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>الإحصاءات</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>إلغاء الاختيار</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>سجّل الفيديو مع الصوت</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>سجّل الصوت فقط</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>إيقاف التسجيل (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>تعذّر إرسال «%1» (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>لا يوجد مجلد لحفظ التسجيل فيه.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>لا يمكن بدء التسجيل: تتعذّر الكتابة في %1.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>توقّف التسجيل: لم تعد الكتابة في %1 ممكنة.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>

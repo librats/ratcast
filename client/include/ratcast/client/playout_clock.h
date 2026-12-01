@@ -92,6 +92,11 @@ public:
     /// A picture captured at `capture` is shown now.
     void picture_shown(Timestamp capture);
 
+    /// How long after capture the pictures are shown now — what due()
+    /// aims at, or what they need where that is longer: a recording's time
+    /// for them. None while neither side said anything for a second.
+    std::optional<Duration> shown_after() const;
+
     // ── In step with the sender's other viewers ─────────────────────────────
 
     /// What this side needs from capture to played, sound and pictures, for

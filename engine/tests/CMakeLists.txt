@@ -14,13 +14,19 @@ ratcast_add_test(engine_tests
     LIBS
         ratcast::engine
     # A GPU's encoder sessions, the sound devices, the desktop, the cameras.
-    EXCLUSIVE "Encoders/*:CursorSource*:DesktopDuplication*:Wasapi*:GraphicsCapture*:CameraTest.*:CoreAudio*:MacScreenCapture*:MacCamera*:AAudio*:AndroidCamera*"
+    EXCLUSIVE "Encoders/*:MediaWriterTest.PicturesAndSoundIntoMatroska:CursorSource*:DesktopDuplication*:Wasapi*:GraphicsCapture*:CameraTest.*:CoreAudio*:MacScreenCapture*:MacCamera*:AAudio*:AndroidCamera*"
 )
 # Private headers, for the parts tested on their own, and the tests' own.
 target_include_directories(engine_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/engine/src"
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
+
+# Recordings read back by FFmpeg itself.
+if(RATCAST_FFMPEG_FOUND)
+    target_sources(engine_tests PRIVATE test_media_writer.cpp)
+    target_link_libraries(engine_tests PRIVATE ratcast::ffmpeg)
+endif()
 
 # For RATCAST_OPUS_HAS_LBRR: whether the decoder can tell recovery from concealment.
 if(RATCAST_OPUS_FOUND)

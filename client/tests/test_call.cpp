@@ -432,6 +432,72 @@ TEST_F(CallTest, AScreenShareGoesAsPicturesAndMusic) {
     EXPECT_EQ(guest->peers().size(), 1u);
 }
 
+TEST_F(CallTest, EachSideRecordsTheShareAsItHasIt) {
+    VideoEncoderConfig probe;
+    probe.width = 320;
+    probe.height = 240;
+    if (!open_video_encoder(probe)) GTEST_SKIP() << "no AV1 encoder here";
+    const std::string base = (std::filesystem::temp_directory_path() /
+                              ("ratcast-call-recording-" +
+                               std::to_string(::testing::UnitTest::GetInstance()->random_seed())))
+                                 .string();
+    const std::vector<std::string> files = {base + "-host.mkv", base + "-guest.mkv",
+                                            base + "-guest.opus"};
+    struct Remove {
+        const std::vector<std::string>& files;
+        ~Remove() {
+            for (const std::string& file : files) {
+                std::error_code ignored;
+                std::filesystem::remove(file, ignored);
+            }
+        }
+    } remove{files};
+
+    // The host shares pictures with music; the guest watches, and talks.
+    Side host;
+    host.start(config());
+    ScreenShareConfig share{.window = true};
+    share.video.bitrate = 1'000'000;
+    ASSERT_TRUE(publish_screen_share(
+        *host,
+        {.pictures =
+             std::make_unique<PatternSource>(PatternConfig{PixelFormat::NV12, 320, 240, 30, 1}),
+         .sound = std::make_unique<ToneSource>(ToneConfig{.format = {48'000, 2}})},
+        share));
+    Side guest;
+    guest.start(config(RatsUrl{host.address()}));
+    guest.publish_voice();
+    ASSERT_TRUE(wait_for([&] { return guest.pictures() >= 10 && guest.heard() >= 10; }));
+
+    // The host records what it sends, the guest what it plays and says.
+    ASSERT_TRUE(host->record({.kind = RecordingKind::Video, .path = files[0]}));
+    ASSERT_TRUE(guest->record({.kind = RecordingKind::Video, .path = files[1]}));
+    EXPECT_EQ(guest->record({.kind = RecordingKind::Sound, .path = files[2]}).error(),
+              Errc::InvalidArgument)
+        << "one recording at a time";
+    ASSERT_TRUE(wait_for([&] {
+        const std::optional<RecorderStats> at_host = host->recording();
+        const std::optional<RecorderStats> at_guest = guest->recording();
+        return at_host && at_host->pictures >= 30 && at_guest && at_guest->pictures >= 30;
+    }));
+    for (Side* side : {&host, &guest}) {
+        const std::optional<RecorderStats> stats = (*side)->recording();
+        ASSERT_TRUE(stats);
+        EXPECT_EQ(stats->parts, 1u);
+        EXPECT_FALSE(stats->failed);
+        EXPECT_TRUE((*side)->stop_recording());
+        EXPECT_FALSE((*side)->recording());
+    }
+    EXPECT_GT(std::filesystem::file_size(files[0]), 10'000u);
+    EXPECT_GT(std::filesystem::file_size(files[1]), 10'000u);
+
+    // The sound alone: its file there at once.
+    ASSERT_TRUE(guest->record({.kind = RecordingKind::Sound, .path = files[2]}));
+    std::this_thread::sleep_for(1500ms);
+    ASSERT_TRUE(guest->stop_recording());
+    EXPECT_GT(std::filesystem::file_size(files[2]), 5'000u);
+}
+
 TEST_F(CallTest, AScreenShareShowsAnotherWindowAndGoesOn) {
     VideoEncoderConfig probe;
     probe.width = 320;

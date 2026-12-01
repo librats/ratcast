@@ -47,6 +47,9 @@ constexpr const char* kUsage = R"(usage: ratcast-recv rats://HOST:PORT | rats://
   --output URL         write the sender's MPEG-TS feed out: udp://host:port, - for
                        standard output (this tool's own lines go to standard error then),
                        or a file
+  --record FILE        record what plays into FILE: the pictures as they come with the
+                       sound into Matroska, or, for a FILE ending in .opus, the sound
+                       alone into Ogg
   --headless           decode, but show nothing
   --audio speaker|virtual|off
                        where the sound goes, if the sender sends any: the default
@@ -77,6 +80,7 @@ struct Options {
     std::optional<RatsUrl> sender;
     bool headless = false;
     std::string output;  ///< where a feed goes; none: not received
+    std::string record;  ///< where what plays is recorded; none: not
     std::string audio;
     bool sync = true;
     std::optional<Duration> buffer;
@@ -138,6 +142,7 @@ std::optional<Options> parse(int argc, char** argv) {
     o.data_dir = args.text("data-dir").value_or("");
     o.verbose = args.flag("verbose");
     o.output = args.text("output").value_or("");
+    o.record = args.text("record").value_or("");
     for (const std::string& url : args.positional()) {
         // A link's servers are met at too (?via=).
         std::optional<RatsLink> link = parse_rats_link(url);
@@ -467,6 +472,19 @@ int main(int argc, char** argv) {
                      std::get<PeerId>(*o.sender).short_hex().c_str());
     }
 
+    if (!o.record.empty()) {
+        const bool sound = o.record.ends_with(".opus");
+        if (Result<void> recording = call.record(
+                {.kind = sound ? RecordingKind::Sound : RecordingKind::Video, .path = o.record});
+            !recording) {
+            std::cerr << "ratcast-recv: cannot record into " << o.record << ": "
+                      << to_string(recording.error()) << "\n";
+            return 1;
+        }
+        std::fprintf(g_out, "recording %s into %s\n", sound ? "the sound" : "what plays",
+                     o.record.c_str());
+    }
+
     Reporter reporter(call, decoded, shown ? &*shown : nullptr, heard);
     const auto start = std::chrono::steady_clock::now();
     auto next = start + 1s;
@@ -490,6 +508,15 @@ int main(int argc, char** argv) {
         while (keep_going()) std::this_thread::sleep_for(20ms);
     }
 
+    if (const std::optional<RecorderStats> recorded = call.recording()) {
+        if (Result<void> stopped = call.stop_recording(); !stopped) {
+            std::cerr << "ratcast-recv: the recording failed: " << to_string(stopped.error())
+                      << "\n";
+        }
+        std::fprintf(g_out, "recorded %u file(s), %llu bytes, %llu pictures\n", recorded->parts,
+                     static_cast<unsigned long long>(recorded->bytes),
+                     static_cast<unsigned long long>(recorded->pictures));
+    }
     reporter.summarise();
     const bool played = reporter.played();
     started->reset();

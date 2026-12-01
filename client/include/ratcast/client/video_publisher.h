@@ -90,6 +90,12 @@ struct VideoPublisherConfig {
     /// control's most what 2160 lines would have, whatever is sent, as the
     /// size may grow.
     bool bitrate_by_size = false;
+    /// Each frame as it goes to the session, on the encoder's thread, with
+    /// the stream as announced: what a recording of this side's own
+    /// pictures takes. Must not block.
+    std::function<void(const StreamDescription& description, const FrameInfo& info,
+                       std::span<const uint8_t> payload)>
+        sent = {};
 };
 
 /// The codec to code a stream in for viewers who each decode `viewers[i]` as

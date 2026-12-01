@@ -37,6 +37,7 @@ if(RATCAST_FFMPEG_FOUND)
         src/ffmpeg/av.cpp
         src/ffmpeg/file_source.cpp
         src/ffmpeg/frame_scaler.cpp
+        src/ffmpeg/media_writer.cpp
         src/ffmpeg/video_decoder.cpp
         src/ffmpeg/video_encoder.cpp
     )

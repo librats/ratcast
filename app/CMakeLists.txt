@@ -172,8 +172,10 @@ qt_add_qml_module(ratcast_app
     RESOURCES
         qml/icons/activity.svg
         qml/icons/app-window.svg
+        qml/icons/audio-lines.svg
         qml/icons/bug.svg
         qml/icons/check.svg
+        qml/icons/circle-dot.svg
         qml/icons/copy.svg
         qml/icons/download.svg
         qml/icons/ellipsis.svg
@@ -212,6 +214,7 @@ qt_add_qml_module(ratcast_app
         qml/icons/send.svg
         qml/icons/settings.svg
         qml/icons/smartphone.svg
+        qml/icons/square.svg
         qml/icons/switch-camera.svg
         qml/icons/tv-minimal-play.svg
         qml/icons/upload.svg

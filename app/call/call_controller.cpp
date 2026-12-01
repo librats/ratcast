@@ -245,6 +245,8 @@ CallController::Environment CallController::Environment::system() {
         (QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/chat"))
             .toStdString();
     environment.downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    environment.videos = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    environment.music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
     return environment;
 }
 
@@ -266,6 +268,8 @@ CallController::CallController(QObject* parent)
     connect(&printing_, &QTimer::timeout, this, &CallController::print_stats);
     logging_.setInterval(std::chrono::milliseconds(kLogStatsEvery));
     connect(&logging_, &QTimer::timeout, this, &CallController::log_stats);
+    recording_timer_.setInterval(1000);
+    connect(&recording_timer_, &QTimer::timeout, this, &CallController::update_recording);
     load_hearing();
     load_devices();
     load_recent();
@@ -611,6 +615,7 @@ void CallController::acceptRing(const QString& id) {
 
 void CallController::end(QString notice) {
     if (call_) LOG_INFO("app", "leaving the room");
+    finish_recording();
     remember_room();
     // A friend rung to the room it leaves stops ringing.
     if (people_ && people_->ringing().size() > 0) people_->hangUp();
@@ -1600,6 +1605,80 @@ QString CallController::here(const QString& id) const {
     if (state.status != ChatModel::FileState::Status::Here || !QFileInfo::exists(state.path))
         return {};
     return state.path;
+}
+
+void CallController::startRecording(bool video) {
+    if (!call_ || !recording_.isEmpty()) return;
+    const QString folder = video ? environment_.videos : environment_.music;
+    if (folder.isEmpty() || !QDir().mkpath(folder)) {
+        set_notice(tr("There is no folder to keep a recording in."));
+        return;
+    }
+    const QString name =
+        QStringLiteral("ratcast %1.%2")
+            .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss")),
+                 video ? QStringLiteral("mkv") : QStringLiteral("opus"));
+    const QString path = free_path(folder, name);
+    if (Result<void> started =
+            call_->record({.kind = video ? RecordingKind::Video : RecordingKind::Sound,
+                           .path = path.toStdString()});
+        !started) {
+        set_notice(tr("The recording cannot begin: %1 cannot be written.")
+                       .arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    LOG_INFO("app", "recording " << (video ? "the room" : "the room's sound") << " into "
+                                 << path.toStdString());
+    recording_ = video ? QStringLiteral("video") : QStringLiteral("sound");
+    recording_path_ = path;
+    recording_time_ = 0;
+    recording_size_.clear();
+    recording_timer_.start();
+    Q_EMIT recordingChanged();
+    Q_EMIT recordingTimeChanged();
+}
+
+void CallController::stopRecording() { finish_recording(); }
+
+void CallController::showRecorded() {
+    if (!recorded_.isEmpty()) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(recorded_).path()));
+    }
+}
+
+void CallController::update_recording() {
+    const std::optional<RecorderStats> stats = call_ ? call_->recording() : std::nullopt;
+    if (!stats) return;
+    if (stats->failed) {
+        finish_recording(tr("The recording stopped: %1 cannot be written any more.")
+                             .arg(QDir::toNativeSeparators(QString::fromStdString(stats->path))));
+        return;
+    }
+    recording_time_ =
+        int(std::chrono::duration_cast<std::chrono::seconds>(stats->recorded).count());
+    recording_size_ = size_text(stats->bytes);
+    Q_EMIT recordingTimeChanged();
+}
+
+void CallController::finish_recording(QString notice) {
+    if (recording_.isEmpty()) return;
+    recording_timer_.stop();
+    const Result<void> stopped = call_ ? call_->stop_recording() : Result<void>{};
+    if (!stopped && notice.isEmpty()) {
+        notice = tr("The recording stopped: %1 cannot be written any more.")
+                     .arg(QDir::toNativeSeparators(recording_path_));
+    }
+    recording_.clear();
+    recording_time_ = 0;
+    recording_size_.clear();
+    if (!notice.isEmpty()) set_notice(std::move(notice));
+    // A recording of pictures that never had any made no file.
+    if (QFileInfo::exists(recording_path_)) {
+        recorded_ = recording_path_;
+        Q_EMIT recordedChanged();
+    }
+    Q_EMIT recordingChanged();
+    Q_EMIT recordingTimeChanged();
 }
 
 void CallController::openFile(const QString& id) {

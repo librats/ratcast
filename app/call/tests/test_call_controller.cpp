@@ -16,6 +16,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QStringList>
@@ -632,6 +633,55 @@ TEST_F(CallControllerTest, AnyoneSharesAndStopsWhileTheRoomGoesOn) {
     // And again: one room, any number of shares.
     ann_.share(true, false);
     EXPECT_TRUE(wait_for([&] { return bob_.watching() == ann; }));
+}
+
+TEST_F(CallControllerTest, EachRecordsTheRoomIntoItsFolderUntilItStopsOrLeaves) {
+    QTemporaryDir ann_music;
+    QTemporaryDir bob_videos;
+    CallController::Environment ann = environment();
+    ann.name = "Ann";
+    ann.music = ann_music.path();
+    ann_.setEnvironment(ann);
+    CallController::Environment bob = environment();
+    bob.name = "Bob";
+    bob.videos = bob_videos.path();
+    bob_.setEnvironment(bob);
+    both_in();
+    ann_.share(false, true);
+    ASSERT_TRUE(wait_for([&] { return bob_.watching() == id_of(bob_, "Ann"); }));
+
+    // Bob records what he watches, with the room's sound.
+    bob_.startRecording(true);
+    EXPECT_EQ(bob_.recording(), "video") << bob_.notice().toStdString();
+    ASSERT_TRUE(wait_for([&] { return bob_.recordingTime() >= 2; }));
+    EXPECT_FALSE(bob_.recordingSize().isEmpty());
+    bob_.stopRecording();
+    EXPECT_TRUE(bob_.recording().isEmpty());
+    EXPECT_EQ(bob_.recordingTime(), 0);
+    const QFileInfo video(bob_.recorded());
+    EXPECT_EQ(video.path(), QDir(bob_videos.path()).path());
+    EXPECT_TRUE(video.fileName().startsWith("ratcast ") && video.suffix() == "mkv")
+        << video.fileName().toStdString();
+    EXPECT_GT(video.size(), 10'000);
+
+    // Ann records the sound alone, which stops as she leaves.
+    ann_.startRecording(false);
+    EXPECT_EQ(ann_.recording(), "sound");
+    ann_.startRecording(true);
+    EXPECT_EQ(ann_.recording(), "sound") << "one recording at a time";
+    ASSERT_TRUE(wait_for([&] { return ann_.recordingTime() >= 1; }));
+    ann_.leave();
+    EXPECT_TRUE(ann_.recording().isEmpty());
+    const QFileInfo sound(ann_.recorded());
+    EXPECT_EQ(sound.path(), QDir(ann_music.path()).path());
+    EXPECT_EQ(sound.suffix(), "opus");
+    EXPECT_GT(sound.size(), 1'000);
+
+    // Nowhere to keep one: the user is told, and nothing records.
+    ann_.create();
+    ann_.startRecording(true);
+    EXPECT_TRUE(ann_.recording().isEmpty());
+    EXPECT_FALSE(ann_.notice().isEmpty());
 }
 
 TEST_F(CallControllerTest, ASharerShowsAnotherWindowAndTheShareGoesOn) {

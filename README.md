@@ -63,6 +63,10 @@ ratcast is built on [librats](https://github.com/librats/librats). It comes in t
   messages. Attach images and files of any size — chosen, dropped on the window or pasted — and
   they go straight from a device that has them to whoever asks, on a lane below the call's, so a
   file never holds up the picture. Images come by themselves; other files when you download them.
+- **Recording.** Record the room into a file on your device: the share you watch or send with
+  the room's sound (Matroska, its pictures kept as they came, never coded again, so recording
+  costs next to nothing), or the sound alone (Opus). The sound is the room as you have it: the
+  share's, the others' voices and your own.
 - **Settings.** Pick the microphone, speaker and camera if the system's defaults are not the
   ones, even in the middle of a call. The window can go to the tray when minimized or closed,
   and the room goes on.

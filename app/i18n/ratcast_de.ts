@@ -536,6 +536,14 @@
         <translation>Loslassen, um es im Chat zu senden</translation>
     </message>
     <message>
+        <source>The recording is saved: %1</source>
+        <translation>Die Aufnahme ist gespeichert: %1</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Zeigen</translation>
+    </message>
+    <message>
         <source>Accept</source>
         <translation>Annehmen</translation>
     </message>
@@ -932,6 +940,30 @@
         <translation>Teilen beenden</translation>
     </message>
     <message>
+        <source>Stop recording</source>
+        <translation>Aufnahme beenden</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>Aufnehmen</translation>
+    </message>
+    <message>
+        <source>Recording, %1 so far: click to stop</source>
+        <translation>Aufnahme läuft, bisher %1: klicken zum Beenden</translation>
+    </message>
+    <message>
+        <source>Record the room into a file</source>
+        <translation>Den Raum in eine Datei aufnehmen</translation>
+    </message>
+    <message>
+        <source>Video with sound</source>
+        <translation>Video mit Ton</translation>
+    </message>
+    <message>
+        <source>Sound only</source>
+        <translation>Nur Ton</translation>
+    </message>
+    <message>
         <source>Stats</source>
         <translation>Statistik</translation>
     </message>
@@ -966,6 +998,18 @@
     <message>
         <source>Call off choosing</source>
         <translation>Auswahl abbrechen</translation>
+    </message>
+    <message>
+        <source>Record video with sound</source>
+        <translation>Video mit Ton aufnehmen</translation>
+    </message>
+    <message>
+        <source>Record sound only</source>
+        <translation>Nur Ton aufnehmen</translation>
+    </message>
+    <message>
+        <source>Stop recording (%1)</source>
+        <translation>Aufnahme beenden (%1)</translation>
     </message>
     <message>
         <source>Leave</source>
@@ -1339,6 +1383,18 @@
     <message>
         <source>&apos;%1&apos; cannot be sent (%2).</source>
         <translation>„%1“ kann nicht gesendet werden (%2).</translation>
+    </message>
+    <message>
+        <source>There is no folder to keep a recording in.</source>
+        <translation>Es gibt keinen Ordner für die Aufnahme.</translation>
+    </message>
+    <message>
+        <source>The recording cannot begin: %1 cannot be written.</source>
+        <translation>Die Aufnahme kann nicht beginnen: %1 lässt sich nicht schreiben.</translation>
+    </message>
+    <message>
+        <source>The recording stopped: %1 cannot be written any more.</source>
+        <translation>Die Aufnahme wurde beendet: %1 lässt sich nicht mehr schreiben.</translation>
     </message>
     <message>
         <source>The file cannot be saved among the downloads.</source>
