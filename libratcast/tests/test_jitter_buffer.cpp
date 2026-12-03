@@ -297,6 +297,71 @@ TEST(JitterBufferTest, ASpikeRaisesTheDelayAndSilenceBringsItBack) {
     EXPECT_GE(stats.cut, 80ms);       // and took that out of the pause
     EXPECT_EQ(stats.dropped, 0u);     // rather than out of the sound
     EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + 10ms);
+    EXPECT_EQ(stats.spikes, 1u);          // one, alone:
+    EXPECT_EQ(sim.buffer().held(), 0ms);  // nothing held for it
+}
+
+namespace {
+
+/// Frames late by `late` in bursts of `length`, the first at `first` and one
+/// every `every` frames after it, `count` of them.
+std::function<std::optional<Duration>(FrameNumber)> spiking(FrameNumber first, FrameNumber every,
+                                                            FrameNumber length, int count,
+                                                            Duration late) {
+    return [=](FrameNumber n) {
+        const bool in =
+            n >= first && (n - first) / every < FrameNumber(count) && (n - first) % every < length;
+        return std::optional<Duration>(30ms + (in ? late : 0ms));
+    };
+}
+
+}  // namespace
+
+TEST(JitterBufferTest, SpikesThatRecurHoldTheTargetSoTheyAreNotHeardAgain) {
+    // A path that holds what it carries 150 ms every 6 s, in sound that never
+    // pauses; the histogram forgets each spike long before the next. The
+    // most delay is a sound stream's lifetime, as players are given it.
+    Simulation sim({.max_delay = 200ms, .memory = 1s});
+    sim.transit = spiking(100, 300, 8, 5, 150ms);
+    sim.run(40s, 1500);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_EQ(stats.spikes, 5u);
+    // The first two are heard; from the second on the target is held at their
+    // height, and the delay brought up to it before the third.
+    EXPECT_GT(stats.late, 0u);
+    EXPECT_LE(stats.late, 16u);
+    EXPECT_GE(sim.buffer().held(), 170ms);
+    EXPECT_GE(sim.buffer().target(), 170ms);
+    const std::vector<FrameNumber> played = sim.frames_played();
+    const std::set<FrameNumber> heard(played.begin(), played.end());
+    // After the second, every frame plays: the later spikes are not heard,
+    // and the delay held is not let down between them through the sound —
+    // as it is after the first, not yet known to come back.
+    for (FrameNumber n = 420; n < 1500; ++n) EXPECT_TRUE(heard.contains(n)) << n;
+    EXPECT_GT(stats.dropped, 0u);
+}
+
+TEST(JitterBufferTest, LossesRepairedARoundTripLateAreNoSpikes) {
+    // One frame in a hundred lost and repaired 60 ms on, behind the next ones:
+    // late, but nothing to hold the delay up for.
+    Simulation sim({.max_delay = 200ms, .memory = 1s});
+    sim.transit = [](FrameNumber n) {
+        return std::optional<Duration>(n % 100 == 50 ? 90ms : 30ms);
+    };
+    sim.run(30s, 1500);
+    EXPECT_EQ(sim.buffer().stats().spikes, 0u);
+    EXPECT_EQ(sim.buffer().held(), 0ms);
+    EXPECT_LT(sim.buffer().target(), 60ms);
+}
+
+TEST(JitterBufferTest, SpikesThatStopComingAreLetGo) {
+    Simulation sim({.memory = 1s, .spike_memory = 5s});
+    sim.transit = spiking(100, 100, 8, 2, 150ms);  // at 2 s and 4 s, then no more
+    sim.run(20s, 1000);
+    EXPECT_EQ(sim.buffer().stats().spikes, 2u);
+    EXPECT_EQ(sim.buffer().held(), 0ms);
+    EXPECT_LT(sim.buffer().target(), 60ms);
+    EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
 }
 
 TEST(JitterBufferTest, ADelayLongOverTargetCostsFramesWhereThereIsNoSilence) {

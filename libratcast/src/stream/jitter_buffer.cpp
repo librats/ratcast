@@ -32,13 +32,18 @@ constexpr Duration kDropEvery = 100ms;
 /// further than the target, at most max_delay.
 constexpr Duration kStalledPast = 100ms;
 
+/// Late frames closer than this to the last of a spike are the same spike:
+/// what a path held comes out together, and one held long comes in pieces.
+constexpr Duration kSpikeApart = 1s;
+
 }  // namespace
 
 JitterBuffer::JitterBuffer(Config config)
     : config_(config),
       fastest_(config.memory),
       target_(config.min_delay),
-      wanted_(config.min_delay) {
+      wanted_(config.min_delay),
+      jittered_(config.min_delay) {
     assert(config.min_delay <= config.max_delay && config.max_frames > 0);
     frames_.reserve(config.max_frames + 1);
 }
@@ -111,6 +116,10 @@ void JitterBuffer::settle_late(const FrameInfo& info) {
 // What the frame says of the path: its transit, against the fastest lately,
 // and of the sender: how long its frames are.
 void JitterBuffer::learn(const EncodedFrame& frame, Timestamp now) {
+    // Ahead of every frame before it: a frame the path held. One behind is a
+    // repair, which comes a round trip late whatever the path does.
+    const bool in_order = !newest_ || frame.info.number > *newest_;
+    if (in_order) newest_ = frame.info.number;
     if (last_pushed_ && frame.info.number == last_pushed_->number + 1) {
         const Duration step = frame.info.capture_time - last_pushed_->capture_time;
         // The least step between neighbours: a larger one is silence left out.
@@ -131,15 +140,46 @@ void JitterBuffer::learn(const EncodedFrame& frame, Timestamp now) {
                             : 1.0;
     last_arrival_ = now;
     for (double& weight : lateness_) weight *= fade;
-    const auto bucket =
-        static_cast<size_t>(std::max(transit - *fastest_.least(), Duration::zero()) / kBucket);
+    const Duration lateness = std::max(transit - *fastest_.least(), Duration::zero());
+    // Told against the histogram's share, never the height held: spikes that
+    // go on coming under it must go on being remembered. Only frames in order
+    // tell one: a loss repaired is FEC's affair, not worth holding for.
+    if (in_order && lateness > jittered_ + frame_duration_) note_spike(lateness, now);
+    forget_spikes(now);
+    const auto bucket = static_cast<size_t>(lateness / kBucket);
     lateness_[std::min(bucket, kBuckets - 1)] += 1.0;
     update_target();
 }
 
+void JitterBuffer::note_spike(Duration lateness, Timestamp now) {
+    if (!spikes_.empty() && now - spikes_.back().last < kSpikeApart) {
+        Spike& spike = spikes_.back();
+        spike.last = now;
+        spike.height = std::max(spike.height, lateness);
+        return;
+    }
+    spikes_.push_back({now, lateness});
+    ++stats_.spikes;
+}
+
+// Spikes past spike_memory are let go; the height held is what is left, if
+// it is two spikes or more. Whether that changed.
+bool JitterBuffer::forget_spikes(Timestamp now) {
+    std::erase_if(spikes_,
+                  [&](const Spike& spike) { return now - spike.last > config_.spike_memory; });
+    Duration held{};
+    if (spikes_.size() >= 2) {
+        for (const Spike& spike : spikes_) held = std::max(held, spike.height);
+        held += frame_duration_;
+    }
+    if (held == held_) return false;
+    held_ = held;
+    return true;
+}
+
 // The lateness that `in_time` of what is remembered keeps within, and a frame
 // more: by the time a lost frame is due, the one after it is there, and its
-// FEC can stand in. The floor, if higher.
+// FEC can stand in. Spikes that recur, and the floor, if higher.
 void JitterBuffer::update_target() {
     double total = 0;
     for (double weight : lateness_) total += weight;
@@ -149,12 +189,15 @@ void JitterBuffer::update_target() {
         within += lateness_[bucket];
         if (within >= config_.in_time * total) break;
     }
-    wanted_ = std::clamp(kBucket * static_cast<int64_t>(bucket + 1) + frame_duration_,
-                         config_.min_delay, config_.max_delay);
+    jittered_ = std::clamp(kBucket * static_cast<int64_t>(bucket + 1) + frame_duration_,
+                           config_.min_delay, config_.max_delay);
+    wanted_ = std::clamp(std::max(jittered_, held_), config_.min_delay, config_.max_delay);
     target_ = std::clamp(std::max(wanted_, floor_), config_.min_delay, config_.max_delay);
 }
 
 JitterBuffer::Next JitterBuffer::next(Timestamp now) {
+    // Spikes are let go in silence too, when no frame comes to do it.
+    if (forget_spikes(now)) update_target();
     if (!playing_) {
         // The first frame waits the target out before it plays.
         if (frames_.empty() || now - *first_arrival_ < target_) return {};
@@ -277,9 +320,11 @@ std::optional<JitterBuffer::Next> JitterBuffer::play_front(Timestamp now) {
 }
 
 // Whether to make up a frame's worth before the front frame, due now, the
-// delay having been well short of the floor for long enough.
+// delay having been well short of the floor — or of the spikes' height, held
+// — for long enough: reached now, the next spike is not heard.
 bool JitterBuffer::stretch(Timestamp now) {
-    if (delay_ + frame_duration_ >= floor_) {
+    const Duration least = std::min(std::max(floor_, held_), config_.max_delay);
+    if (delay_ + frame_duration_ >= least) {
         under_since_.reset();
         return false;
     }

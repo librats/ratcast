@@ -26,6 +26,14 @@
  *     the last of them (the decoder's affair: the gap comes with that frame).
  *     Sound made up while nothing was there is a loss or DTX's silence, and
  *     counted as neither until the next frame says which.
+ *   - A path that holds what it carries now and then (Wi-Fi scanning, a busy
+ *     host) makes frames late all at once: a *spike*, frames later than the
+ *     target by more than a frame, coming in order (a loss repaired comes a
+ *     round trip late behind the frames after it, and is FEC's affair). One
+ *     delays too few of them to move the share above, so each would be
+ *     heard. Spikes are remembered for
+ *     `spike_memory`; while two or more are, the target is held at the
+ *     highest of them and a frame. A lone one is the histogram's affair.
  *   - The delay grows where sound is made up anyway — while the next frame is
  *     not there, which while short of target it waits for rather than give it
  *     up, until the delay is all of the target (no less, or the FEC after a
@@ -39,7 +47,8 @@
  *     the room it ran out of would be made up for as long as the delay
  *     lasts, for good. The cursor jumps to the target at once instead.
  *   - A floor under the target (set_min_delay(): lip sync, when the pictures
- *     need longer than the sound) is pursued through sound too: a delay
+ *     need longer than the sound), or the height of spikes that recur, is
+ *     pursued through sound too: a delay
  *     more than a frame short of it for a second together has a frame's worth
  *     made up every 100 ms until it is not, the drop's mirror image.
  *
@@ -76,6 +85,9 @@ public:
         /// How long lateness is remembered: a spike stops raising the target
         /// about this long after it.
         Duration memory = std::chrono::seconds(10);
+        /// How long a spike is remembered: two within it hold the target at
+        /// their height, so spikes that come back are not heard again.
+        Duration spike_memory = std::chrono::minutes(2);
         /// Frames held at most; past it the oldest are dropped.
         size_t max_frames = 64;
     };
@@ -99,6 +111,8 @@ public:
         /// its own time: what was made up in its place is concealed, before
         /// it silence (or the frames missing before it).
         Duration unexplained{};
+        /// Bursts of frames later than the target by more than a frame.
+        uint64_t spikes = 0;
     };
 
     /// What to play next.
@@ -139,6 +153,9 @@ public:
     /// The delay it would aim at with no floor: what the path asks for.
     Duration wanted() const noexcept { return wanted_; }
 
+    /// What spikes that recur hold the target at; zero while they do not.
+    Duration held() const noexcept { return held_; }
+
     /// The delay being played at, beyond the base transit, as of the last
     /// next(); zero before playing starts.
     Duration delay() const noexcept { return delay_; }
@@ -155,6 +172,8 @@ private:
     static constexpr size_t kBuckets = 256;  ///< up to half a second
 
     void learn(const EncodedFrame& frame, Timestamp now);
+    void note_spike(Duration lateness, Timestamp now);
+    bool forget_spikes(Timestamp now);
     void update_target();
     void settle_late(const FrameInfo& info);
     std::optional<Next> play_front(Timestamp now);
@@ -171,12 +190,21 @@ private:
     std::array<double, kBuckets> lateness_{};
     std::optional<Timestamp> last_arrival_;
     Duration target_;
-    Duration wanted_;  ///< the target but for the floor
+    Duration wanted_;    ///< the target but for the floor
+    Duration jittered_;  ///< the histogram's share alone: what a spike is told by
     Duration floor_{};
+
+    struct Spike {
+        Timestamp last;   ///< its last late frame's arrival
+        Duration height;  ///< the latest of its frames
+    };
+    std::vector<Spike> spikes_;  ///< within spike_memory, oldest first
+    Duration held_{};
 
     Duration frame_duration_ = std::chrono::milliseconds(20);  ///< until learnt
     bool learnt_ = false;
     std::optional<FrameInfo> last_pushed_;
+    std::optional<FrameNumber> newest_;  ///< the highest number pushed
 
     // The cursor, once playing: where the sender's timeline is up to, and
     // the number of the next frame on it.

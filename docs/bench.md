@@ -1740,3 +1740,47 @@ release build, the path through `ratcast-netsim`, medians of 3.
 
 The baseline for a jitter buffer that remembers spikes (holds its target at their height while
 they keep coming, lets it down slowly) and moves its delay without a seam.
+
+### Spikes remembered
+
+The jitter buffer now remembers spikes — frames later than the histogram's target by more than a
+frame, those within a second of each other one spike — for `spike_memory` (2 minutes). While two
+or more are remembered, its target is held at the highest and a frame, and the delay is brought
+up to it through the sound (a frame's worth made up every 100 ms after a second short of it, as
+for lip sync's floor) when no pause does it first. A lone spike moves nothing more than it did:
+one hiccup costs no latency for minutes after. The same command and machine, medians of 3;
+before is the section above, and `jitter` before measured with the change stashed:
+
+| scenario | latency p50, ms | delay / target, ms | lost / late | concealed, ms | dropped / expanded, ms | breaks |
+|---|---:|---:|---:|---:|---:|---:|
+| rtt-50, before → after | 90.1 → 86.0 | 33 / 24 → 29 / 24 | 0 / 0 → 0 / 0 | 0 → 0 | 0 / 0 → 0 / 0 | 0 → 0 |
+| jitter, before → after | 106.5 → 102.4 | 57 / 52 → 53 / 52 | 0 / 0 → 2 / 2 | 12 → 40 | 0 / 14 → 0 / 8 | 0 → 0 |
+| spikes, before → after | 217.1 → 227.4 | 160 / 162 → 171 / 172 | 53 / 53 → 16 / 16 | 1652 → 520 | 23 / 613 → 3 / 186 | 9 → 2 |
+
+- **Two spikes heard, not nine**: the first, and the second, which tells they come back; from
+  the third on none. 520 ms made up in the minute instead of 1.65 s, and the delay no longer
+  seesaws between spikes (3 frames dropped, after the first, against 23).
+- **10 ms more** on `spikes` (the target held at 150 ms and a frame rather than let down), none
+  on a clean path, none on `jitter`, whose ±10 ms never reaches a frame past its target (its
+  2 frames late are within the runs' spread).
+- Still heard: the first two spikes of every run, and the delay's moves — 186 ms made up to
+  raise it, now and after each change of the pictures' floor — each a seam.
+
+On paths that lose packets it did not hold up as well. A frame lost and repaired comes a round
+trip late, and counted as a spike: two losses in two minutes held the target at the round trip
+and a frame. On `loss-2` the target went from 59 ms to 131–135 ms in two series, the latency from
+118 ms to 139–168 ms, and the sound was no better for it (65–85 ms made up against 38: the FEC
+that brought those frames back before no longer had them to bring back). So only a frame that
+comes **in order**, ahead of every frame before it, tells a spike now: a repair comes behind the
+frames after it, a path that holds what it carries lets it all out in order. Medians of 3 again,
+before (the jitter buffer of 1434e0a) → spikes counted in order:
+
+| scenario | latency p50, ms | delay / target, ms | lost / late | FEC / concealed, ms | dropped / expanded, ms | breaks |
+|---|---:|---:|---:|---:|---:|---:|
+| loss-2 | 117.7 → 124.9 | 72 / 59 → 71 / 61 | 26 / 26 → 21 / 21 | 520 / 38 → 400 / 65 | 0 / 41 → 0 / 47 | 0 → 0 |
+| burst | 159.7 → 167.9 | 112 / 110 → 113 / 116 | 7 / 7 → 11 / 10 | 100 / 110 → 220 / 110 | 0 / 95 → 1 / 115 | 0 → 0 |
+| cap-6 | 112.6 → 108.5 | 66 / 44 → 56 / 52 | 21 / 21 → 17 / 17 | 0 / 450 → 0 / 358 | 0 / 48 → 0 / 20 | 2 → 2 |
+| spikes | 217.1 → 226.2 | 160 / 162 → 170 / 172 | 53 / 53 → 17 / 17 | 0 / 1652 → 0 / 522 | 23 / 613 → 2 / 186 | 9 → 2 |
+
+The lossy paths are back where they were, within the series' spread (one build gave `loss-2`
+139 ms and 168 ms at the median in two series of 3), and `spikes` keeps all of its gain.
