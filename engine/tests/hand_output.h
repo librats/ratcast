@@ -5,6 +5,7 @@
  * @brief An audio output the test pulls by hand, as a device's thread would.
  */
 
+#include <atomic>
 #include <mutex>
 #include <span>
 #include <utility>
@@ -56,8 +57,8 @@ public:
         ended(fail(Errc::Unavailable));
     }
 
-    int starts = 0;
-    bool refuse = false;  ///< start() fails, as a device that is not there
+    std::atomic<int> starts{0};
+    std::atomic<bool> refuse{false};  ///< start() fails, as a device that is not there
 
 private:
     const AudioFormat format_;

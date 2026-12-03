@@ -12,9 +12,13 @@
 #include <wrl/implements.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -66,6 +70,177 @@ WAVEFORMATEXTENSIBLE wave_format(const AudioFormat& format) {
     return wave;
 }
 
+/// PKEY_Device_FriendlyName, which would otherwise need its own library.
+constexpr PROPERTYKEY kFriendlyName = {
+    {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+
+/// `result` as the log reads it: the audio client's failures by name.
+std::string hresult_text(HRESULT result) {
+    char text[64];
+    std::snprintf(text, sizeof text, "HRESULT %08lx", static_cast<unsigned long>(result));
+    const char* name = nullptr;
+    switch (result) {
+        case AUDCLNT_E_NOT_INITIALIZED: name = "AUDCLNT_E_NOT_INITIALIZED"; break;
+        case AUDCLNT_E_DEVICE_INVALIDATED: name = "AUDCLNT_E_DEVICE_INVALIDATED"; break;
+        case AUDCLNT_E_UNSUPPORTED_FORMAT: name = "AUDCLNT_E_UNSUPPORTED_FORMAT"; break;
+        case AUDCLNT_E_DEVICE_IN_USE: name = "AUDCLNT_E_DEVICE_IN_USE"; break;
+        case AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED:
+            name = "AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED";
+            break;
+        case AUDCLNT_E_ENDPOINT_CREATE_FAILED: name = "AUDCLNT_E_ENDPOINT_CREATE_FAILED"; break;
+        case AUDCLNT_E_SERVICE_NOT_RUNNING: name = "AUDCLNT_E_SERVICE_NOT_RUNNING"; break;
+        case AUDCLNT_E_RESOURCES_INVALIDATED: name = "AUDCLNT_E_RESOURCES_INVALIDATED"; break;
+        case E_ACCESSDENIED: name = "E_ACCESSDENIED"; break;
+        case _HRESULT_TYPEDEF_(0x80070490L): name = "not there"; break;  // ERROR_NOT_FOUND
+        default: break;
+    }
+    if (!name) return text;
+    return std::string(text) + " (" + name + ")";
+}
+
+/// An endpoint's name as the system shows it; "" where it will not say.
+std::string endpoint_name(IMMDevice& device) {
+    std::string name;
+    ComPtr<IPropertyStore> properties;
+    PROPVARIANT value;
+    PropVariantInit(&value);
+    if (SUCCEEDED(device.OpenPropertyStore(STGM_READ, &properties)) &&
+        SUCCEEDED(properties->GetValue(kFriendlyName, &value)) && value.vt == VT_LPWSTR) {
+        name = win::utf8(value.pwszVal);
+    }
+    PropVariantClear(&value);
+    return name;
+}
+
+/// The endpoint of `id` for the log: its name quoted, or the id where it
+/// has none.
+std::string named_endpoint(IMMDeviceEnumerator& enumerator, const wchar_t* id) {
+    if (!id) return "none";
+    ComPtr<IMMDevice> device;
+    if (SUCCEEDED(enumerator.GetDevice(id, &device))) {
+        if (std::string name = endpoint_name(*device.Get()); !name.empty()) {
+            return '"' + name + '"';
+        }
+    }
+    return win::utf8(id);
+}
+
+/// What a stream on the endpoint of `id` — or, "", on the default of
+/// `flow`, which it follows — plays to or hears, for the log.
+std::string described_endpoint(const std::string& id, EDataFlow flow) {
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                IID_PPV_ARGS(&enumerator)))) {
+        return id.empty() ? "the default" : id;
+    }
+    if (!id.empty()) return named_endpoint(*enumerator.Get(), win::wide(id).c_str());
+    ComPtr<IMMDevice> device;
+    LPWSTR default_id = nullptr;
+    if (FAILED(enumerator->GetDefaultAudioEndpoint(flow, eConsole, &device)) ||
+        FAILED(device->GetId(&default_id))) {
+        return "the default (none there)";
+    }
+    std::string named = named_endpoint(*enumerator.Get(), default_id);
+    CoTaskMemFree(default_id);
+    return named + " (the default)";
+}
+
+/// What an endpoint's state means, for the log.
+const char* state_text(DWORD state) {
+    switch (state) {
+        case DEVICE_STATE_ACTIVE: return "there";
+        case DEVICE_STATE_DISABLED: return "turned off";
+        case DEVICE_STATE_NOTPRESENT: return "not present";
+        case DEVICE_STATE_UNPLUGGED: return "unplugged";
+        default: return "in a state not known";
+    }
+}
+
+/// Tells the log as the default devices change and endpoints come and go: a
+/// stream that follows the default goes along with no word of its own.
+class EndpointWatcher final : public IMMNotificationClient {
+public:
+    explicit EndpointWatcher(ComPtr<IMMDeviceEnumerator> enumerator)
+        : enumerator_(std::move(enumerator)) {}
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG left = --references_;
+        if (left == 0) delete this;
+        return left;
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) override {
+        if (!object) return E_POINTER;
+        if (iid == __uuidof(IUnknown) || iid == __uuidof(IMMNotificationClient)) {
+            *object = static_cast<IMMNotificationClient*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *object = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role,
+                                                     LPCWSTR id) override {
+        if (role == eConsole) {
+            LOG_INFO("engine", "the default " << (flow == eRender ? "speaker" : "microphone")
+                                              << " is now "
+                                              << named_endpoint(*enumerator_.Get(), id));
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id, DWORD state) override {
+        LOG_INFO("engine", named_endpoint(*enumerator_.Get(), id) << " is " << state_text(state));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override {
+        return S_OK;
+    }
+
+private:
+    std::atomic<ULONG> references_{1};
+    const ComPtr<IMMDeviceEnumerator> enumerator_;
+};
+
+/// The watcher, registered while any stream runs: one for the process.
+class EndpointWatch {
+public:
+    /// The one there is, or a new one; null if the system will not tell.
+    static std::shared_ptr<EndpointWatch> acquire() {
+        static std::mutex mutex;
+        static std::weak_ptr<EndpointWatch> current;
+        std::lock_guard lock(mutex);
+        if (std::shared_ptr<EndpointWatch> watch = current.lock()) return watch;
+        auto watch = std::make_shared<EndpointWatch>();
+        if (!watch->registered_) return nullptr;
+        current = watch;
+        return watch;
+    }
+
+    EndpointWatch() {
+        // It outlives the stream's thread that makes it.
+        win::keep_multithreaded_apartment();
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                    IID_PPV_ARGS(&enumerator_)))) {
+            return;
+        }
+        watcher_.Attach(new EndpointWatcher(enumerator_));
+        registered_ = SUCCEEDED(enumerator_->RegisterEndpointNotificationCallback(watcher_.Get()));
+    }
+    ~EndpointWatch() {
+        if (registered_) enumerator_->UnregisterEndpointNotificationCallback(watcher_.Get());
+    }
+    EndpointWatch(const EndpointWatch&) = delete;
+    EndpointWatch& operator=(const EndpointWatch&) = delete;
+
+private:
+    ComPtr<IMMDeviceEnumerator> enumerator_;
+    ComPtr<EndpointWatcher> watcher_;
+    bool registered_ = false;
+};
+
 /// Hears how an activation came out. Agile (free-threaded), as the system
 /// calls it on a thread of its own.
 class Activation final : public Microsoft::WRL::RuntimeClass<
@@ -100,16 +275,21 @@ private:
     ComPtr<IAudioClient> client_;
 };
 
-/// An audio client for the device at `path`, `params` as the activation's.
-Result<ComPtr<IAudioClient>> activate(const wchar_t* path, PROPVARIANT* params) {
+/// An audio client for the device at `path`, `params` as the activation's;
+/// `what` is that device, for the log.
+Result<ComPtr<IAudioClient>> activate(const wchar_t* path, PROPVARIANT* params,
+                                      const std::string& what) {
     ComPtr<Activation> activation = Microsoft::WRL::Make<Activation>();
     if (!activation || !activation->done()) return fail(Errc::Internal);
     ComPtr<IActivateAudioInterfaceAsyncOperation> operation;
     const HRESULT result = ActivateAudioInterfaceAsync(path, __uuidof(IAudioClient), params,
                                                        activation.Get(), &operation);
-    if (FAILED(result)) return fail(win::errc_of(result));
+    if (FAILED(result)) {
+        LOG_WARN("engine", "cannot open " << what << ": " << hresult_text(result));
+        return fail(win::errc_of(result));
+    }
     Result<ComPtr<IAudioClient>> client = activation->wait();
-    if (!client) LOG_WARN("engine", "cannot open the sound device: " << to_string(client.error()));
+    if (!client) LOG_WARN("engine", "cannot open " << what << ": " << to_string(client.error()));
     return client;
 }
 
@@ -129,24 +309,31 @@ Result<ComPtr<IAudioClient>> activate_endpoint(const std::string& id) {
     if (SUCCEEDED(result))
         result = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
                                   reinterpret_cast<void**>(client.GetAddressOf()));
-    if (FAILED(result)) return fail(win::errc_of(result));
+    if (FAILED(result)) {
+        LOG_WARN("engine",
+                 "cannot open " << described_endpoint(id, eAll) << ": " << hresult_text(result));
+        return fail(win::errc_of(result));
+    }
     return client;
 }
 
 /// An audio client on the device of `id`, or — none chosen, or not there —
-/// on the default at `default_path`, which it follows as that changes.
-Result<ComPtr<IAudioClient>> activate_device(const std::string& id, const wchar_t* default_path) {
+/// on the default of `flow` at `default_path`, which it follows as that
+/// changes. `described` says which, for the log.
+Result<ComPtr<IAudioClient>> activate_device(const std::string& id, const wchar_t* default_path,
+                                             EDataFlow flow, std::string& described) {
     if (!id.empty()) {
         Result<ComPtr<IAudioClient>> client = activate_endpoint(id);
-        if (client) return client;
-        LOG_WARN("engine", "sound device " << id << " is not there: the default in its place");
+        if (client) {
+            described = described_endpoint(id, flow);
+            return client;
+        }
+        LOG_WARN("engine", "sound device " << described_endpoint(id, flow)
+                                           << " is not there: the default in its place");
     }
-    return activate(default_path, nullptr);
+    described = described_endpoint("", flow);
+    return activate(default_path, nullptr, described);
 }
-
-/// PKEY_Device_FriendlyName, which would otherwise need its own library.
-constexpr PROPERTYKEY kFriendlyName = {
-    {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
 /// A loopback of one process's sound and its children's — or, excluding, of
 /// everything but theirs.
@@ -161,13 +348,14 @@ Result<ComPtr<IAudioClient>> activate_process_loopback(DWORD process, bool exclu
     variant.vt = VT_BLOB;
     variant.blob.cbSize = sizeof params;
     variant.blob.pBlobData = reinterpret_cast<BYTE*>(&params);
-    return activate(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &variant);
+    return activate(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &variant,
+                    excluding ? "what the applications play" : "a process's sound");
 }
 
 /// Set `client` up for `format`, converted to and from the device's, waking
-/// `ready` as the device has room or sound.
+/// `ready` as the device has room or sound; `what` is the device, for the log.
 Result<void> initialize(IAudioClient& client, const AudioFormat& format, DWORD flags,
-                        Duration buffer, HANDLE ready) {
+                        Duration buffer, HANDLE ready, const std::string& what) {
     const WAVEFORMATEXTENSIBLE wave = wave_format(format);
     flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
              AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
@@ -175,7 +363,7 @@ Result<void> initialize(IAudioClient& client, const AudioFormat& format, DWORD f
                                        &wave.Format, nullptr);
     if (SUCCEEDED(result)) result = client.SetEventHandle(ready);
     if (FAILED(result)) {
-        LOG_WARN("engine", "cannot set the sound device up: HRESULT " << std::hex << result);
+        LOG_WARN("engine", "cannot set " << what << " up: " << hresult_text(result));
         return fail(win::errc_of(result));
     }
     return {};
@@ -268,31 +456,45 @@ private:
             process_.reset(OpenProcess(SYNCHRONIZE, FALSE, options_.node));
             if (!process_) return {};  // serve() says it is not there
         }
+        watch_ = EndpointWatch::acquire();
         Result<ComPtr<IAudioClient>> client = activate_client();
         if (!client) return fail(client.error());
         client_ = std::move(*client);
         period_ = device_period(*client_.Get());
         const Duration buffer = std::max<Duration>(options_.latency * 4, 40ms);
-        if (Result<void> set =
-                initialize(*client_.Get(), options_.format,
-                           loopback() ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0, buffer, ready_.get());
+        if (Result<void> set = initialize(*client_.Get(), options_.format,
+                                          loopback() ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0, buffer,
+                                          ready_.get(), described_);
             !set) {
             return set;
         }
         HRESULT result = client_->GetService(IID_PPV_ARGS(&capture_));
         if (SUCCEEDED(result)) result = client_->Start();
-        if (FAILED(result)) return fail(win::errc_of(result));
+        if (FAILED(result)) {
+            LOG_WARN("engine",
+                     "cannot start hearing " << described_ << ": " << hresult_text(result));
+            return fail(win::errc_of(result));
+        }
+        LOG_INFO("engine", "hearing " << described_);
         return {};
     }
 
-    Result<ComPtr<IAudioClient>> activate_client() const {
-        if (options_.node != 0) return activate_process_loopback(options_.node, false);
+    Result<ComPtr<IAudioClient>> activate_client() {
+        if (options_.node != 0) {
+            described_ = "the sound of process " + std::to_string(options_.node);
+            return activate_process_loopback(options_.node, false);
+        }
         switch (options_.source) {
             case AudioCaptureSource::Microphone:
-                return activate_device(options_.device, kDefaultCapture);
-            case AudioCaptureSource::SystemSound:
-                return activate_device(options_.device, kDefaultRender);
+                return activate_device(options_.device, kDefaultCapture, eCapture, described_);
+            case AudioCaptureSource::SystemSound: {
+                Result<ComPtr<IAudioClient>> client =
+                    activate_device(options_.device, kDefaultRender, eRender, described_);
+                described_ = "what " + described_ + " plays";
+                return client;
+            }
             case AudioCaptureSource::Applications:
+                described_ = "what the applications play";
                 return activate_process_loopback(options_.excluded_process != 0
                                                      ? DWORD(options_.excluded_process)
                                                      : GetCurrentProcessId(),
@@ -319,8 +521,15 @@ private:
             if (woke == WAIT_FAILED) return fail(Errc::Internal);
             const HRESULT result = drain();
             // Following the default, this means there is none left.
-            if (result == AUDCLNT_E_DEVICE_INVALIDATED) return Result<void>{};
-            if (FAILED(result)) return fail(win::errc_of(result));
+            if (result == AUDCLNT_E_DEVICE_INVALIDATED) {
+                LOG_WARN("engine", described_ << " went: no longer heard");
+                return Result<void>{};
+            }
+            if (FAILED(result)) {
+                LOG_WARN("engine",
+                         "hearing " << described_ << " stopped: " << hresult_text(result));
+                return fail(win::errc_of(result));
+            }
             if (loopback()) fill_silence();
         }
     }
@@ -329,6 +538,7 @@ private:
         if (client_) client_->Stop();
         capture_.Reset();
         client_.Reset();
+        watch_.reset();
     }
 
     /// Every packet the device holds, in order: sound, unlike pictures,
@@ -397,6 +607,8 @@ private:
     win::Handle process_;  ///< the node's, which the capture ends with
 
     // The stream's thread's alone.
+    std::string described_;  ///< what it hears, for the log
+    std::shared_ptr<EndpointWatch> watch_;
     ComPtr<IAudioClient> client_;
     ComPtr<IAudioCaptureClient> capture_;
     Duration period_ = kDefaultPeriod;
@@ -438,11 +650,14 @@ private:
     Result<void> open() override {
         if (!ready_) return fail(Errc::Internal);
         if (options_.node != 0) return fail(Errc::Unavailable);
-        Result<ComPtr<IAudioClient>> client = activate_device(options_.device, kDefaultRender);
+        watch_ = EndpointWatch::acquire();
+        Result<ComPtr<IAudioClient>> client =
+            activate_device(options_.device, kDefaultRender, eRender, described_);
         if (!client) return fail(client.error());
         client_ = std::move(*client);
         const Duration buffer = std::max<Duration>(options_.latency * 2, 20ms);
-        if (Result<void> set = initialize(*client_.Get(), options_.format, 0, buffer, ready_.get());
+        if (Result<void> set =
+                initialize(*client_.Get(), options_.format, 0, buffer, ready_.get(), described_);
             !set) {
             return set;
         }
@@ -455,7 +670,10 @@ private:
         if (SUCCEEDED(client_->GetStreamLatency(&latency))) {
             stream_latency_ = std::max(stream_latency_, from_hundreds_of_ns(latency));
         }
-        if (FAILED(result)) return fail(win::errc_of(result));
+        if (FAILED(result)) {
+            LOG_WARN("engine", "cannot play to " << described_ << ": " << hresult_text(result));
+            return fail(win::errc_of(result));
+        }
         // Without it, play times come from what is queued alone.
         if (SUCCEEDED(client_->GetService(IID_PPV_ARGS(&audio_clock_))) &&
             FAILED(audio_clock_->GetFrequency(&clock_frequency_))) {
@@ -463,7 +681,12 @@ private:
         }
         // The first sound in place before the device starts asking.
         if (result = fill(); SUCCEEDED(result)) result = client_->Start();
-        if (FAILED(result)) return fail(win::errc_of(result));
+        if (FAILED(result)) {
+            LOG_WARN("engine",
+                     "cannot start playing to " << described_ << ": " << hresult_text(result));
+            return fail(win::errc_of(result));
+        }
+        LOG_INFO("engine", "playing to " << described_);
         return {};
     }
 
@@ -474,8 +697,15 @@ private:
             if (woke == WAIT_OBJECT_0) return std::nullopt;
             if (woke == WAIT_FAILED) return fail(Errc::Internal);
             const HRESULT result = fill();
-            if (result == AUDCLNT_E_DEVICE_INVALIDATED) return Result<void>{};
-            if (FAILED(result)) return fail(win::errc_of(result));
+            if (result == AUDCLNT_E_DEVICE_INVALIDATED) {
+                LOG_WARN("engine", described_ << " went: no longer played to");
+                return Result<void>{};
+            }
+            if (FAILED(result)) {
+                LOG_WARN("engine",
+                         "playing to " << described_ << " stopped: " << hresult_text(result));
+                return fail(win::errc_of(result));
+            }
         }
     }
 
@@ -484,6 +714,7 @@ private:
         audio_clock_.Reset();
         render_.Reset();
         client_.Reset();
+        watch_.reset();
     }
 
     /// As much as the device has room for.
@@ -527,6 +758,8 @@ private:
     win::Handle ready_;
 
     // The stream's thread's alone.
+    std::string described_;  ///< where it plays, for the log
+    std::shared_ptr<EndpointWatch> watch_;
     ComPtr<IAudioClient> client_;
     ComPtr<IAudioRenderClient> render_;
     ComPtr<IAudioClock> audio_clock_;
@@ -575,16 +808,8 @@ Result<std::vector<AudioDeviceInfo>> list_devices(bool capture) {
         ComPtr<IMMDevice> device;
         LPWSTR id = nullptr;
         if (FAILED(endpoints->Item(i, &device)) || FAILED(device->GetId(&id))) continue;
-        AudioDeviceInfo info{.id = win::utf8(id)};
+        AudioDeviceInfo info{.id = win::utf8(id), .name = endpoint_name(*device.Get())};
         CoTaskMemFree(id);
-        ComPtr<IPropertyStore> properties;
-        PROPVARIANT name;
-        PropVariantInit(&name);
-        if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties)) &&
-            SUCCEEDED(properties->GetValue(kFriendlyName, &name)) && name.vt == VT_LPWSTR) {
-            info.name = win::utf8(name.pwszVal);
-        }
-        PropVariantClear(&name);
         if (info.name.empty()) info.name = capture ? "Microphone" : "Speakers";
         devices.push_back(std::move(info));
     }
