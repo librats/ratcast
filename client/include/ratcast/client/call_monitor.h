@@ -147,6 +147,10 @@ struct ReceivedSoundReport {
     uint64_t late = 0;
     Duration recovered{};  ///< brought back by FEC
     Duration concealed{};  ///< made up
+    /// The delay moved in sound rather than in silence, each a seam that may
+    /// be heard: frames played over to bring it down, sound made up to raise it.
+    uint64_t dropped = 0;
+    Duration expanded{};
     Verdict verdict;
 };
 

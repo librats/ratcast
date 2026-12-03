@@ -246,6 +246,8 @@ ReceivedSoundReport received_sound(const AudioPlayerStats& now, const AudioPlaye
     sound.recovered = now.decoded.recovered - before.decoded.recovered;
     // The jitter buffer's: the decoder's own counts DTX's silence as made up.
     sound.concealed = jitter.concealed - before.jitter.concealed;
+    sound.dropped = jitter.dropped - before.jitter.dropped;
+    sound.expanded = jitter.expanded - before.jitter.expanded;
 
     if (now.decode_errors > before.decode_errors) {
         sound.verdict.at_least(Quality::Poor, "frames failed to decode");
@@ -394,10 +396,11 @@ std::string video_line(const char* name, const ReceivedVideoReport& v) {
 std::string sound_line(const char* name, const ReceivedSoundReport& s) {
     return format(
         "%-15s %s  %3.0f fps  delay %3.0f ms (target %3.0f)  lost %llu  late %llu  fec %4.0f ms"
-        "  concealed %4.0f ms  %s",
+        "  concealed %4.0f ms  dropped %llu  expanded %4.0f ms  %s",
         name, s.decoder.c_str(), s.fps, ms(s.delay), ms(s.target),
         static_cast<unsigned long long>(s.lost), static_cast<unsigned long long>(s.late),
-        ms(s.recovered), ms(s.concealed), quality(s.verdict).c_str());
+        ms(s.recovered), ms(s.concealed), static_cast<unsigned long long>(s.dropped),
+        ms(s.expanded), quality(s.verdict).c_str());
 }
 
 // ── Sections ────────────────────────────────────────────────────────────────
@@ -477,7 +480,9 @@ ReportSection sound_section(std::string title, const ReceivedSoundReport& s) {
              {"Lost, late", format("%llu, %llu", static_cast<unsigned long long>(s.lost),
                                    static_cast<unsigned long long>(s.late))},
              {"Recovered by FEC", milliseconds(s.recovered)},
-             {"Made up", milliseconds(s.concealed)}}};
+             {"Made up", milliseconds(s.concealed)},
+             {"Dropped, expanded", format("%llu, %s", static_cast<unsigned long long>(s.dropped),
+                                          milliseconds(s.expanded).c_str())}}};
 }
 
 ReportSection path_section(const PathReport& p) {
@@ -608,6 +613,8 @@ std::vector<ReportPart> report_parts(const CallReport& report) {
                           {sum("lost", s.lost),
                            sum("late", s.late),
                            {"made up", ms(s.concealed), Fold::Sum, "ms"},
+                           sum("dropped", s.dropped),
+                           {"expanded", ms(s.expanded), Fold::Sum, "ms"},
                            most_ms("delay", s.delay)},
                           ms(s.target)};
     };

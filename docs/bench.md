@@ -1707,3 +1707,36 @@ it fell behind (18.7 ms at 4K there) and goes back to as many lines while that i
 between the pictures as they come or less: the film at 24 (0.45) would have gone back to 4K some
 17 s in, a video at 30 (0.56) as well, a page scrolled at 60 (1.1) not — but for a try every five
 minutes and more, as what one moment measured may have been the GPU busy with something else.
+
+## Sound late in bursts (after the calls' logs)
+
+The calls' logs (three people, an evening) had little loss on the wire, 0.3%, but the sound
+made up for 0.2–1.4% of the time all the same, and the frames made up were all late, not lost
+(`lost N late N`): 7–25 frames in a row, now and then, on every stream from one sender at once
+— the path holding what it carries for a moment, as Wi-Fi does, then letting it all go. The
+jitter buffer aims at the lateness 97% of the last 10 s of frames keep within, so a spike that
+delays 1–2% of them does not raise it: each one is heard. The `spikes` scenario stands for it:
+a 50 ms RTT path that holds what it carries 150 ms for 150 ms every 6 s, in order (those behind
+a spike queue after it). The viewer's summary, and the table, now also show what the jitter
+buffer did to move its delay in sound rather than in silence — frames dropped to bring it down,
+sound made up to raise it — each a seam that may be heard.
+
+`bench/netem.py --netsim --audio --duration 60 --repeat 3 rtt-50 spikes`: Windows 11, the
+release build, the path through `ratcast-netsim`, medians of 3.
+
+| scenario | first sound, ms | latency p50 / p95 / p99 / max, ms | jitter buffer delay / target, ms | lost / late | FEC / concealed, ms | dropped / expanded, ms | breaks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| rtt-50 | 222 | 90.1 / 90.1 / 90.1 / 90.1 | 33 / 24 | 0 / 0 | 0 / 0 | 0 / 0 | 0 |
+| spikes | 236 | 217.1 / 223.8 / 223.8 / 223.8 | 160 / 162 | 53 / 53 | 0 / 1652 | 23 / 613 | 9 |
+
+- **Each spike is heard**: ten spikes in the 60 s, nine breaks, ~165 ms made up for each — 2.8%
+  of the run, every frame of it late rather than lost (no FEC to recover it from).
+- **The delay seesaws**: it ends at 160 ms, more than a spike, yet the spikes still break it.
+  Between them it is brought down again (23 frames dropped) and pushed back up after each
+  (613 ms made up): the buffer forgets a spike before the next comes, and each move is made in
+  sound, as a tone never pauses.
+- This is the sound that goes with pictures, whose floor the pictures raise; a voice (no
+  pictures to wait for) is measured with `--room`, on Linux.
+
+The baseline for a jitter buffer that remembers spikes (holds its target at their height while
+they keep coming, lets it down slowly) and moves its delay without a seam.

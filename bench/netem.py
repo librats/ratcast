@@ -119,6 +119,26 @@ def capped(rate_mbit, delay_ms):
     return f"delay {delay_ms}ms rate {rate_mbit}mbit limit {queue_limit(rate_mbit, delay_ms)}"
 
 
+def spikes(delay_ms, extra_ms, length_ms, every_s, first_s=4, until_s=300):
+    """A path that holds what it carries now and then, as Wi-Fi does while it
+    scans or a busy host while it is away: `extra_ms` more delay for packets
+    sent within `length_ms`, every `every_s` seconds, in order (rate) -- those
+    after a spike queue behind it and come out together. The changes for
+    Scenario.changes, up to `until_s` (what a run does not reach is never
+    applied)."""
+    base = f"delay {delay_ms}ms rate 1gbit"
+    held = f"delay {delay_ms + extra_ms}ms rate 1gbit"
+    changes = []
+    at = first_s
+    while at < until_s:
+        changes += [(at, held), (round(at + length_ms / 1000, 3), base)]
+        at += every_s
+    return base, tuple(changes)
+
+
+SPIKES_PATH, SPIKES = spikes(25, 150, 150, 6)
+
+
 # Delays are one way: a scenario's round trip is twice its delay. Loss is on the
 # media's direction only unless the scenario says otherwise.
 SCENARIOS = [
@@ -149,6 +169,10 @@ SCENARIOS = [
     Scenario("cap-6", "50 ms RTT, 6 Mbit/s (below the stream)", capped(6, 25), "delay 25ms"),
     Scenario("cap-drop", "50 ms RTT, 20 Mbit/s, 4 Mbit/s from 5 s to 10 s", capped(20, 25),
              "delay 25ms", changes=((5, capped(4, 25)), (10, capped(20, 25)))),
+    # The calls' trouble in the field: little loss, but the sound now and then
+    # late all at once. Worth a --duration of 60 or more: a spike in 6 s.
+    Scenario("spikes", "50 ms RTT, held 150 ms for 150 ms every 6 s", SPIKES_PATH,
+             "delay 25ms", changes=SPIKES),
 ]
 
 
@@ -706,9 +730,9 @@ def table(results, args):
         rows += [
             "",
             "| scenario | first sound, ms | latency p50 / p95 / p99 / max, ms | jitter buffer "
-            "delay / target, ms | lost / late | FEC / concealed, ms | breaks | kbit/s "
-            "| pictures apart p50 / p95 / max (mean), ms |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "delay / target, ms | lost / late | FEC / concealed, ms | dropped / expanded, ms "
+            "| breaks | kbit/s | pictures apart p50 / p95 / max (mean), ms |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for scenario, runs in results:
             rows.append(
@@ -722,6 +746,8 @@ def table(results, args):
                 f"| {cell(median(runs, 1, 'audio_lost'))} / {cell(median(runs, 1, 'audio_late'))} "
                 f"| {cell(median(runs, 1, 'audio_recovered_ms'))} / "
                 f"{cell(median(runs, 1, 'audio_concealed_ms'))} "
+                f"| {cell(median(runs, 1, 'audio_dropped'))} / "
+                f"{cell(median(runs, 1, 'audio_expanded_ms'))} "
                 f"| {cell(median(runs, 1, 'audio_breaks'))} "
                 f"| {cell(median(runs, 0, 'audio_kbps'), 1)} "
                 f"| {cell(median(runs, 1, 'av_apart_p50_ms'), 1)} / "
@@ -805,8 +831,10 @@ def main():
         for s in SCENARIOS:
             print(f"{s.name:10} {s.path}\n{'':10}   -> {s.forward or '-'}\n{'':10}   <- "
                   f"{s.backward or '-'}")
-            for at, options in s.changes:
+            for at, options in s.changes[:4]:
                 print(f"{'':10}   -> from {at} s: {options}")
+            if len(s.changes) > 4:
+                print(f"{'':10}   -> ... {len(s.changes) - 4} changes more, the same way")
         return 0
     unknown = set(args.scenarios) - {s.name for s in SCENARIOS}
     if unknown:

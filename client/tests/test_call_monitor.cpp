@@ -198,6 +198,20 @@ TEST(CallMonitor, SoundMadeUpIsFairThenPoor) {
     EXPECT_EQ(report.verdict.reason.rfind("sound: ", 0), 0u);
 }
 
+TEST(CallMonitor, TheDelayMovedInSoundIsCountedForTheInterval) {
+    Snapshots s;
+    s.earlier.sound = sound(500, 0ms);
+    s.earlier.sound->jitter.dropped = 4;
+    s.earlier.sound->jitter.expanded = 60ms;
+    s.now.sound = sound(550, 0ms);
+    s.now.sound->jitter.dropped = 7;
+    s.now.sound->jitter.expanded = 100ms;
+    const CallReport report = compare(s.earlier, s.now);
+    EXPECT_EQ(report.sound->dropped, 3u);
+    EXPECT_EQ(report.sound->expanded, 40ms);
+    EXPECT_NE(report_lines(report).front().find("dropped 3  expanded   40 ms"), std::string::npos);
+}
+
 TEST(CallMonitor, DtxSilenceIsGoodAndOnlyNothingComingForLongIsPoor) {
     Snapshots s;
     s.earlier.sound = sound(500, {});
