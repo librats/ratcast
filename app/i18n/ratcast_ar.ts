@@ -632,6 +632,10 @@
         <translation>غادرت في %1</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>يسجّل الغرفة</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>القائمة</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (أنت)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>أنت تسجّل الغرفة</translation>
     </message>
     <message>
         <source>off for you</source>

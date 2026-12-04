@@ -328,8 +328,9 @@ public:
     std::vector<librats::HostEndpoint> known_servers() const;
     /// Say who this side is — a name, muted, deafened — to every peer now and
     /// to each as it connects; what it decodes is the call's own
-    /// (CallPlayback::decodes), told from the start. Fails with
-    /// InvalidArgument for a presence that is not valid.
+    /// (CallPlayback::decodes), told from the start, and whether it records
+    /// the call too (record()). Fails with InvalidArgument for a presence that
+    /// is not valid.
     Result<void> set_presence(const Presence& presence);
     /// What `peer` last said of itself — while it is away, before it was
     /// lost; none before it said anything, or once it left.
@@ -445,8 +446,9 @@ public:
     /// as this side hears it — the output's, when the playback has one — and
     /// sends it, and with RecordingKind::Video the pictures this side shares
     /// or, sharing none, those it watches, their keyframes asked of whoever
-    /// sends them. Fails with InvalidArgument while recording, or as
-    /// Recorder::start() does.
+    /// sends them. Every peer is told it is recorded (Presence::recording)
+    /// until stop_recording(). Fails with InvalidArgument while recording, or
+    /// as Recorder::start() does.
     Result<void> record(RecorderConfig config);
     /// Stop recording, the files closed: the failure to write them, if any.
     Result<void> stop_recording();
@@ -454,6 +456,9 @@ public:
     std::optional<RecorderStats> recording() const;
 
 private:
+    /// Tell every peer this side's presence: set_presence()'s with what the
+    /// call adds to it.
+    Result<void> tell_presence();
     struct Published;
     template <typename Source, typename Publisher>
     struct PublishedAs;
@@ -530,6 +535,9 @@ private:
     librats::Rendezvous* rendezvous_ = nullptr;  ///< the node's, if it meets by peer id
     std::vector<Codec> decodes_;                 ///< what this side's presence says it decodes
     std::vector<uint8_t> identity_;              ///< the card its presence carries, encoded
+    /// Held while this side's presence is put together and told.
+    std::mutex presence_mutex_;
+    Presence presence_;  ///< as set_presence() last said it
     KnownServers known_servers_;
     /// The peers away, and what each member last said of itself: kept while
     /// it is away and as it comes back, until it says again.

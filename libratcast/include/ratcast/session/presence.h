@@ -3,7 +3,7 @@
 /**
  * @file presence.h
  * @brief Who a peer is in a call, as it says: a name, whether it is muted or
- * deafened, and the video codecs it decodes as they come.
+ * deafened or recording the call, and the video codecs it decodes as they come.
  *
  * A session tells its own to every peer as it connects and again whenever it
  * changes (MediaSession::set_presence()); a receiver keeps the last each peer
@@ -37,6 +37,8 @@ struct Presence {
     /// device it is, signed by them); bytes this library passes on and never
     /// reads, at most kMaxIdentitySize. Empty: not said.
     std::vector<uint8_t> identity = {};
+    /// Recording the call: what it hears, and what it sees or shares.
+    bool recording = false;
 
     friend bool operator==(const Presence&, const Presence&) = default;
 };

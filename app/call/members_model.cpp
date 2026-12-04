@@ -54,6 +54,7 @@ QVariant MembersModel::data(const QModelIndex& index, int role) const {
         case NameRole: return member.name;
         case MutedRole: return member.muted;
         case DeafenedRole: return member.deafened;
+        case RecordingRole: return member.recording;
         case SpeakingRole: return member.speaking;
         case CameraRole: return member.camera;
         case CameraShownRole: return member.camera_shown;
@@ -71,14 +72,15 @@ QVariant MembersModel::data(const QModelIndex& index, int role) const {
 
 QHash<int, QByteArray> MembersModel::roleNames() const {
     return {
-        {IdRole, "peerId"},         {PeerRole, "peer"},
-        {NameRole, "name"},         {MutedRole, "muted"},
-        {DeafenedRole, "deafened"}, {SpeakingRole, "speaking"},
-        {CameraRole, "camera"},     {CameraShownRole, "cameraShown"},
-        {SharingRole, "sharing"},   {ReconnectingRole, "reconnecting"},
-        {VolumeRole, "volume"},     {MutedHereRole, "mutedHere"},
-        {PersonRole, "person"},     {TagRole, "tag"},
-        {IsFriendRole, "isFriend"}, {BefriendableRole, "befriendable"},
+        {IdRole, "peerId"},           {PeerRole, "peer"},
+        {NameRole, "name"},           {MutedRole, "muted"},
+        {DeafenedRole, "deafened"},   {SpeakingRole, "speaking"},
+        {CameraRole, "camera"},       {CameraShownRole, "cameraShown"},
+        {SharingRole, "sharing"},     {ReconnectingRole, "reconnecting"},
+        {VolumeRole, "volume"},       {MutedHereRole, "mutedHere"},
+        {PersonRole, "person"},       {TagRole, "tag"},
+        {IsFriendRole, "isFriend"},   {BefriendableRole, "befriendable"},
+        {RecordingRole, "recording"},
     };
 }
 

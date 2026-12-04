@@ -822,6 +822,7 @@ void CallController::update_members() {
                 .name = QString::fromStdString(presence.name),
                 .muted = presence.muted,
                 .deafened = presence.deafened,
+                .recording = presence.recording,
                 .speaking = std::ranges::find(speaking, peer) != speaking.end(),
                 .camera = offers(peer, true),
                 .camera_shown = std::ranges::find(shown, peer) != shown.end(),

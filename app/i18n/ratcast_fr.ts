@@ -632,6 +632,10 @@
         <translation>quittée le %1</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>Enregistre le salon</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>Menu</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (vous)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>Vous enregistrez le salon</translation>
     </message>
     <message>
         <source>off for you</source>

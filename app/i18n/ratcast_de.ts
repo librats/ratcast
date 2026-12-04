@@ -632,6 +632,10 @@
         <translation>verlassen am %1</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>Nimmt den Raum auf</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>Menü</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (du)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>Du nimmst den Raum auf</translation>
     </message>
     <message>
         <source>off for you</source>

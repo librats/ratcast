@@ -1232,6 +1232,19 @@ ApplicationWindow {
         opacity: 0.8
     }
 
+    /// A red dot beside a member recording the room, `tip` on hovering.
+    component RecordingMark: Glyph {
+        property string tip: qsTr("Recording the room")
+        glyph: "circle-dot"
+        color: Material.color(Material.Red)
+        opacity: 1
+        HoverHandler {
+            id: markHover
+        }
+        ToolTip.visible: markHover.hovered
+        ToolTip.text: tip
+    }
+
     /// A button of the call's: round, its icon alone, its name (or `tip`) on
     /// hovering. `alarm` paints it red: this side unheard or unhearing.
     component CallButton: RoundButton {
@@ -1934,6 +1947,10 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: qsTr("%1 (you)").arg(root.memberName(call.name, ""))
                     }
+                    RecordingMark {
+                        visible: call.recording.length > 0
+                        tip: qsTr("You are recording the room")
+                    }
                     Glyph {
                         glyph: "screen-share"
                         visible: call.sharing
@@ -1957,6 +1974,7 @@ ApplicationWindow {
                         required property string name
                         required property bool muted
                         required property bool deafened
+                        required property bool recording
                         required property bool speaking
                         required property bool sharing
                         required property bool reconnecting
@@ -2022,6 +2040,9 @@ ApplicationWindow {
                             Glyph {
                                 glyph: "user"
                                 visible: member.isFriend
+                            }
+                            RecordingMark {
+                                visible: member.recording
                             }
                             Badge {
                                 text: member.mutedHere ? qsTr("off for you")

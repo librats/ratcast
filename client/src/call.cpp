@@ -254,12 +254,7 @@ Call::Call(CallConfig config, CallHandlers handlers)
             });
     }
     if (config_.identity) identity_ = encode(config_.identity(node_.local_id()));
-    if (!decodes_.empty() || !identity_.empty()) {
-        Presence presence;
-        presence.decodes = decodes_;
-        presence.identity = identity_;
-        (void)session().set_presence(presence);
-    }
+    if (!decodes_.empty() || !identity_.empty()) (void)tell_presence();
     // One key to meet under: the room's, the peer dialed, or this call's
     // own — in the DHT, where whoever is met dials the port the router forwards, if it
     // does (a NAT then needs no punch), and at servers, which tell each side
@@ -485,9 +480,20 @@ bool Call::is_server(const PeerId& peer) const {
 }
 
 Result<void> Call::set_presence(const Presence& presence) {
-    Presence told = presence;
+    if (!is_valid(presence)) return fail(Errc::InvalidArgument);
+    {
+        std::lock_guard lock(presence_mutex_);
+        presence_ = presence;
+    }
+    return tell_presence();
+}
+
+Result<void> Call::tell_presence() {
+    std::lock_guard lock(presence_mutex_);
+    Presence told = presence_;
     told.decodes = decodes_;
     told.identity = identity_;
+    told.recording = recorder() != nullptr;
     return session().set_presence(told);
 }
 
@@ -759,8 +765,11 @@ Result<void> Call::record(RecorderConfig config) {
             if (published->screen) published->request_keyframe();
         }
     }
-    std::lock_guard lock(playing_);
-    if (video_) session().request_keyframe(video_.player->peer(), video_.description.id);
+    {
+        std::lock_guard lock(playing_);
+        if (video_) session().request_keyframe(video_.player->peer(), video_.description.id);
+    }
+    (void)tell_presence();
     return {};
 }
 
@@ -773,6 +782,7 @@ Result<void> Call::stop_recording() {
     }
     if (!recording) return {};
     if (mixer_) mixer_->set_tap({});
+    (void)tell_presence();
     return recording->stop();
 }
 

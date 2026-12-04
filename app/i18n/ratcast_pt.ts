@@ -632,6 +632,10 @@
         <translation>saiu em %1</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>Gravando a sala</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>Menu</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (você)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>Você está gravando a sala</translation>
     </message>
     <message>
         <source>off for you</source>

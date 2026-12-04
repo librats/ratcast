@@ -24,6 +24,7 @@ struct Member {
     QString name;  ///< what it calls itself; "" until it says
     bool muted = false;
     bool deafened = false;
+    bool recording = false;  ///< recording the room
     bool speaking = false;
     bool camera = false;  ///< its camera on
     /// Its camera's pictures received here: on, and among the last to speak
@@ -57,6 +58,7 @@ public:
         NameRole,
         MutedRole,
         DeafenedRole,
+        RecordingRole,
         SpeakingRole,
         CameraRole,
         CameraShownRole,

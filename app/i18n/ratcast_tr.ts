@@ -632,6 +632,10 @@
         <translation>%1 tarihinde ayrıldınız</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>Odayı kaydediyor</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>Menü</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (siz)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>Odayı kaydediyorsunuz</translation>
     </message>
     <message>
         <source>off for you</source>

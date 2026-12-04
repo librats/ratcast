@@ -632,6 +632,10 @@
         <translation>вышли %1</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>Ведёт запись комнаты</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>Меню</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (вы)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>Вы ведёте запись комнаты</translation>
     </message>
     <message>
         <source>off for you</source>

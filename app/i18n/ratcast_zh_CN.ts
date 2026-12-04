@@ -632,6 +632,10 @@
         <translation>%1 离开</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>正在录制房间</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>菜单</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1（你）</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>你正在录制房间</translation>
     </message>
     <message>
         <source>off for you</source>

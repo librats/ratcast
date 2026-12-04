@@ -57,14 +57,16 @@ void write(Out& out, const Announce& announce) {
     out.bytes(d.codec_config.bytes());
 }
 
-enum PresenceFlags : uint8_t { kMuted = 1, kDeafened = 2 };
+// An earlier build reads none of the flags it does not know.
+enum PresenceFlags : uint8_t { kMuted = 1, kDeafened = 2, kRecording = 4 };
 
 template <typename Out>
 void write(Out& out, const PresenceUpdate& update) {
     const Presence& p = update.presence;
     out.u8(message_prefix(MessageKind::Presence));
     write_text(out, p.name);
-    out.u8(static_cast<uint8_t>((p.muted ? kMuted : 0) | (p.deafened ? kDeafened : 0)));
+    out.u8(static_cast<uint8_t>((p.muted ? kMuted : 0) | (p.deafened ? kDeafened : 0) |
+                                (p.recording ? kRecording : 0)));
     out.varint(p.decodes.size());
     for (const Codec codec : p.decodes) out.u8(static_cast<uint8_t>(codec));
     if (!p.identity.empty()) {
@@ -386,6 +388,7 @@ Result<ControlMessage> read_presence(Reader& in) {
     if (!in.ok()) return fail(in.error());
     p.muted = flags & kMuted;
     p.deafened = flags & kDeafened;
+    p.recording = flags & kRecording;
     const uint64_t codecs = in.varint();
     if (!in.ok()) return fail(in.error());
     for (uint64_t i = 0; i < codecs && in.ok(); ++i) {

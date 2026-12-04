@@ -632,6 +632,10 @@
         <translation>%1 に退出</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>ルームを録画中</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>メニュー</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1（あなた）</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>あなたはルームを録画中です</translation>
     </message>
     <message>
         <source>off for you</source>

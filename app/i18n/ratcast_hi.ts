@@ -632,6 +632,10 @@
         <translation>%1 को छोड़ा</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>कमरे को रिकॉर्ड कर रहे हैं</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>मेन्यू</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (आप)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>आप कमरे को रिकॉर्ड कर रहे हैं</translation>
     </message>
     <message>
         <source>off for you</source>

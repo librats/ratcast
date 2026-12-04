@@ -30,7 +30,7 @@ enum class MessageKind : uint8_t {
     Subscribe = 4,        ///< send me this stream's frames
     Unsubscribe = 5,      ///< stop sending them
     KeyframeRequest = 6,  ///< I cannot decode until the next keyframe
-    Presence = 7,         ///< who I am, and whether I am muted or deafened
+    Presence = 7,         ///< who I am, and whether I am muted, deafened, recording
     ClockProbe = 8,       ///< what is your clock? (playout in step)
     ClockEcho = 9,        ///< this, as your probe came
     PlayoutNeed = 10,     ///< what I need to play your share, capture to played

@@ -632,6 +632,10 @@
         <translation>%1에 나감</translation>
     </message>
     <message>
+        <source>Recording the room</source>
+        <translation>방을 녹화하는 중</translation>
+    </message>
+    <message>
         <source>Menu</source>
         <translation>메뉴</translation>
     </message>
@@ -674,6 +678,10 @@
     <message>
         <source>%1 (you)</source>
         <translation>%1 (나)</translation>
+    </message>
+    <message>
+        <source>You are recording the room</source>
+        <translation>방을 녹화하고 있습니다</translation>
     </message>
     <message>
         <source>off for you</source>

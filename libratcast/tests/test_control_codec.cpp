@@ -133,6 +133,8 @@ TEST(ControlCodec, RoundTripsPresence) {
                               Presence{"李明 🎮", false, true}, Presence{"bob", true, true}}) {
         EXPECT_EQ(round_trip(PresenceUpdate{p}).presence, p) << p.name;
     }
+    const Presence recording{.name = "Ann", .muted = true, .recording = true};
+    EXPECT_EQ(round_trip(PresenceUpdate{recording}).presence, recording);
 }
 
 TEST(ControlCodec, RoundTripsWhatAPresenceDecodes) {

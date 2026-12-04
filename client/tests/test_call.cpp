@@ -908,6 +908,44 @@ TEST_F(CallTest, EachSaysWhoItIs) {
               Errc::InvalidArgument);
 }
 
+TEST_F(CallTest, EachIsToldOfARecordingUntilItStops) {
+    const std::string path =
+        (std::filesystem::temp_directory_path() /
+         ("ratcast-call-told-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
+          ".opus"))
+            .string();
+    struct Remove {
+        const std::string& path;
+        ~Remove() {
+            std::error_code ignored;
+            std::filesystem::remove(path, ignored);
+        }
+    } remove{path};
+
+    Side host;
+    host.start(room(), false, false);
+    Side guest;
+    guest.start(room(RatsUrl{host.address()}), false, false);
+    ASSERT_TRUE(guest->set_presence({"Bob", true, false}));
+    ASSERT_TRUE(wait_for([&] { return host.told("presence Bob muted"); }));
+    EXPECT_FALSE(host->presence(guest->id())->recording);
+
+    const Result<void> recording = guest->record({.kind = RecordingKind::Sound, .path = path});
+    if (!recording && recording.error() == Errc::Unavailable) GTEST_SKIP() << "no Opus here";
+    ASSERT_TRUE(recording);
+    ASSERT_TRUE(wait_for([&] { return host->presence(guest->id())->recording; }));
+    EXPECT_EQ(host->presence(guest->id())->name, "Bob") << "its name kept beside it";
+    EXPECT_TRUE(host->presence(guest->id())->muted);
+    // A name said while recording keeps it recorded.
+    ASSERT_TRUE(guest->set_presence({"Bobby"}));
+    ASSERT_TRUE(wait_for([&] { return host->presence(guest->id())->name == "Bobby"; }));
+    EXPECT_TRUE(host->presence(guest->id())->recording);
+
+    ASSERT_TRUE(guest->stop_recording());
+    ASSERT_TRUE(wait_for([&] { return !host->presence(guest->id())->recording; }));
+    EXPECT_EQ(host->presence(guest->id())->name, "Bobby");
+}
+
 TEST_F(CallTest, EachSaysWhoseItIs) {
     const PersonKey ann = PersonKey::generate();
     const std::array<uint8_t, 16> secret = random_bytes<16>();
