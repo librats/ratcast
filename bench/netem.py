@@ -250,9 +250,13 @@ def shape_uplinks(members, options, member_paths=()):
     """Each member's uplink shaped by `options` (netem's), or left alone; a
     member with a path of its own (member_paths[i - 1]), both ways by that."""
     def shape(command, device, options):
-        sh(*command("tc", "qdisc", "del", "dev", device, "root"), check=False)
+        # Replaced, not deleted and added: what netem holds stays held, in
+        # order. A spike's end would otherwise drop the packets it held.
         if options:
-            sh(*command("tc", "qdisc", "add", "dev", device, "root", "netem", *options.split()))
+            sh(*command("tc", "qdisc", "replace", "dev", device, "root", "netem",
+                        *options.split()))
+        else:
+            sh(*command("tc", "qdisc", "del", "dev", device, "root"), check=False)
 
     def here(*command):
         return list(command)
@@ -322,6 +326,10 @@ class Netem:
         return stats["tx"]["bytes"], stats["rx"]["bytes"]
 
     def close(self):
+        # Changes past the run's end never come: waited for, spikes' would hold
+        # every run to their last, 300 s on.
+        for change in self.changes:
+            change.cancel()
         for change in self.changes:
             change.join()
 
