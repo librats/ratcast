@@ -33,7 +33,9 @@
  *     delays too few of them to move the share above, so each would be
  *     heard. Spikes are remembered for
  *     `spike_memory`; while two or more are, the target is held at the
- *     highest of them and a frame. A lone one is the histogram's affair.
+ *     highest of them and a frame (at most max_delay). A lone one is the
+ *     histogram's affair, and so is one later than twice max_delay: an
+ *     outage, of which the delay held would hide less than half.
  *   - The delay grows where sound is made up anyway — while the next frame is
  *     not there, which while short of target it waits for rather than give it
  *     up, until the delay is all of the target (no less, or the FEC after a

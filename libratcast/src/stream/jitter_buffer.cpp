@@ -36,6 +36,11 @@ constexpr Duration kStalledPast = 100ms;
 /// what a path held comes out together, and one held long comes in pieces.
 constexpr Duration kSpikeApart = 1s;
 
+/// A spike later than this many max_delays is an outage: the delay held, at
+/// most max_delay, would hide less than half of it, and cost every frame
+/// after it that much delay for spike_memory.
+constexpr int64_t kOutageOver = 2;
+
 }  // namespace
 
 JitterBuffer::JitterBuffer(Config config)
@@ -163,14 +168,22 @@ void JitterBuffer::note_spike(Duration lateness, Timestamp now) {
 }
 
 // Spikes past spike_memory are let go; the height held is what is left, if
-// it is two spikes or more. Whether that changed.
+// it is two spikes or more. An outage holds nothing — the delay held would
+// hide too little of it —, but stays to take in the rest of its late frames.
+// Whether that changed.
 bool JitterBuffer::forget_spikes(Timestamp now) {
     std::erase_if(spikes_,
                   [&](const Spike& spike) { return now - spike.last > config_.spike_memory; });
     Duration held{};
     if (spikes_.size() >= 2) {
-        for (const Spike& spike : spikes_) held = std::max(held, spike.height);
-        held += frame_duration_;
+        size_t hideable = 0;
+        Duration highest{};
+        for (const Spike& spike : spikes_) {
+            if (spike.height > config_.max_delay * kOutageOver) continue;
+            ++hideable;
+            highest = std::max(highest, spike.height);
+        }
+        if (hideable >= 2) held = highest + frame_duration_;
     }
     if (held == held_) return false;
     held_ = held;

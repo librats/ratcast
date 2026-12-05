@@ -315,6 +315,22 @@ std::function<std::optional<Duration>(FrameNumber)> spiking(FrameNumber first, F
     };
 }
 
+/// A path that holds what it carries — (from when, for how long), by the
+/// sender's clock — and then lets it all through at once.
+std::function<std::optional<Duration>(FrameNumber)> holding(
+    std::vector<std::pair<Duration, Duration>> holds) {
+    return [holds = std::move(holds)](FrameNumber n) {
+        const Duration sent = kFrame * static_cast<int64_t>(n);
+        for (const auto& [stopped, length] : holds) {
+            const Duration released = stopped + length;
+            if (sent >= stopped && sent < released) {
+                return std::optional<Duration>(released - sent + 30ms);
+            }
+        }
+        return std::optional<Duration>(30ms);
+    };
+}
+
 }  // namespace
 
 TEST(JitterBufferTest, SpikesThatRecurHoldTheTargetSoTheyAreNotHeardAgain) {
@@ -362,6 +378,51 @@ TEST(JitterBufferTest, SpikesThatStopComingAreLetGo) {
     EXPECT_EQ(sim.buffer().held(), 0ms);
     EXPECT_LT(sim.buffer().target(), 60ms);
     EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
+}
+
+TEST(JitterBufferTest, OutagesTheDelayHeldWouldHardlyHideHoldNothing) {
+    // The path stops for 3 s at 5 s and again at 25 s, then lets what it held
+    // through at once: frames seconds late, far past any delay a sound stream
+    // keeps. Holding 200 ms after them would hide a few percent of the next,
+    // and delay all the sound between them as much. The histogram still counts
+    // them: a short memory here, so it has forgotten them by the end (the
+    // default 10 s keeps the target up some 20 s after one).
+    Simulation sim({.max_delay = 200ms, .memory = 1s});
+    sim.transit = holding({{5000ms, 3s}, {25000ms, 3s}});
+    sim.run(40s, 2000);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_EQ(stats.spikes, 2u);
+    EXPECT_EQ(sim.buffer().held(), 0ms);
+    EXPECT_LT(sim.buffer().target(), 60ms);
+    EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
+}
+
+TEST(JitterBufferTest, SpikesJustPastMaxDelayAreHeldAtIt) {
+    // The path holds what it carries for 230 ms every 6 s: later than
+    // max_delay, but most of each spike is hidden by holding the delay at it.
+    Simulation sim({.max_delay = 200ms, .memory = 1s});
+    sim.transit = holding(
+        {{2000ms, 230ms}, {8000ms, 230ms}, {14000ms, 230ms}, {20000ms, 230ms}, {26000ms, 230ms}});
+    sim.run(40s, 1500);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_EQ(stats.spikes, 5u);
+    EXPECT_GE(sim.buffer().held(), 230ms);
+    EXPECT_EQ(sim.buffer().target(), 200ms);
+    // The first two are heard whole, some ten frames each; the later ones
+    // only for the 30 ms past max_delay, and a frame.
+    EXPECT_LE(stats.lost, 30u);
+}
+
+TEST(JitterBufferTest, AnOutageAmongSpikesIsNotTheHeightHeld) {
+    // Spikes of 150 ms at 2 s and 12 s, and a 3 s outage between them: the
+    // target is held at the spikes' height, not the outage's, nor let go.
+    Simulation sim({.max_delay = 200ms, .memory = 1s});
+    sim.transit = holding({{2000ms, 150ms}, {4000ms, 3s}, {12000ms, 150ms}});
+    sim.run(20s, 1000);
+    EXPECT_EQ(sim.buffer().stats().spikes, 3u);
+    EXPECT_GE(sim.buffer().held(), 150ms);
+    EXPECT_LE(sim.buffer().held(), 150ms + kFrame);
+    EXPECT_GE(sim.buffer().target(), 150ms);
 }
 
 TEST(JitterBufferTest, ADelayLongOverTargetCostsFramesWhereThereIsNoSilence) {
