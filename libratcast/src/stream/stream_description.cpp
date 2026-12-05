@@ -28,7 +28,9 @@ const char* to_string(Codec codec) noexcept {
 
 bool operator==(const StreamDescription& a, const StreamDescription& b) noexcept {
     return a.id == b.id && a.codec == b.codec && a.format == b.format && a.lifetime == b.lifetime &&
-           a.label == b.label && std::ranges::equal(a.codec_config.bytes(), b.codec_config.bytes());
+           a.label == b.label &&
+           std::ranges::equal(a.codec_config.bytes(), b.codec_config.bytes()) &&
+           a.simulcast == b.simulcast;
 }
 
 bool is_valid(const StreamDescription& description) noexcept {
@@ -39,6 +41,7 @@ bool is_valid(const StreamDescription& description) noexcept {
 
     const std::optional<MediaKind> kind = media_kind_of(description.codec);
     if (kind && *kind != description.kind()) return false;
+    if (description.simulcast != 0 && description.kind() != MediaKind::Video) return false;
 
     if (const VideoFormat* video = description.video()) {
         if (video->width == 0 || video->width > StreamDescription::kMaxDimension) return false;

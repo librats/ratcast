@@ -30,6 +30,8 @@ add_library(ratcast_client STATIC
     src/rats_url.cpp
     src/recorder.cpp
     src/screen_share.cpp
+    src/simulcast.cpp
+    src/simulcast_publisher.cpp
     src/size_adapter.cpp
     src/system_info.cpp
     src/ts_probe.cpp

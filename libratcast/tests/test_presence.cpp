@@ -26,9 +26,26 @@ TEST(Presence, ANameIsAnyTextOfAnyScript) {
 }
 
 TEST(Presence, WhatItDecodesIsVideoCodecsEachOnce) {
-    EXPECT_TRUE(is_valid(Presence{"", false, false, {Codec::AV1, Codec::H265, Codec::H264}}));
-    EXPECT_FALSE(is_valid(Presence{"", false, false, {Codec::Opus}}));
-    EXPECT_FALSE(is_valid(Presence{"", false, false, {Codec::H264, Codec::H264}}));
+    EXPECT_TRUE(is_valid(Presence{"", false, false, {{Codec::AV1}, {Codec::H265}, {Codec::H264}}}));
+    EXPECT_FALSE(is_valid(Presence{"", false, false, {{Codec::Opus}}}));
+    EXPECT_FALSE(is_valid(Presence{"", false, false, {{Codec::H264, true}, {Codec::H264}}}));
+    Presence many;
+    for (size_t i = 0; i <= Presence::kMaxDecodes; ++i) many.decodes.push_back({Codec::AV1});
+    EXPECT_FALSE(is_valid(many));
+}
+
+TEST(Presence, ItsScreenIsNoLargerThanAPicture) {
+    EXPECT_TRUE(is_valid(Presence{.screen_lines = 2160}));
+    EXPECT_TRUE(is_valid(Presence{.screen_lines = Presence::kMaxScreenLines}));
+    EXPECT_FALSE(is_valid(Presence{.screen_lines = Presence::kMaxScreenLines + 1}));
+}
+
+TEST(Presence, SaysWhatItSaidOfACodec) {
+    const Presence laptop{.decodes = {{Codec::AV1, false, 300}, {Codec::H264, true, 0}}};
+    ASSERT_NE(laptop.decoding(Codec::H264), nullptr);
+    EXPECT_TRUE(laptop.decoding(Codec::H264)->hardware);
+    EXPECT_EQ(laptop.decoding(Codec::AV1)->mpixels, 300u);
+    EXPECT_EQ(laptop.decoding(Codec::H265), nullptr);
 }
 
 TEST(Presence, ANameIsNotTooLong) {

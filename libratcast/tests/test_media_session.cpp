@@ -227,6 +227,8 @@ struct Party {
             .file_asked = [this](const PeerId& p,
                                  const FileId& f) { files_asked.emplace_back(p, f); },
             .no_file = [this](const PeerId& p, const FileId& f) { no_files.emplace_back(p, f); },
+            .layer_suggested = [this](const PeerId& p,
+                                      StreamId s) { layers_suggested.emplace_back(p, s); },
         };
     }
 
@@ -242,6 +244,7 @@ struct Party {
     std::vector<ChatMessage> said;    ///< messages new here, in order
     std::vector<std::pair<PeerId, FileId>> files_asked;
     std::vector<std::pair<PeerId, FileId>> no_files;
+    std::vector<std::pair<PeerId, StreamId>> layers_suggested;
     std::function<void(const EncodedFrame&)> on_frame;
     MediaSession session;  // last: its handlers point at the members above
 };
@@ -1101,10 +1104,91 @@ TEST_F(MediaSessionTest, APresenceIsToldToEveryPeerNowAndAsTheyConnect) {
 }
 
 TEST_F(MediaSessionTest, APresenceTellsWhatItsPeerDecodes) {
-    const Presence phone{"Ann", false, false, {Codec::H265, Codec::H264}};
+    const Presence phone{.name = "Ann",
+                         .decodes = {{Codec::H265, true, 500}, {Codec::H264, true, 0}},
+                         .screen_lines = 1080};
     ASSERT_TRUE(receiver.session.set_presence(phone));
     hub.deliver_all();
     EXPECT_EQ(sender.session.presence(receiver.id), phone);
+}
+
+// ── A share in layers ───────────────────────────────────────────────────────
+
+namespace {
+
+/// A layer of share 1, of `lines` lines.
+StreamDescription layer(StreamId id, uint32_t lines) {
+    StreamDescription d = screen(id);
+    d.simulcast = 1;
+    d.format = VideoFormat{lines * 16 / 9 / 2 * 2, lines, 60, 1};
+    return d;
+}
+
+}  // namespace
+
+TEST_F(MediaSessionTest, ASenderSuggestsALayerOfItsShare) {
+    ASSERT_TRUE(sender.session.update_stream(layer(1, 2160)));
+    ASSERT_TRUE(sender.session.add_stream(layer(257, 1080), kBitrate));
+    hub.deliver_all();
+    ASSERT_TRUE(sender.session.suggest_layer(receiver.id, 257));
+    hub.deliver_all();
+    EXPECT_EQ(receiver.layers_suggested,
+              (std::vector<std::pair<PeerId, StreamId>>{{sender.id, 257}}));
+}
+
+TEST_F(MediaSessionTest, SuggestsOnlyALayerOfItsOwnToAPeerConnected) {
+    EXPECT_EQ(sender.session.suggest_layer(receiver.id, 1).error(), Errc::InvalidArgument)
+        << "a stream of its own, no layer";
+    EXPECT_EQ(sender.session.suggest_layer(receiver.id, 9).error(), Errc::InvalidArgument)
+        << "not offered";
+    ASSERT_TRUE(sender.session.update_stream(layer(1, 1080)));
+    EXPECT_EQ(sender.session.suggest_layer(make_peer(9), 1).error(), Errc::Unavailable);
+    hub.deliver_all();
+    EXPECT_TRUE(receiver.layers_suggested.empty());
+}
+
+TEST_F(MediaSessionTest, AViewerHearsOfNoLayerItIsNotOffered) {
+    // As the sender would say it of a stream withdrawn on the way.
+    hub.queue.push_back({sender.id, receiver.id, wire::encode_control(wire::Layer{257}), false});
+    hub.queue.push_back({sender.id, receiver.id, wire::encode_control(wire::Layer{1}), false});
+    hub.deliver_all();
+    EXPECT_TRUE(receiver.layers_suggested.empty()) << "257 not offered, 1 no layer";
+}
+
+TEST_F(MediaSessionTest, APeerThatConnectsHearsOfAShareSmallestLayerFirst) {
+    ASSERT_TRUE(sender.session.update_stream(layer(1, 2160)));
+    ASSERT_TRUE(sender.session.add_stream(layer(257, 720)));
+    ASSERT_TRUE(sender.session.add_stream(layer(513, 1080)));
+    ASSERT_TRUE(sender.session.add_stream(mic()));
+    hub.deliver_all();
+    Party late(hub, clock, 3);
+    connect(sender, late);
+    hub.deliver_all();
+    std::vector<StreamId> layers;
+    for (const StreamDescription& d : late.announced) {
+        if (d.simulcast != 0) layers.push_back(d.id);
+    }
+    EXPECT_EQ(layers, (std::vector<StreamId>{257, 513, 1}));
+    EXPECT_EQ(late.announced.size(), 4u);
+}
+
+TEST_F(MediaSessionTest, AStreamsViewerPathsAreWhatItsRateControlKnows) {
+    add_rated_stream();
+    EXPECT_TRUE(sender.session.viewer_paths(2).empty());
+    subscribe(receiver, 2);
+    const std::vector<ViewerPath> paths = sender.session.viewer_paths(2);
+    ASSERT_EQ(paths.size(), 1u);
+    EXPECT_EQ(paths[0].viewer, receiver.id);
+    EXPECT_FALSE(paths[0].relayed);
+    EXPECT_FALSE(paths[0].capacity) << "never filled";
+    EXPECT_TRUE(sender.session.viewer_paths(7).empty()) << "not offered";
+
+    sender.session.on_peer_path(receiver.id, busy_path(0));
+    clock.advance(100ms);
+    sender.session.on_peer_path(receiver.id, busy_path(25'000, 1));  // full at 2 Mbit/s
+    const std::optional<uint64_t> capacity = sender.session.viewer_paths(2)[0].capacity;
+    ASSERT_TRUE(capacity);
+    EXPECT_NEAR(double(*capacity), 2e6, 0.3e6);
 }
 
 TEST_F(MediaSessionTest, AStreamsViewersAreItsSubscribers) {

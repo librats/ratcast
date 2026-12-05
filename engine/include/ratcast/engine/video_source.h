@@ -50,6 +50,15 @@ public:
     /// them smaller looks at what comes. Any thread, started or not; it holds
     /// across a stop() and the next start().
     virtual void limit_size(uint32_t lines) { (void)lines; }
+
+    /// Whether pictures come at no more than limit_size() asked a moment
+    /// after it was: for whoever wants them so, whether to wait for those
+    /// rather than make them smaller itself (pictures in GPU memory, which
+    /// only a screen's are, and which a screen draws smaller). True unless
+    /// the source knows they will not: one passing on the pictures of
+    /// another told the most any of its takers asks, not this one's (a
+    /// layer of a share, SimulcastPublisher's). Any thread.
+    virtual bool follows_limit() const { return true; }
 };
 
 }  // namespace ratcast

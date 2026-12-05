@@ -27,6 +27,14 @@
  * it was dialed by peer id; when it ends, the next announced. Only what plays
  * is received: a screen nobody here watches costs nothing.
  *
+ * A share sent in layers (simulcast.h) plays one of them: the one its sender
+ * says (MediaSession::suggest_layer()), or until it has, the one this side
+ * takes by what it shows — the lines of its screen and how fast it decodes,
+ * which its presence tells every sender (CallPlayback::screen_lines,
+ * decodes), the speed found as the pictures play told as it moves. Another
+ * layer is switched to as the pictures go on; one withdrawn, another in its
+ * place; the share ends with its last.
+ *
  * The other side gets here by an invite (invites()): a rats:// link with this
  * node's peer id, looked for through the DHT if the call is discoverable, or
  * with one of the host's addresses and the port it listens on.
@@ -89,6 +97,8 @@
 #include "ratcast/client/playout_clock.h"
 #include "ratcast/client/rats_url.h"
 #include "ratcast/client/recorder.h"
+#include "ratcast/client/simulcast.h"
+#include "ratcast/client/simulcast_publisher.h"
 #include "ratcast/client/video_player.h"
 #include "ratcast/client/video_publisher.h"
 #include "ratcast/core/result.h"
@@ -124,10 +134,14 @@ struct CallPlayback {
     VideoPlayer::Sink pictures = {};
     VideoPlayerConfig video = {};  ///< its `sync` is the call's own
     /// The video codecs this side tells senders it decodes as they come
-    /// (Presence::decodes), best first, which their pictures to it follow;
-    /// none: this device's (live_video_decoders()). Said only where pictures
-    /// play.
-    std::optional<std::vector<Codec>> decodes = std::nullopt;
+    /// (Presence::decodes), best first, which their pictures to it follow,
+    /// and how fast; none: this device's (live_video_decoders(), each by its
+    /// hardware or, in software, as fast as guessed_mpixels() says until the
+    /// pictures played say better). Said only where pictures play.
+    std::optional<std::vector<VideoDecoding>> decodes = std::nullopt;
+    /// The lines of the screen the pictures are shown on (Presence::
+    /// screen_lines): no sender sends more than it shows; 0, not said.
+    uint32_t screen_lines = 0;
     /// Where `peer`'s camera's pictures go, asked as it starts (null: not
     /// played), then called on its player's thread; `video`'s config. Asked
     /// under the call's lock: it must not call back into the call.
@@ -335,6 +349,10 @@ public:
     /// What `peer` last said of itself — while it is away, before it was
     /// lost; none before it said anything, or once it left.
     std::optional<Presence> presence(const PeerId& peer) const;
+    /// The lines of the screen the pictures are shown on, told every peer
+    /// from now on (CallPlayback::screen_lines): another screen, the window
+    /// moved to it.
+    void set_screen_lines(uint32_t lines);
     /// Whose `peer` is, by the card its presence carries (identity.h): none
     /// before it said, or for a card not of it. Its signature is checked once
     /// for each card a peer says: a UI asks for it ten times a second.
@@ -382,6 +400,10 @@ public:
     /// with the source's own failure to start.
     Result<VideoPublisher*> publish(std::unique_ptr<VideoSource> source,
                                     VideoPublisherConfig config);
+    /// The same in layers, as many as the viewers need (simulcast.h): the
+    /// share's id `config.video.stream`, its layers' after it.
+    Result<SimulcastPublisher*> publish(std::unique_ptr<VideoSource> source,
+                                        SimulcastConfig config);
     Result<AudioPublisher*> publish(std::unique_ptr<AudioSource> source,
                                     AudioPublisherConfig config);
     Result<DataPublisher*> publish(std::unique_ptr<TsInput> input, DataPublisherConfig config);
@@ -399,7 +421,7 @@ public:
     Result<void> set_video_size(StreamId stream, uint32_t max_lines, bool adapt);
     /// Stop the source and withdraw the stream.
     void unpublish(StreamId stream);
-    /// Every stream published, by id.
+    /// Every stream published, by id: each layer of a share sent in layers.
     std::vector<SentStreamStats> sent_stats() const;
 
     // ── What plays ──────────────────────────────────────────────────────────
@@ -509,6 +531,27 @@ private:
     template <typename Player>
     static bool plays(const Playing<Player>& slot, const PeerId& peer, StreamId stream);
     std::optional<ReceivedVideoStats> stats_of(const Playing<VideoPlayer>& slot) const;
+    /// Under playing_: the layer of `peer`'s share `share` to play — the one
+    /// it said to, else the one this side takes (choose_layer()) — of those
+    /// it offers but `without`; none where it offers none.
+    std::optional<StreamDescription> pick_layer(const PeerId& peer, StreamId share,
+                                                std::optional<StreamId> without = std::nullopt);
+    /// `peer` would have this side play `layer` of its share.
+    void layer_suggested(const PeerId& peer, StreamId layer);
+    /// Under playing_: the watched's pictures play the layer `pick_layer()`
+    /// says, switched to if it is another.
+    void follow_layer(std::optional<StreamId> without = std::nullopt);
+    /// What this side says of itself, as told.
+    Presence own_presence();
+    /// How fast the decoder of the pictures watched is, as `stats` of their
+    /// player — the `player`th the watched pictures played in — say at `now`,
+    /// playing `layer`: told as it is found to be other than said
+    /// (Presence::decodes). Every few seconds, off playing_.
+    void measure_decoder(const VideoPlayerStats& stats, const StreamDescription& layer,
+                         uint64_t player, Timestamp now);
+    /// The published one that sends `stream`, itself or as a layer; none.
+    /// Under publishing_.
+    std::shared_ptr<Published> published_of(StreamId stream) const;
     template <typename Handler, typename... Args>
     void notify(const Handler& handler, const Args&... args) const;
     /// Under playing_: what this side needs of `peer`'s share told now and
@@ -533,11 +576,24 @@ private:
     librats::Node node_;
     MediaService* media_ = nullptr;              ///< the node's
     librats::Rendezvous* rendezvous_ = nullptr;  ///< the node's, if it meets by peer id
-    std::vector<Codec> decodes_;                 ///< what this side's presence says it decodes
     std::vector<uint8_t> identity_;              ///< the card its presence carries, encoded
     /// Held while this side's presence is put together and told.
     std::mutex presence_mutex_;
     Presence presence_;  ///< as set_presence() last said it
+    /// What this side's presence says it decodes, and how fast, and the
+    /// lines of its screen; under presence_mutex_.
+    std::vector<VideoDecoding> decodes_;
+    uint32_t screen_lines_ = 0;
+    /// When the decoder's speed was last asked about (under playing_, read
+    /// by the frames' threads); looked at and told, with the player looked
+    /// at and its count of pictures then (under measuring_): another
+    /// player's count says nothing of this one's.
+    std::atomic<Timestamp> measured_at_{};
+    std::mutex measuring_;
+    Timestamp looked_at_{};
+    Timestamp speed_told_at_{};
+    uint64_t measured_player_ = 0;
+    uint64_t measured_frames_ = 0;
     KnownServers known_servers_;
     /// The peers away, and what each member last said of itself: kept while
     /// it is away and as it comes back, until it says again.
@@ -571,8 +627,11 @@ private:
     Timestamp together_at_{};  ///< when keep_together() last told
     std::optional<PeerId> watched_;
     Playing<VideoPlayer> video_;  ///< the watched's, as is sound_
+    uint64_t video_players_ = 0;  ///< how many video_ has had: the one now's number
     Playing<AudioPlayer> sound_;
     std::map<PeerId, Member> members_;
+    /// The layer of its share each sender said to play (layer_suggested()).
+    std::map<PeerId, StreamId> suggested_;
     std::map<PeerId, float> volumes_;  ///< the voices not at 1
     float share_volume_ = 1.0f;
     Playing<DataPlayer> feed_;

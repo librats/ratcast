@@ -43,6 +43,9 @@ constexpr const char* kUsage = R"(usage: ratcast-room [rats://HOST:PORT | rats:/
   --name NAME          who this member says it is (default: member)
   --silent             no voice; by default a tone, stamped as the pattern is
   --share              share the test pattern as a screen, as the app shares one
+  --layers N           the share in up to N layers, each viewer sent what its screen,
+                       decoder and path take (default 3, as the app; 1: one stream,
+                       held to what the least of the viewers takes)
   --apart              play the share as soon as it can be, not when the others do
   --no-relay           send every copy of what is shared from here, whatever the
                        uplink carries; by default viewers pass it on to others
@@ -72,6 +75,7 @@ struct Options {
     std::string name = "member";
     bool voice = true;
     bool share = false;
+    size_t layers = 3;
     bool together = true;
     bool relays = true;
     uint32_t width = 1280;
@@ -100,6 +104,7 @@ std::optional<Options> parse(int argc, char** argv) {
     }
     o.voice = !args.flag("silent");
     o.share = args.flag("share");
+    o.layers = args.number("layers", 1, SimulcastPublisher::kMostLayers).value_or(3);
     o.together = !args.flag("apart");
     o.relays = !args.flag("no-relay");
     if (const auto size = args.text("size")) {
@@ -389,7 +394,7 @@ int main(int argc, char** argv) {
         }
     }
     if (o.share) {
-        ScreenShareConfig share{.sound = false, .video = o.encoder};
+        ScreenShareConfig share{.sound = false, .video = o.encoder, .layers = o.layers};
         auto pattern = std::make_unique<PatternSource>(
             PatternConfig{PixelFormat::NV12, o.width & ~1u, o.height & ~1u,
                           o.encoder.frame_rate_num, 1},

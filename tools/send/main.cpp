@@ -65,6 +65,9 @@ How:
                        what repair has to work in, as SRT's latency or librist's buffer
   --keyframe-every S   a keyframe every S seconds as well as when asked (default: only
                        when asked); bursts to measure what else waits behind them
+  --layers N           the pictures in up to N layers (1 to 4), each viewer sent what
+                       its screen, its decoder and its path take, their size adapted
+                       (simulcast, as the app shares); default: one stream for all
 
 Sound:
   --audio tone|mic|system|apps   send sound too: a tone (stamped like the pattern),
@@ -100,6 +103,7 @@ struct Options {
     uint32_t start_bitrate = 2'000'000;
     Duration latency = 200ms;
     uint32_t keyframe_every = 0;  ///< seconds; 0: only when asked
+    size_t layers = 0;            ///< 0: one stream, as before layers
     std::string audio;            ///< empty: no sound
     AudioEncoderConfig audio_encoder;
     uint16_t port = 7700;
@@ -150,6 +154,7 @@ std::optional<Options> parse(int argc, char** argv) {
     o.encoder.frame_rate_num = args.number("fps", 1, 240).value_or(60);
     o.latency = std::chrono::milliseconds(args.number("latency", 10, 30'000).value_or(200));
     o.keyframe_every = args.number("keyframe-every", 1, 3600).value_or(0);
+    o.layers = args.number("layers", 1, SimulcastPublisher::kMostLayers).value_or(0);
     o.audio = args.text("audio").value_or("");
     const bool music = args.flag("music") || o.audio == "system" || o.audio == "apps";
     o.audio_encoder.content = music ? AudioContent::Music : AudioContent::Voice;
@@ -279,6 +284,7 @@ std::unique_ptr<AudioSource> open_audio(const Options& o) {
 /// What is published: pictures (with sound, perhaps), or a feed.
 struct Published {
     VideoPublisher* video = nullptr;
+    SimulcastPublisher* layered = nullptr;  ///< the pictures in layers, in its place
     const AudioPublisher* sound = nullptr;
     const DataPublisher* feed = nullptr;
 };
@@ -305,7 +311,7 @@ public:
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started_;
         const double seconds = std::max(elapsed.count(), 1.0);
         std::printf("summary");
-        if (published_.video) summarise_video(seconds);
+        if (published_.video || published_.layered) summarise_video(seconds);
         if (published_.feed) {
             const DataPublisherStats feed = published_.feed->stats();
             std::printf(" data_frames=%llu data_packets=%llu data_skipped=%llu data_mbps=%.2f",
@@ -337,9 +343,30 @@ public:
 
 private:
     void summarise_video(double seconds) {
-        const VideoPublisherStats now = published_.video->stats();
-        const std::optional<OutgoingStreamStats> stream =
-            call_.session().outgoing_stats(kVideoStream);
+        // In layers, all of them together.
+        VideoPublisherStats now;
+        std::optional<OutgoingStreamStats> stream;
+        if (published_.video) {
+            now = published_.video->stats();
+            stream = call_.session().outgoing_stats(kVideoStream);
+        } else {
+            const std::vector<LayerStats> layers = published_.layered->stats();
+            stream.emplace();
+            for (const LayerStats& layer : layers) {
+                now.frames += layer.publisher.frames;
+                now.keyframes += layer.publisher.keyframes;
+                now.keyframe_bytes += layer.publisher.keyframe_bytes;
+                now.skipped += layer.publisher.skipped;
+                now.encode_time += layer.publisher.encode_time;
+                now.bytes += layer.publisher.bytes;
+                if (const auto sent = call_.session().outgoing_stats(layer.stream)) {
+                    stream->keyframes_asked += sent->keyframes_asked;
+                    stream->bitrate_cuts += sent->bitrate_cuts;
+                    stream->bitrate_raises += sent->bitrate_raises;
+                }
+            }
+            std::printf(" layers=%zu", layers.size());
+        }
         std::printf(
             " frames=%llu keyframes=%llu keyframe_kb=%.0f keyframes_asked=%llu skipped=%llu"
             " encode_ms=%.2f mbps=%.2f bitrate_cuts=%llu bitrate_raises=%llu",
@@ -434,9 +461,18 @@ int main(int argc, char** argv) {
         config.encoder = o.encoder;
         config.rate_control = o.rate_control;
         config.start_bitrate = o.start_bitrate;
-        const Result<VideoPublisher*> video = call.publish(std::move(source), config);
-        if (!check(video, "source")) return 1;
-        published.video = *video;
+        if (o.layers > 0) {
+            // As the app shares: the size adapted to the path and the encoder.
+            config.adapt_size = true;
+            SimulcastConfig share{.video = std::move(config), .most_layers = o.layers};
+            const Result<SimulcastPublisher*> layered = call.publish(std::move(source), share);
+            if (!check(layered, "source")) return 1;
+            published.layered = *layered;
+        } else {
+            const Result<VideoPublisher*> video = call.publish(std::move(source), config);
+            if (!check(video, "source")) return 1;
+            published.video = *video;
+        }
     }
     if (audio_source) {
         const Result<AudioPublisher*> sound =
@@ -474,9 +510,11 @@ int main(int argc, char** argv) {
             next += 1s;
             reporter.report();
         }
-        if (published.video && o.keyframe_every > 0 && now >= next_keyframe) {
+        if ((published.video || published.layered) && o.keyframe_every > 0 &&
+            now >= next_keyframe) {
             next_keyframe += keyframe_every;
-            published.video->request_keyframe();
+            if (published.video) published.video->request_keyframe();
+            if (published.layered) published.layered->request_keyframe(0);
         }
     }
     if (ended) std::cout << (failed ? "the stream failed\n" : "the source ended\n");

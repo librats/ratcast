@@ -47,6 +47,7 @@ enum class MessageKind : uint8_t {
     ChatTold = 21,        ///< this was said, as I know it
     FileAsk = 22,         ///< send me this file of what was said
     FileNone = 23,        ///< I have no such file
+    Layer = 24,           ///< play this layer of my share (simulcast)
 };
 
 constexpr uint8_t message_prefix(MessageKind kind) noexcept {
@@ -83,7 +84,8 @@ inline Result<MessageKind> read_prefix(Reader& in) noexcept {
         case MessageKind::ChatAsk:
         case MessageKind::ChatTold:
         case MessageKind::FileAsk:
-        case MessageKind::FileNone: return kind;
+        case MessageKind::FileNone:
+        case MessageKind::Layer: return kind;
     }
     return fail(Errc::UnknownKind);
 }

@@ -1,0 +1,311 @@
+// What a share is sent in for the viewers it has: what each can take, the
+// layers planned for them, the one each plays, and paths held to fewer lines.
+
+#include "ratcast/client/simulcast.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <vector>
+
+using namespace ratcast;
+using namespace std::chrono_literals;
+
+namespace {
+
+PeerId make_peer(uint8_t seed) {
+    std::array<uint8_t, 32> key{};
+    key.fill(seed);
+    return PeerId::from_public_key(key.data(), key.size());
+}
+
+constexpr double kWide = 16.0 / 9;
+/// A laptop of 3456 x 2160.
+constexpr double kLaptop = 1.6;
+const std::vector<Codec> kCodecs = {Codec::AV1, Codec::H265, Codec::H264};
+
+StreamDescription layer(StreamId id, Codec codec, uint32_t lines) {
+    StreamDescription d;
+    d.id = id;
+    d.codec = codec;
+    d.format = VideoFormat{lines * 16 / 9 / 2 * 2, lines, 60, 1};
+    d.lifetime = 200ms;
+    d.label = "screen";
+    d.simulcast = 1;
+    return d;
+}
+
+SimulcastViewer viewer(Codec codec, uint32_t lines, std::vector<Codec> decodes = {}) {
+    return {{codec, lines}, std::move(decodes)};
+}
+
+}  // namespace
+
+// ── What a viewer can take ──────────────────────────────────────────────────
+
+TEST(Simulcast, AScreenIsShownAtTheNearestStep) {
+    EXPECT_EQ(lines_for_screen(0), 0u) << "not said";
+    EXPECT_EQ(lines_for_screen(720), 720u);
+    EXPECT_EQ(lines_for_screen(768), 720u);
+    EXPECT_EQ(lines_for_screen(900), 1080u);
+    EXPECT_EQ(lines_for_screen(1080), 1080u);
+    EXPECT_EQ(lines_for_screen(1200), 1080u);
+    EXPECT_EQ(lines_for_screen(1440), 1440u);
+    EXPECT_EQ(lines_for_screen(1600), 1440u);
+    EXPECT_EQ(lines_for_screen(1800), 2160u);
+    EXPECT_EQ(lines_for_screen(2160), 2160u);
+    EXPECT_EQ(lines_for_screen(2880), 0u) << "past the largest step: as it comes";
+}
+
+TEST(Simulcast, ADecoderTakesTheLinesItKeepsUpWith) {
+    EXPECT_EQ(lines_for_decoder(0, 60, kWide), 0u) << "not said";
+    // 1080 lines at 60 a second are 124 Mpx/s, 1440 are 221, 2160 are 498.
+    EXPECT_EQ(lines_for_decoder(170, 60, kWide), 1080u);
+    EXPECT_EQ(lines_for_decoder(300, 60, kWide), 1440u);
+    EXPECT_EQ(lines_for_decoder(700, 60, kWide), 2160u);
+    EXPECT_EQ(lines_for_decoder(400, 30, kWide), 2160u) << "half the pictures";
+    EXPECT_EQ(lines_for_decoder(20, 60, kWide), 720u) << "the least step, however slow";
+}
+
+TEST(Simulcast, APathTakesTheLinesItCarries) {
+    // At 8 Mbit/s for 1080p60: 720 need 4.4, 1080 8, 1440 12.3.
+    EXPECT_EQ(lines_for_path(20'000'000, 60, kWide, 8'000'000), 2160u);
+    EXPECT_EQ(lines_for_path(5'000'000, 60, kWide, 8'000'000), 1080u);
+    EXPECT_EQ(lines_for_path(3'000'000, 60, kWide, 8'000'000), 720u);
+    EXPECT_EQ(lines_for_path(500'000, 60, kWide, 8'000'000), 720u) << "the least step";
+}
+
+TEST(Simulcast, ALaptopIsGuessedToDecode1080In60InSoftware) {
+    const uint32_t eight = guessed_mpixels(Codec::AV1, 8);
+    EXPECT_EQ(lines_for_decoder(eight, 60, kWide), 1080u);
+    EXPECT_GT(guessed_mpixels(Codec::H264, 8), eight) << "H.264 decodes faster";
+    EXPECT_EQ(guessed_mpixels(Codec::AV1, 0), guessed_mpixels(Codec::AV1, 4)) << "not known";
+}
+
+TEST(Simulcast, VasyasLaptopTakesAV1At1080) {
+    // The log's: a screen of 1080 lines, dav1d at 300 Mpx/s, a share of
+    // 3456 x 2160 — which it was sent in full and decoded in 30 ms.
+    const Presence vasya{
+        .decodes = {{Codec::AV1, false, 300}, {Codec::H265, false, 300}, {Codec::H264, false, 450}},
+        .screen_lines = 1080};
+    EXPECT_EQ(reach_of(vasya, kCodecs, 60, kLaptop), (ViewerReach{Codec::AV1, 1080}));
+}
+
+TEST(Simulcast, AV1FirstWhereItReachesTheScreen) {
+    // A 4K screen: AV1 in software reaches 1440, which is enough (1080 is).
+    const Presence desktop{.decodes = {{Codec::AV1, false, 300}, {Codec::H265, true, 0}},
+                           .screen_lines = 2160};
+    EXPECT_EQ(reach_of(desktop, kCodecs, 60, kWide), (ViewerReach{Codec::AV1, 1440}));
+    // A slow computer: AV1 reaches 720 only, its hardware's H.264 the screen.
+    const Presence slow{.decodes = {{Codec::AV1, false, 60}, {Codec::H264, true, 0}},
+                        .screen_lines = 1080};
+    EXPECT_EQ(reach_of(slow, kCodecs, 60, kWide), (ViewerReach{Codec::H264, 1080}));
+}
+
+TEST(Simulcast, APhoneTakesWhatItsHardwareDecodes) {
+    const Presence phone{.decodes = {{Codec::H265, true, 0}, {Codec::H264, true, 0}},
+                         .screen_lines = 1080};
+    EXPECT_EQ(reach_of(phone, kCodecs, 60, kWide), (ViewerReach{Codec::H265, 1080}));
+    const std::vector<Codec> no_hevc_encoder = {Codec::AV1, Codec::H264};
+    EXPECT_EQ(reach_of(phone, no_hevc_encoder, 60, kWide), (ViewerReach{Codec::H264, 1080}));
+}
+
+TEST(Simulcast, AViewerThatSaysNothingIsHeldToNothing) {
+    EXPECT_EQ(reach_of(Presence{}, kCodecs, 60, kWide), (ViewerReach{Codec::AV1, 0}));
+    EXPECT_EQ(reach_of(Presence{.screen_lines = 1440}, kCodecs, 60, kWide),
+              (ViewerReach{Codec::AV1, 1440}));
+    // A tool that decodes as fast as it can.
+    EXPECT_EQ(reach_of(Presence{.decodes = {{Codec::AV1}}}, kCodecs, 60, kWide),
+              (ViewerReach{Codec::AV1, 0}));
+}
+
+TEST(Simulcast, AViewerThatDecodesNoneOfTheCodecsGetsTheFirst) {
+    const Presence other{.decodes = {{static_cast<Codec>(9)}}, .screen_lines = 1080};
+    EXPECT_EQ(reach_of(other, kCodecs, 60, kWide), (ViewerReach{Codec::AV1, 1080}));
+}
+
+// ── The layers planned ──────────────────────────────────────────────────────
+
+TEST(Simulcast, WithNobodyOneLayerAsAsked) {
+    const SimulcastPlan plan = plan_layers({}, 3, 1080, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 1080}}));
+    EXPECT_TRUE(plan.layer_of.empty());
+    EXPECT_EQ(plan_layers({}, 3, 0, 2160, Codec::AV1).layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 0}}));
+}
+
+TEST(Simulcast, OneViewerGetsWhatItTakes) {
+    const std::vector viewers = {viewer(Codec::AV1, 1080)};
+    const SimulcastPlan plan = plan_layers(viewers, 3, 0, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 1080}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0}));
+}
+
+TEST(Simulcast, NoLayerHasMoreThanAskedOrThanThePicturesHave) {
+    const std::vector viewers = {viewer(Codec::AV1, 0), viewer(Codec::AV1, 1440)};
+    // Asked for 1080: both at it.
+    EXPECT_EQ(plan_layers(viewers, 3, 1080, 2160, Codec::AV1).layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 1080}}));
+    // A window of 1200 lines: 1440 is as it comes.
+    EXPECT_EQ(plan_layers(viewers, 3, 0, 1200, Codec::AV1).layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 0}}));
+    // And of 600, sent at no more than asked, all one.
+    EXPECT_EQ(plan_layers(viewers, 3, 1080, 600, Codec::AV1).layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 1080}}));
+    // Not known: as they say.
+    EXPECT_EQ(plan_layers(viewers, 3, 0, 0, Codec::AV1).layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::AV1, 1440}}));
+}
+
+TEST(Simulcast, ViewersApartGetLayersApart) {
+    const std::vector viewers = {viewer(Codec::AV1, 1080), viewer(Codec::AV1, 0),
+                                 viewer(Codec::AV1, 1080)};
+    const SimulcastPlan plan = plan_layers(viewers, 3, 0, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::AV1, 1080}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{1, 0, 1}));
+}
+
+TEST(Simulcast, WithOneLayerEveryoneGetsWhatTheLeastTakes) {
+    const std::vector viewers = {viewer(Codec::AV1, 0), viewer(Codec::AV1, 1080),
+                                 viewer(Codec::AV1, 1440)};
+    const SimulcastPlan plan = plan_layers(viewers, 1, 0, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 1080}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0, 0, 0}));
+}
+
+TEST(Simulcast, MergesWhatLosesTheFewestSteps) {
+    // Two at 4K, one at 1440, one at 720; two layers: the one at 1440 goes
+    // down a step, not the two at 4K two steps.
+    const std::vector viewers = {viewer(Codec::AV1, 0), viewer(Codec::AV1, 0),
+                                 viewer(Codec::AV1, 1440), viewer(Codec::AV1, 720)};
+    const SimulcastPlan plan = plan_layers(viewers, 2, 0, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::AV1, 720}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0, 0, 1, 1}));
+}
+
+TEST(Simulcast, APhoneGetsALayerOfItsOwnCodec) {
+    const std::vector viewers = {
+        viewer(Codec::AV1, 0, {Codec::AV1, Codec::H265, Codec::H264}),
+        viewer(Codec::H265, 1080, {Codec::H265, Codec::H264}),
+    };
+    const SimulcastPlan plan = plan_layers(viewers, 3, 0, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::H265, 1080}}));
+    // One layer: in what both decode, at the lines of the least.
+    EXPECT_EQ(plan_layers(viewers, 1, 0, 2160, Codec::AV1).layers,
+              (std::vector<LayerPlan>{{Codec::H265, 1080}}));
+}
+
+TEST(Simulcast, LayersOfCodecsNobodyElseDecodesAreLeftToTheMostLinesTheyTake) {
+    // Each decodes its own alone: one goes, its viewer to the layer of the
+    // most lines it takes that it decodes, or the fewest it decodes, or any.
+    const std::vector viewers = {
+        viewer(Codec::AV1, 0, {Codec::AV1}),
+        viewer(Codec::H265, 1080, {Codec::H265}),
+        viewer(Codec::H264, 720, {Codec::H264}),
+    };
+    const SimulcastPlan plan = plan_layers(viewers, 2, 0, 2160, Codec::AV1);
+    ASSERT_EQ(plan.layers.size(), 2u);
+    for (size_t i = 0; i < viewers.size(); ++i) EXPECT_LT(plan.layer_of[i], 2u);
+}
+
+// ── The layer a viewer plays ────────────────────────────────────────────────
+
+TEST(Simulcast, AViewerPlaysTheMostLinesItTakes) {
+    const std::vector layers = {layer(1, Codec::AV1, 2160), layer(257, Codec::AV1, 1080),
+                                layer(513, Codec::AV1, 720)};
+    const Presence any;
+    EXPECT_EQ(choose_layer({Codec::AV1, 0}, any, layers), 0u);
+    EXPECT_EQ(choose_layer({Codec::AV1, 1440}, any, layers), 1u);
+    EXPECT_EQ(choose_layer({Codec::AV1, 1080}, any, layers), 1u);
+    EXPECT_EQ(choose_layer({Codec::AV1, 720}, any, layers), 2u);
+    // A window's 1124 lines are 1080's, as near as makes no matter.
+    const std::vector window = {layer(1, Codec::AV1, 1124), layer(257, Codec::AV1, 720)};
+    EXPECT_EQ(choose_layer({Codec::AV1, 1080}, any, window), 0u);
+}
+
+TEST(Simulcast, AViewerPlaysOnlyWhatItDecodes) {
+    const std::vector layers = {layer(1, Codec::AV1, 2160), layer(257, Codec::H264, 1080)};
+    const Presence phone{.decodes = {{Codec::H265, true}, {Codec::H264, true}}};
+    EXPECT_EQ(choose_layer({Codec::H265, 0}, phone, layers), 1u);
+    const Presence old{.decodes = {{Codec::H265, true}}};
+    EXPECT_EQ(choose_layer({Codec::H265, 0}, old, layers), std::nullopt);
+}
+
+TEST(Simulcast, AViewerTakingFewerLinesThanAnyPlaysTheFewest) {
+    const std::vector layers = {layer(1, Codec::AV1, 2160), layer(257, Codec::AV1, 1440)};
+    EXPECT_EQ(choose_layer({Codec::AV1, 720}, Presence{}, layers), 1u);
+}
+
+TEST(Simulcast, AmongLayersAlikeItsOwnCodecFirst) {
+    const std::vector layers = {layer(1, Codec::AV1, 1080), layer(257, Codec::H265, 1080)};
+    EXPECT_EQ(choose_layer({Codec::H265, 1080}, Presence{}, layers), 1u);
+    EXPECT_EQ(choose_layer({Codec::AV1, 1080}, Presence{}, layers), 0u);
+}
+
+// ── Paths held to fewer lines ───────────────────────────────────────────────
+
+TEST(PathCeilings, APathIsNarrowBesideOthersThatCarryTwiceAsMuch) {
+    using Others = std::vector<std::optional<uint64_t>>;
+    // A 4K layer needs 22 Mbit/s.
+    EXPECT_TRUE(PathCeilings::narrow(3'000'000, 22'000'000, Others{std::nullopt}));
+    EXPECT_TRUE(PathCeilings::narrow(3'000'000, 22'000'000, Others{30'000'000}));
+    EXPECT_FALSE(PathCeilings::narrow(3'000'000, 22'000'000, Others{4'000'000}))
+        << "the others no wider: the sender's uplink, or all alike";
+    EXPECT_FALSE(PathCeilings::narrow(12'000'000, 22'000'000, Others{std::nullopt}))
+        << "carries half or more";
+    EXPECT_FALSE(PathCeilings::narrow(3'000'000, 22'000'000, Others{})) << "alone";
+}
+
+TEST(PathCeilings, AViewerIsHeldToWhatItsPathTakesOfTheLinesPlanned) {
+    using Others = std::vector<std::optional<uint64_t>>;
+    constexpr double kWide = 16.0 / 9;
+    // A 4K layer needs 22.6 Mbit/s; 3 Mbit/s takes 720 lines (4.4 at 60%).
+    EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{30'000'000}, 2160, 60, kWide, 8'000'000),
+              720u);
+    // Judged at the lines planned, whatever its rate control brought the
+    // layer down to: the narrow path pulled it there, and holds it there
+    // for all unless held apart.
+    EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{std::nullopt}, 1080, 60, kWide, 8'000'000),
+              720u);
+    EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{30'000'000}, 720, 60, kWide, 8'000'000), 0u)
+        << "it takes what is planned";
+    EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{}, 2160, 60, kWide, 8'000'000), 0u)
+        << "alone";
+    EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{4'000'000}, 2160, 60, kWide, 8'000'000), 0u)
+        << "the others no wider";
+    EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{30'000'000}, 0, 60, kWide, 8'000'000), 0u)
+        << "the pictures' lines not known";
+}
+
+TEST(PathCeilings, AViewerIsHeldForAMinuteThenLongerEachTimeItComesBackNarrow) {
+    PathCeilings ceilings;
+    const PeerId vasya = make_peer(1);
+    const Timestamp start{100s};
+    EXPECT_EQ(ceilings.lines(vasya, start), 0u);
+    ceilings.hold(vasya, 1080, start);
+    EXPECT_EQ(ceilings.lines(vasya, start + 59s), 1080u);
+    EXPECT_EQ(ceilings.lines(vasya, start + 60s), 0u) << "let go, tried again";
+    // Narrow again soon after: twice as long.
+    ceilings.hold(vasya, 1080, start + 70s);
+    EXPECT_EQ(ceilings.until(vasya), start + 70s + 2min);
+    ceilings.hold(vasya, 720, start + 80s);  // held still: the fewer lines kept
+    EXPECT_EQ(ceilings.lines(vasya, start + 80s), 720u);
+    EXPECT_EQ(ceilings.until(vasya), start + 70s + 2min) << "for no longer";
+    // Long after: a minute again.
+    ceilings.hold(vasya, 1080, start + 70s + 2min + 10min);
+    EXPECT_EQ(ceilings.until(vasya), start + 70s + 2min + 11min);
+}
+
+TEST(PathCeilings, AViewerIsHeldSixteenMinutesAtMost) {
+    PathCeilings ceilings;
+    const PeerId vasya = make_peer(1);
+    Timestamp now{100s};
+    for (int i = 0; i < 8; ++i) {
+        ceilings.hold(vasya, 720, now);
+        now = *ceilings.until(vasya) + 10s;
+    }
+    ceilings.hold(vasya, 720, now);
+    EXPECT_EQ(*ceilings.until(vasya) - now, 16min);
+    ceilings.forget(vasya);
+    EXPECT_EQ(ceilings.until(vasya), std::nullopt);
+}

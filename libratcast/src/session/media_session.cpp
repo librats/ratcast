@@ -1047,6 +1047,46 @@ std::vector<PeerId> MediaSession::viewers(StreamId stream_id) const {
     return viewers;
 }
 
+std::vector<ViewerPath> MediaSession::viewer_paths(StreamId stream_id) const {
+    std::vector<ViewerPath> paths;
+    const std::shared_ptr<OutgoingStream> stream = find_outgoing(stream_id);
+    if (!stream) return paths;
+    std::lock_guard lock(stream->mutex);
+    for (const Copy& copy : stream->fanout.copies) {
+        if (copy.peer->is_forwarder()) continue;
+        paths.push_back({.viewer = copy.peer->id,
+                         .capacity = copy.capacity,
+                         .carried = copy.carried,
+                         .relayed = !copy.direct()});
+    }
+    return paths;
+}
+
+Result<void> MediaSession::suggest_layer(const PeerId& viewer, StreamId layer) {
+    const std::shared_ptr<OutgoingStream> stream = find_outgoing(layer);
+    if (!stream) return fail(Errc::InvalidArgument);
+    {
+        std::lock_guard lock(stream->mutex);
+        if (stream->description.simulcast == 0) return fail(Errc::InvalidArgument);
+    }
+    const std::shared_ptr<PeerState> state = find_peer(viewer);
+    if (!state) return fail(Errc::Unavailable);
+    if (state->is_forwarder()) return fail(Errc::InvalidArgument);
+    network_.send_reliable(viewer, wire::encode_control(wire::Layer{layer}));
+    return {};
+}
+
+void MediaSession::on_layer(const PeerId& peer, StreamId layer) {
+    if (config_.forwarder) return;
+    const std::shared_ptr<IncomingStream> stream = find_incoming(peer, layer);
+    if (!stream) return;  // withdrawn on its way, or never offered
+    {
+        std::lock_guard lock(stream->mutex);
+        if (stream->description.simulcast == 0) return;
+    }
+    notify(handlers_.layer_suggested, peer, layer);
+}
+
 std::optional<OutgoingStreamStats> MediaSession::outgoing_stats(StreamId stream_id) const {
     const std::shared_ptr<OutgoingStream> stream = find_outgoing(stream_id);
     if (!stream) return std::nullopt;
@@ -1204,11 +1244,21 @@ void MediaSession::announce_all(const PeerId& peer) {
         streams.reserve(outgoing_.size());
         for (const auto& [id, stream] : outgoing_) streams.push_back(stream);
     }
+    std::vector<StreamDescription> descriptions;
+    descriptions.reserve(streams.size());
     for (const auto& stream : streams) {
-        std::unique_lock lock(stream->mutex);
-        wire::Announce announce{stream->description};
-        lock.unlock();
-        network_.send_reliable(peer, wire::encode_control(announce));
+        std::lock_guard lock(stream->mutex);
+        descriptions.push_back(stream->description);
+    }
+    // A share's layers the smallest first: a viewer that plays the first it
+    // hears of, as it joins, starts on a small keyframe.
+    const auto lines = [](const StreamDescription& d) {
+        const VideoFormat* video = d.video();
+        return d.simulcast != 0 && video ? std::min(video->width, video->height) : 0;
+    };
+    std::ranges::stable_sort(descriptions, {}, lines);
+    for (const StreamDescription& description : descriptions) {
+        network_.send_reliable(peer, wire::encode_control(wire::Announce{description}));
     }
     if (const std::optional<uint64_t> uplink = uplink_capacity()) {
         network_.send_reliable(peer, wire::encode_control(wire::Uplink{uplink}));
@@ -1612,6 +1662,8 @@ void MediaSession::on_message(const PeerId& peer, std::span<const uint8_t> messa
                 on_file_message(peer, m.id, /*asked=*/true);
             } else if constexpr (std::is_same_v<Message, wire::FileNone>) {
                 on_file_message(peer, m.id, /*asked=*/false);
+            } else if constexpr (std::is_same_v<Message, wire::Layer>) {
+                on_layer(peer, m.stream);
             } else {
                 static_assert(std::is_same_v<Message, wire::KeyframeRequest>);
                 on_keyframe_request(peer, m.stream);

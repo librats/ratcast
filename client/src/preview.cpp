@@ -24,6 +24,7 @@ public:
     }
     void stop() override { source_->stop(); }
     void limit_size(uint32_t lines) override { source_->limit_size(lines); }
+    bool follows_limit() const override { return source_->follows_limit(); }
 
 private:
     std::unique_ptr<VideoSource> source_;

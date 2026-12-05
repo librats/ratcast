@@ -16,8 +16,16 @@
  * With a PlayoutClock shared with the sender's sound, pictures are held until
  * the sound captured with them is heard, and the player says how long the
  * pictures need for the sound to wait for them.
+ *
+ * A share sent in layers (simulcast.h) is played one layer at a time, and
+ * another taken in its place as it goes (switch_to()): subscribed at once,
+ * the one before played until the new one's first frame — a keyframe —
+ * comes, then let go. The pictures go on unbroken, the capture times of both
+ * being the source's.
  */
 
+#include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -27,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "ratcast/client/playback_meter.h"
 #include "ratcast/client/playout_clock.h"
@@ -65,9 +74,15 @@ struct VideoPlayerStats {
     uint64_t keyframe_requests = 0;
     Duration decode_time{};
     Duration max_decode_time{};
-    Duration delay{};    ///< pictures are held back for, past the fastest frames
-    FramePace pace;      ///< of the pictures handed on
-    uint32_t width = 0;  ///< of the last picture
+    /// What one in ten of the last frames but keyframes took to decode, or
+    /// longer: what the decoder's speed is judged by (a screen's pictures
+    /// that hardly change decode in no time).
+    Duration slow_decode_time{};
+    StreamId layer = 0;           ///< the stream played: of a share's layers, the one now
+    uint64_t layer_switches = 0;  ///< to another layer of the share
+    Duration delay{};             ///< pictures are held back for, past the fastest frames
+    FramePace pace;               ///< of the pictures handed on
+    uint32_t width = 0;           ///< of the last picture
     uint32_t height = 0;
     std::string decoder;  ///< the decoder in use, e.g. "libdav1d"
 };
@@ -93,14 +108,35 @@ public:
     /// Unsubscribe and stop decoding; the sink is not called once this returns.
     void stop();
 
-    /// A frame of the stream, from MediaSession's frame_received. Never blocks.
+    /// A frame of the stream, from MediaSession's frame_received: of the
+    /// layer played or the one switched to (takes()), any other dropped.
+    /// Never blocks.
     void push(EncodedFrame frame);
 
     /// The sender announced the stream again: a new size, or another codec.
+    /// Of a share's layers, the one played or the one switched to.
     void update(const StreamDescription& description);
 
+    /// Play `layer`, another layer of the share played (StreamDescription::
+    /// simulcast), in its place: subscribed now, the one played until the
+    /// new one's first frame comes, then let go. The layer played again:
+    /// the switch under way, if any, called off.
+    void switch_to(const StreamDescription& layer);
+
+    /// Whether frames of `stream` are the player's: the layer it plays, or
+    /// the one it is switching to. What push() is given of others is dropped.
+    bool takes(StreamId stream) const;
+    /// The layer it is switching to, if any.
+    std::optional<StreamId> switching_to() const;
+    /// The description of `stream`, the layer played or switched to; none
+    /// for another.
+    std::optional<StreamDescription> layer(StreamId stream) const;
+    /// The layer played's, as last announced.
+    StreamDescription description() const;
+
     const PeerId& peer() const noexcept { return peer_; }
-    StreamId stream() const noexcept { return stream_; }
+    /// The stream played: of a share's layers, the one now.
+    StreamId stream() const noexcept { return stream_.load(); }
     VideoPlayerStats stats() const;
 
 private:
@@ -122,7 +158,7 @@ private:
 
     MediaSession& session_;
     const PeerId peer_;
-    const StreamId stream_;
+    std::atomic<StreamId> stream_;  ///< the layer played, changed under mutex_
     const Sink sink_;
     const VideoPlayerConfig config_;
 
@@ -130,12 +166,19 @@ private:
     std::thread thread_;
 
     // The hand-over from the network thread to the decoder thread.
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<Arrival> queue_;
     std::optional<StreamDescription> new_description_;  ///< for the decoder thread to pick up
     bool awaiting_keyframe_ = false;                    ///< drop frames until one
     bool running_ = false;
+    StreamDescription layer_;                ///< the layer played's, as last announced
+    std::optional<StreamDescription> next_;  ///< the layer switched to, until its first frame
+    Timestamp switch_asked_at_{};            ///< when switch_to() asked for it
+    /// The switch made, for the decoder thread: the layer now, and those let
+    /// go — more than one where it switched again before taking the last.
+    std::optional<StreamDescription> switched_;
+    std::vector<StreamId> let_go_;
 
     // The decoder thread's own (and start()'s, before the thread runs).
     StreamDescription description_;
@@ -145,6 +188,14 @@ private:
     Duration decode_estimate_{};  ///< how long decoding takes, smoothed
     Timestamp started_at_{};      ///< for the log: how long the first picture took
     bool shown_ = false;          ///< a picture was handed on since starting
+    /// What the last frames but keyframes took to decode, round and round:
+    /// all of pictures of one size in one codec, those below — another
+    /// layer's, or a size the sender changed to, start them over.
+    std::array<Duration, 120> recent_{};
+    size_t recent_count_ = 0;
+    uint32_t timed_width_ = 0;
+    uint32_t timed_height_ = 0;
+    Codec timed_codec_ = Codec::AV1;
 
     mutable std::mutex stats_mutex_;
     VideoPlayerStats stats_;

@@ -20,7 +20,8 @@ constexpr auto kViewersEvery = std::chrono::seconds(1);
 
 /// How long pictures in GPU memory may still come larger than a new limit
 /// before they are made smaller here: the source that draws them smaller
-/// itself (a screen's) does so within a few pictures, and one made smaller
+/// itself (a screen's; VideoSource::follows_limit()) does so within a few
+/// pictures — one that does not is not waited for — and one made smaller
 /// on the CPU in between would start the encoder over for memory, and again
 /// for the GPU's. Those that come meanwhile are dropped.
 constexpr auto kSourceFollows = std::chrono::milliseconds(500);
@@ -181,6 +182,23 @@ void VideoPublisher::set_size(uint32_t max_lines, bool adapt) {
     wake_.notify_one();
 }
 
+void VideoPublisher::hold_codec(std::optional<Codec> codec) {
+    {
+        std::lock_guard lock(mutex_);
+        if (codec == held_codec_) return;
+        held_codec_ = codec;
+        // Looked at with the next keyframe: a still screen's last picture
+        // again, in the codec now held to.
+        keyframe_requested_ = true;
+    }
+    wake_.notify_one();
+}
+
+Codec VideoPublisher::preferred_codec() {
+    std::lock_guard lock(mutex_);
+    return held_codec_.value_or(config_.encoder.codec);
+}
+
 uint32_t VideoPublisher::encoder_bitrate(uint32_t width, uint32_t height) const {
     const uint32_t bitrate = bitrate_.load(std::memory_order_relaxed);
     if (!config_.bitrate_by_size) return bitrate;
@@ -298,7 +316,11 @@ Result<void> VideoPublisher::publish(VideoFrame picture, bool keyframe) {
             // No encoder of this codec here: never it again, the next the
             // viewers decode instead, or any where they decode none alike.
             unusable_.push_back(codec_);
-            const Codec next = codec_for_viewers(config_.encoder.codec, decodes_, unusable_);
+            {
+                std::lock_guard lock(stats_mutex_);
+                stats_.unusable = unusable_;
+            }
+            const Codec next = codec_for_viewers(preferred_codec(), decodes_, unusable_);
             if (std::ranges::find(unusable_, next) != unusable_.end()) break;
             LOG_WARN("client", "stream " << config_.stream << ": no encoder for "
                                          << to_string(codec_) << ", " << to_string(next)
@@ -369,7 +391,8 @@ VideoFrame VideoPublisher::fit(VideoFrame picture) {
 
     const uint32_t lines = lines_.load();
     if (lines != 0 && std::min(picture.width(), picture.height()) > lines) {
-        if (picture.gpu() && clock_.now() - limited_at_ < kSourceFollows) return {};
+        if (picture.gpu() && clock_.now() - limited_at_ < kSourceFollows && source_follows())
+            return {};
         const PictureSize size = fit_lines(picture.width(), picture.height(), lines);
         Result<VideoFrame> scaled = scaler_.scale(picture, size.width, size.height);
         if (scaled) {
@@ -412,6 +435,11 @@ VideoFrame VideoPublisher::fit(VideoFrame picture) {
     return picture;
 }
 
+bool VideoPublisher::source_follows() {
+    std::lock_guard lock(source_mutex_);
+    return source_ && source_->follows_limit();
+}
+
 void VideoPublisher::limit(uint32_t lines) {
     lines_ = lines;
     limited_at_ = clock_.now();
@@ -433,10 +461,28 @@ void VideoPublisher::follow_viewers(bool now) {
 
     std::vector<std::vector<Codec>> decodes;
     for (const PeerId& viewer : session_.viewers(config_.stream)) {
-        std::optional<Presence> presence = session_.presence(viewer);
-        if (presence && !presence->decodes.empty()) decodes.push_back(std::move(presence->decodes));
+        const std::optional<Presence> presence = session_.presence(viewer);
+        if (!presence || presence->decodes.empty()) continue;
+        std::vector<Codec>& codecs = decodes.emplace_back();
+        for (const VideoDecoding& decoding : presence->decodes) codecs.push_back(decoding.codec);
     }
     decodes_ = std::move(decodes);
+    std::optional<Codec> held;
+    {
+        std::lock_guard lock(mutex_);
+        held = held_codec_;
+    }
+    if (held) {
+        // As planned for the viewers, unless no encoder opens for it.
+        const Codec codec = std::ranges::find(unusable_, *held) == unusable_.end()
+                                ? *held
+                                : codec_for_viewers(*held, decodes_, unusable_);
+        if (codec == codec_) return;
+        LOG_INFO("client", "stream " << config_.stream << ": " << to_string(codec)
+                                     << ", as its layer is planned");
+        codec_ = codec;
+        return;
+    }
     if (decodes_.empty()) return;  // nobody says: as it is
     const Codec codec = codec_for_viewers(config_.encoder.codec, decodes_, unusable_);
     if (codec == codec_) return;
@@ -478,6 +524,7 @@ Result<void> VideoPublisher::open_encoder(const VideoFrame& picture) {
         VideoFormat{config.width, config.height, config.frame_rate_num, config.frame_rate_den};
     description.lifetime = config_.lifetime;
     description.label = config_.label;
+    description.simulcast = config_.simulcast;
     const Result<void> announced = announced_ ? session_.update_stream(description)
                                               : session_.add_stream(description, bitrate_limits());
     if (!announced) return announced;
@@ -489,6 +536,7 @@ Result<void> VideoPublisher::open_encoder(const VideoFrame& picture) {
     stats_.height = config.height;
     stats_.bitrate = config.bitrate;
     stats_.encoder = encoder_->info().name;
+    stats_.codec = config.codec;
     stats_.gpu_input = encoder_->info().gpu_input;
     return {};
 }

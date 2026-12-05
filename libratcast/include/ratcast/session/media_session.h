@@ -89,6 +89,15 @@
  * forwarder subscribes to a stream as it is handed viewers of it and lets go as it is left none,
  * and keeps no frame of it: it passes them on and that is all.
  *
+ * A share may go in layers (simulcast): streams of the same pictures coded
+ * apart — fewer lines, another codec — each announced as a layer of the share
+ * (StreamDescription::simulcast), each a stream like any other, with its own
+ * subscribers, rate control, relays and keys. A viewer plays one of them and
+ * moves between them as it likes; the sender may tell it which to play
+ * (suggest_layer()), by what it knows of the viewers' paths and of what each
+ * says it shows and decodes (Presence). The layers of a share are announced
+ * to a peer as it connects the smallest first.
+ *
  * Every frame is sealed end to end (SessionConfig::seal; SFrame, RFC 9605,
  * session/sframe.h): its payload encrypted under this sender's key, its
  * header left to read for those passing it on but authenticated with it. The
@@ -207,6 +216,10 @@ struct SessionHandlers {
     std::function<void(const PeerId& peer, const FileId& id)> file_asked = {};
     /// A peer has no file of `id` to send.
     std::function<void(const PeerId& peer, const FileId& id)> no_file = {};
+    /// A peer would have this node play `layer` of its share — one of the
+    /// streams it offers as a layer (StreamDescription::simulcast) — in place
+    /// of the one it plays (suggest_layer()).
+    std::function<void(const PeerId& peer, StreamId layer)> layer_suggested = {};
 };
 
 struct OutgoingStreamStats {
@@ -239,6 +252,17 @@ struct IncomingStreamStats {
     /// Frames dropped unread: sealed under a key it was not given, or passed
     /// on by another unsealed.
     uint64_t unopened = 0;
+};
+
+/// The path to one of a stream's viewers, as its rate control knows it.
+struct ViewerPath {
+    PeerId viewer;
+    /// What the path is known to carry, bits per second: found once it
+    /// filled up (PathSignal::capacity); and what it carried over the last
+    /// second. Of a relayed viewer, the path from its relay.
+    std::optional<uint64_t> capacity;
+    std::optional<uint64_t> carried;
+    bool relayed = false;  ///< its frames go through a relay
 };
 
 /// A stream a peer offers.
@@ -291,6 +315,18 @@ public:
     /// passes it on to among them, but no server that only passes it on.
     /// Empty for a stream not offered.
     std::vector<PeerId> viewers(StreamId stream) const;
+
+    /// The paths to a stream's viewers (viewers()), as its rate control
+    /// knows them. Empty for a stream not offered.
+    std::vector<ViewerPath> viewer_paths(StreamId stream) const;
+
+    /// Tell `viewer` to play `layer` of this node's share, a stream offered
+    /// as a layer of one (StreamDescription::simulcast), in place of the one
+    /// it plays: the viewer's handler hears of it (layer_suggested), and
+    /// whether it follows is the viewer's. Fails with InvalidArgument for a
+    /// stream not this node's or not a layer, or a forwarder, and Unavailable
+    /// for a peer not connected.
+    Result<void> suggest_layer(const PeerId& viewer, StreamId layer);
 
     /// What this node's uplink is known to carry for media, bits per second
     /// (shared_uplink.h); nullopt until the copies are found to fill it.
@@ -483,6 +519,8 @@ private:
     /// A FileAsk (`asked`) or a FileNone from `peer`.
     void on_file_message(const PeerId& peer, const FileId& id, bool asked);
     void on_announce(const PeerId& peer, StreamDescription description);
+    /// `peer` would have this node play its `layer` (wire::Layer).
+    void on_layer(const PeerId& peer, StreamId layer);
     void on_withdraw(const PeerId& peer, StreamId stream);
     void on_subscribe(const PeerId& peer, StreamId stream);
     void on_unsubscribe(const PeerId& peer, StreamId stream);

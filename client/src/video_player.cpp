@@ -1,7 +1,9 @@
 #include "ratcast/client/video_player.h"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
+#include <vector>
 
 #include "librats/util/logger.h"
 #include "ratcast/engine/real_time.h"
@@ -15,8 +17,11 @@ VideoPlayer::VideoPlayer(MediaSession& session, PeerId peer, StreamDescription d
       stream_(description.id),
       sink_(std::move(sink)),
       config_(config),
+      layer_(description),
       description_(std::move(description)),
-      schedule_(max_delay()) {}
+      schedule_(max_delay()) {
+    stats_.layer = stream_;
+}
 
 VideoPlayer::~VideoPlayer() { stop(); }
 
@@ -40,7 +45,7 @@ Result<void> VideoPlayer::start() {
         stats_.pace.restart();
     }
     thread_ = std::thread(&VideoPlayer::run, this);
-    if (Result<void> subscribed = session_.subscribe(peer_, stream_); !subscribed) {
+    if (Result<void> subscribed = session_.subscribe(peer_, stream()); !subscribed) {
         {
             std::lock_guard lock(mutex_);
             running_ = false;
@@ -55,12 +60,19 @@ Result<void> VideoPlayer::start() {
 void VideoPlayer::stop() {
     std::lock_guard lifecycle(lifecycle_);
     if (!thread_.joinable()) return;
-    session_.unsubscribe(peer_, stream_);
+    std::optional<StreamId> next;
+    std::vector<StreamId> let_go;
     {
         std::lock_guard lock(mutex_);
         running_ = false;
         queue_.clear();
+        if (next_) next = next_->id;
+        next_.reset();
+        let_go.swap(let_go_);
     }
+    session_.unsubscribe(peer_, stream());
+    if (next) session_.unsubscribe(peer_, *next);
+    for (const StreamId layer : let_go) session_.unsubscribe(peer_, layer);
     wake_.notify_one();
     thread_.join();
     decoder_.reset();
@@ -70,10 +82,32 @@ void VideoPlayer::stop() {
 void VideoPlayer::push(EncodedFrame frame) {
     const Timestamp now = SteadyClock::instance().now();
     bool overflow = false;
+    bool switched = false;
     size_t dropped = 0;
+    const StreamId id = frame.info.stream;
     {
         std::lock_guard lock(mutex_);
         if (!running_) return;
+        if (next_ && id == next_->id) {
+            // A layer still subscribed to as it was switched to again sends
+            // on: from its keyframe.
+            if (!frame.info.keyframe) return;
+            // The new layer's first frame, a keyframe: its frames from now on,
+            // those of the one before still queued dropped — its pictures
+            // decoded already play on up to it.
+            let_go_.push_back(stream_.exchange(id));
+            layer_ = *next_;
+            switched_ = std::move(*next_);
+            next_.reset();
+            // What was announced of the one before is no more; what is of
+            // the new one from now on (update()) is newer than switched_.
+            new_description_.reset();
+            queue_.clear();
+            awaiting_keyframe_ = false;
+            switched = true;
+        } else if (id != stream_) {
+            return;  // the layer let go, its last frames on their way
+        }
         if (queue_.size() >= config_.max_queued_frames) {
             // The decoder cannot keep up: start again from a keyframe rather
             // than lag further behind.
@@ -89,6 +123,10 @@ void VideoPlayer::push(EncodedFrame frame) {
         std::lock_guard lock(stats_mutex_);
         ++stats_.frames;
         stats_.dropped += dropped;
+        if (switched) {
+            ++stats_.layer_switches;
+            stats_.layer = id;
+        }
     }
     if (overflow) {
         request_keyframe();
@@ -99,7 +137,58 @@ void VideoPlayer::push(EncodedFrame frame) {
 
 void VideoPlayer::update(const StreamDescription& description) {
     std::lock_guard lock(mutex_);
-    new_description_ = description;
+    if (description.id == stream_) {
+        layer_ = description;
+        new_description_ = description;
+    } else if (next_ && description.id == next_->id) {
+        next_ = description;
+    }
+}
+
+void VideoPlayer::switch_to(const StreamDescription& layer) {
+    std::optional<StreamId> called_off;
+    bool subscribe = false;
+    bool still = false;  ///< let go a moment ago, not yet unsubscribed
+    {
+        std::lock_guard lock(mutex_);
+        if (!running_ || (next_ && next_->id == layer.id)) return;
+        if (next_) called_off = next_->id;
+        if (layer.id == stream_) {
+            next_.reset();
+        } else {
+            next_ = layer;
+            switch_asked_at_ = SteadyClock::instance().now();
+            subscribe = true;
+            still = std::erase(let_go_, layer.id) > 0;
+        }
+    }
+    if (called_off) session_.unsubscribe(peer_, *called_off);
+    // From its next keyframe, which the sender is asked for as it subscribes
+    // — or, subscribed still, asked for here.
+    if (subscribe) (void)session_.subscribe(peer_, layer.id);
+    if (still) session_.request_keyframe(peer_, layer.id);
+}
+
+bool VideoPlayer::takes(StreamId stream) const {
+    std::lock_guard lock(mutex_);
+    return stream == stream_ || (next_ && next_->id == stream);
+}
+
+std::optional<StreamId> VideoPlayer::switching_to() const {
+    std::lock_guard lock(mutex_);
+    return next_ ? std::optional(next_->id) : std::nullopt;
+}
+
+std::optional<StreamDescription> VideoPlayer::layer(StreamId stream) const {
+    std::lock_guard lock(mutex_);
+    if (stream == stream_) return layer_;
+    if (next_ && next_->id == stream) return next_;
+    return std::nullopt;
+}
+
+StreamDescription VideoPlayer::description() const {
+    std::lock_guard lock(mutex_);
+    return layer_;
 }
 
 VideoPlayerStats VideoPlayer::stats() const {
@@ -113,6 +202,9 @@ void VideoPlayer::run() {
     for (;;) {
         std::optional<Arrival> arrival;
         std::optional<StreamDescription> description;
+        std::optional<StreamDescription> switched;
+        std::vector<StreamId> let_go;
+        Timestamp asked_at{};
         bool dropped = false;
         {
             std::unique_lock lock(mutex_);
@@ -127,12 +219,36 @@ void VideoPlayer::run() {
             if (!queue_.empty()) {
                 arrival = std::move(queue_.front());
                 queue_.pop_front();
+                if (switched_ && arrival->frame.info.stream == switched_->id) {
+                    switched = std::exchange(switched_, std::nullopt);
+                    let_go.swap(let_go_);
+                    asked_at = switch_asked_at_;
+                }
                 dropped = awaiting_keyframe_ && !arrival->frame.info.keyframe;
                 if (!dropped) {
                     awaiting_keyframe_ = false;
                     description = std::exchange(new_description_, std::nullopt);
                 }
             }
+        }
+
+        // Another layer from here on: the one before let go.
+        if (switched) {
+            const StreamDescription before = description_;
+            if (!description) description = std::move(switched);
+            for (const StreamId layer : let_go) session_.unsubscribe(peer_, layer);
+            const VideoFormat* from = before.video();
+            const VideoFormat* to = description->video();
+            LOG_INFO("client", "stream " << before.id << " of " << peer_.short_hex() << ": layer "
+                                         << description->id << " in its place, "
+                                         << to_string(description->codec) << " "
+                                         << (to ? to->width : 0) << "x" << (to ? to->height : 0)
+                                         << " for " << (from ? from->width : 0) << "x"
+                                         << (from ? from->height : 0) << ", "
+                                         << std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                SteadyClock::instance().now() - asked_at)
+                                                .count()
+                                         << " ms after asking");
         }
 
         // Another codec needs another decoder; a new size is the decoder's to
@@ -156,8 +272,12 @@ void VideoPlayer::run() {
 void VideoPlayer::decode(const Arrival& arrival) {
     const EncodedFrame& frame = arrival.frame;
     schedule_.on_frame(frame.info.capture_time, arrival.at, frame.info.keyframe);
+    uint32_t width = 0;  ///< of the pictures this frame gave, if any
+    uint32_t height = 0;
     const auto start = std::chrono::steady_clock::now();
-    const Result<void> decoded = decoder_->decode(frame, [this](VideoFrame&& picture) {
+    const Result<void> decoded = decoder_->decode(frame, [&](VideoFrame&& picture) {
+        width = picture.width();
+        height = picture.height();
         Timestamp due = schedule_.due(picture.capture_time());
         if (config_.sync) due = config_.sync->due(picture.capture_time(), due, max_delay());
         held_.push_back({due, std::move(picture)});
@@ -166,14 +286,40 @@ void VideoPlayer::decode(const Arrival& arrival) {
         std::chrono::duration_cast<Duration>(std::chrono::steady_clock::now() - start);
     decode_estimate_ += (took - decode_estimate_) / 8;
     if (config_.sync) config_.sync->pictures_need(schedule_.offset() + decode_estimate_);
+    // The slow ones, judged every so often: a keyframe takes longer, and
+    // comes seldom. Of one size in one codec: what another layer's took
+    // says nothing of these, and is let go — none judged until there are
+    // enough of these.
+    std::optional<Duration> slow;
+    if (width != 0 &&
+        (width != timed_width_ || height != timed_height_ || description_.codec != timed_codec_)) {
+        timed_width_ = width;
+        timed_height_ = height;
+        timed_codec_ = description_.codec;
+        if (recent_count_ != 0) {
+            recent_count_ = 0;
+            slow = Duration::zero();
+        }
+    }
+    if (!frame.info.keyframe && decoded) {
+        recent_[recent_count_++ % recent_.size()] = took;
+        if (recent_count_ % 30 == 0 && recent_count_ >= recent_.size() / 2) {
+            std::vector<Duration> times(recent_.begin(),
+                                        recent_.begin() + std::min(recent_count_, recent_.size()));
+            const auto tenth = times.begin() + ptrdiff_t(times.size() * 9 / 10);
+            std::nth_element(times.begin(), tenth, times.end());
+            slow = *tenth;
+        }
+    }
     {
         std::lock_guard lock(stats_mutex_);
         stats_.decode_time += took;
         stats_.max_decode_time = std::max(stats_.max_decode_time, took);
+        if (slow) stats_.slow_decode_time = *slow;
         if (!decoded) ++stats_.decode_errors;
     }
     if (!decoded) {
-        LOG_WARN("client", "stream " << stream_ << ": frame " << frame.info.number
+        LOG_WARN("client", "stream " << stream() << ": frame " << frame.info.number
                                      << " failed to decode: " << to_string(decoded.error()));
         {
             std::lock_guard lock(mutex_);
@@ -191,7 +337,7 @@ void VideoPlayer::show_due() {
         held_.pop_front();
         const Timestamp capture = picture.capture_time();
         if (!std::exchange(shown_, true)) {
-            LOG_INFO("client", "stream " << stream_ << " of " << peer_.short_hex()
+            LOG_INFO("client", "stream " << stream() << " of " << peer_.short_hex()
                                          << ": first picture "
                                          << std::chrono::duration_cast<std::chrono::milliseconds>(
                                                 now - started_at_)
@@ -231,7 +377,7 @@ Result<void> VideoPlayer::open_decoder(const StreamDescription& description) {
 }
 
 void VideoPlayer::request_keyframe() {
-    session_.request_keyframe(peer_, stream_);
+    session_.request_keyframe(peer_, stream());
     std::lock_guard lock(stats_mutex_);
     ++stats_.keyframe_requests;
 }

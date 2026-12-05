@@ -302,6 +302,11 @@ public:
         QString server = {};
         /// The screen kept on while a share is watched; null: left alone.
         std::function<std::unique_ptr<ScreenAwake>()> keep_screen_awake = {};
+        /// The lines a share is shown at on this computer at most: its
+        /// largest screen's shorter side, in pixels — what a sender sends it
+        /// no more than (Presence::screen_lines). Asked as a room starts and
+        /// as screens come and go; null: not said.
+        std::function<uint32_t()> screen_lines = {};
         /// The system told of the call while in a room; null: not told.
         std::function<std::unique_ptr<InCall>()> enter_call = {};
         /// The user asked for leave to hear the microphone, where the system

@@ -204,10 +204,17 @@ struct FileNone {
     FileId id{};
 };
 
+/// A sender's word to one of its viewers: play this layer of my share
+/// (StreamDescription::simulcast), in place of the one you play.
+struct Layer {
+    StreamId stream = 0;
+};
+
 using ControlMessage =
     std::variant<Announce, Withdraw, Subscribe, Unsubscribe, KeyframeRequest, PresenceUpdate,
                  ClockProbe, ClockEcho, PlayoutNeed, PlayoutDelay, Forward, RelayedPath, Uplink,
-                 CannotReach, Forwarder, FrameKey, Chat, ChatAsk, ChatTold, FileAsk, FileNone>;
+                 CannotReach, Forwarder, FrameKey, Chat, ChatAsk, ChatTold, FileAsk, FileNone,
+                 Layer>;
 
 /// The message for `message`. Precondition: an Announce carries a description,
 /// a PresenceUpdate a presence, a ChatTold a message — and a Chat what would

@@ -330,7 +330,7 @@ TEST_F(VideoPipelineTest, CodesInWhatItsViewerDecodesAsItComes) {
     probe.height = 240;
     if (!open_video_encoder(probe)) GTEST_SKIP() << "no H.264 encoder here";
     // A phone: AV1 in software only.
-    ASSERT_TRUE(receiver_->set_presence({.decodes = {Codec::H265, Codec::H264}}));
+    ASSERT_TRUE(receiver_->set_presence({.decodes = {{Codec::H265, true}, {Codec::H264, true}}}));
 
     ASSERT_TRUE(publisher_->start(pattern_));
     play();
@@ -416,6 +416,7 @@ TEST_F(VideoPipelineTest, ADamagedFrameAsksForAKeyframe) {
     ASSERT_TRUE(eventually([&] { return picture_count() >= 3; }));
 
     EncodedFrame garbage;
+    garbage.info.stream = player_->stream();
     garbage.info.keyframe = true;
     garbage.payload = Buffer::copy_of(std::vector<uint8_t>(64, 0xFF));
     player_->push(garbage);
@@ -462,6 +463,7 @@ TEST_F(VideoPipelineTest, PlaysEvenlyPastFramesThatCameLate) {
                                               Timestamp{10s} + int64_t(i) * kFrame);
         ASSERT_TRUE((*encoder)->encode(frame, i == 0, [&](EncodedVideo&& v) {
             encoded[i].push_back({v.info, Buffer::copy_of(v.payload.bytes())});
+            encoded[i].back().info.stream = description.id;  // as the session hands them on
         }));
     }
     // Fed in time, as the path would: these waits must end when due too. A
@@ -498,6 +500,62 @@ TEST_F(VideoPipelineTest, PlaysEvenlyPastFramesThatCameLate) {
     EXPECT_GE(longest_gap(10, 25), 70ms);
     EXPECT_LT(longest_gap(40, 60), 45ms);  // shown as they came, one would be 76 ms
     EXPECT_GE(player.stats().delay, 65ms);
+}
+
+TEST_F(VideoPipelineTest, JudgesTheDecodersSpeedByPicturesOfOneSize) {
+    ASSERT_TRUE(publisher_->start(pattern_));
+    ASSERT_TRUE(eventually([&] {
+        std::lock_guard lock(mutex_);
+        return !announced_.empty();
+    }));
+    StreamDescription description;
+    {
+        std::lock_guard lock(mutex_);
+        description = announced_.back();
+    }
+    VideoPlayer player(*receiver_, sender_id_, description, [](VideoFrame) {});
+    ASSERT_TRUE(player.start());
+
+    // Frames of `width` x `height`, numbered on from `first`, the first a
+    // keyframe: as another layer of the share, or the size the sender went to.
+    constexpr Duration kFrame = 16'667us;
+    const auto encode = [&](uint32_t width, uint32_t height, uint64_t first, size_t count) {
+        VideoEncoderConfig config;
+        config.width = width;
+        config.height = height;
+        std::vector<EncodedFrame> frames;
+        Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
+        if (!encoder) return frames;
+        for (uint64_t i = 0; i < count; ++i) {
+            const Timestamp at = Timestamp{10s} + int64_t(first + i) * kFrame;
+            const VideoFrame frame =
+                draw_pattern({(*encoder)->info().input_format, width, height}, first + i, at);
+            (void)(*encoder)->encode(frame, i == 0, [&](EncodedVideo&& v) {
+                frames.push_back({v.info, Buffer::copy_of(v.payload.bytes())});
+                frames.back().info.stream = description.id;
+                frames.back().info.number = first + i;
+            });
+        }
+        return frames;
+    };
+    std::vector<EncodedFrame> large = encode(320, 240, 0, 70);
+    std::vector<EncodedFrame> small = encode(160, 120, 70, 1);
+    ASSERT_GE(large.size(), 61u);
+    ASSERT_FALSE(small.empty());
+
+    // Enough of one size to judge by, fed in time.
+    Sleeper sleeper;
+    const auto steady_start = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < large.size(); ++i) {
+        sleeper.until(steady_start + int64_t(i) * kFrame);
+        player.push(std::move(large[i]));
+    }
+    ASSERT_TRUE(eventually([&] { return player.stats().slow_decode_time > Duration::zero(); }));
+
+    // Another size: what the one before took says nothing of it.
+    for (EncodedFrame& frame : small) player.push(std::move(frame));
+    EXPECT_TRUE(eventually([&] { return player.stats().slow_decode_time == Duration::zero(); }));
+    player.stop();
 }
 
 TEST_F(VideoPipelineTest, AimsWhereRateControlAsks) {

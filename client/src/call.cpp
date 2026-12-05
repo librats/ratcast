@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -96,6 +98,44 @@ void log_ended(const PeerId& peer, const StreamDescription& description) {
     LOG_INFO("call", "stopped playing " << described(description) << " of " << peer.short_hex());
 }
 
+/// What a presence says it shows of a share, for the log: "a screen of 1080
+/// lines; AV1 in software at 240 Mpx/s, H.264 in hardware".
+std::string describe_shows(const Presence& presence) {
+    std::string text = presence.screen_lines != 0
+                           ? "a screen of " + std::to_string(presence.screen_lines) + " lines"
+                           : std::string("a screen not said");
+    for (size_t i = 0; i < presence.decodes.size(); ++i) {
+        const VideoDecoding& decoding = presence.decodes[i];
+        text += (i == 0 ? "; " : ", ");
+        text += to_string(decoding.codec);
+        text += decoding.hardware ? " in hardware" : " in software";
+        if (decoding.mpixels != 0) text += " at " + std::to_string(decoding.mpixels) + " Mpx/s";
+    }
+    if (presence.decodes.empty()) text += "; no codec said";
+    return text;
+}
+
+/// What this device decodes a share of as it comes, and how fast: its
+/// hardware's at whatever speed, the software's as guessed until measured.
+std::vector<VideoDecoding> live_decodings() {
+    std::vector<VideoDecoding> decodes;
+    const unsigned threads = std::thread::hardware_concurrency();
+    for (const Codec codec : live_video_decoders()) {
+        const bool hardware = decodes_in_hardware(codec);
+        decodes.push_back({codec, hardware, hardware ? 0 : guessed_mpixels(codec, threads)});
+    }
+    return decodes;
+}
+
+/// How often the decoder's speed is looked at as the pictures play, and
+/// how often it may be told at most: each told changes what senders plan.
+constexpr Duration kMeasureEvery = std::chrono::seconds(5);
+constexpr Duration kSpeedToldEvery = std::chrono::seconds(10);
+/// What the decoder's speed must move by to be told: a quarter.
+constexpr double kSpeedNews = 0.25;
+/// Frames played over a look for it to say anything of the decoder.
+constexpr uint64_t kMeasuredFrames = 60;
+
 }  // namespace
 
 // ── Published streams ───────────────────────────────────────────────────────
@@ -104,13 +144,22 @@ struct Call::Published {
     explicit Published(std::string label) : label(std::move(label)) {}
     virtual ~Published() = default;
     virtual void stop() = 0;
-    virtual PublisherStats stats() const = 0;
-    virtual void request_keyframe() {}
-    virtual void set_bitrate(uint32_t) {}
+    /// Its stream's, as published under `stream`: each layer's of a share in
+    /// layers.
+    virtual void stats(StreamId stream, const MediaSession& session,
+                       std::vector<SentStreamStats>& into) const = 0;
+    /// A keyframe of `stream`, one of its own; 0, of all of them.
+    virtual void request_keyframe(StreamId) {}
+    virtual void set_bitrate(StreamId, uint32_t) {}
     virtual Result<void> switch_source(std::unique_ptr<VideoSource>&) {
         return fail(Errc::InvalidArgument);
     }
     virtual Result<void> set_size(uint32_t, bool) { return fail(Errc::InvalidArgument); }
+    /// Whether it sends `stream` beside the one it is published under: a
+    /// layer of its share.
+    virtual bool owns(StreamId) const { return false; }
+    /// A viewer came or said something new of itself.
+    virtual void viewers_changed() {}
 
     const std::string label;
     /// Pictures other than a camera's: what a recording takes before those
@@ -118,26 +167,69 @@ struct Call::Published {
     bool screen = false;
 };
 
+namespace {
+
+template <typename Config>
+const std::string& label_of(const Config& config) {
+    if constexpr (std::is_same_v<Config, SimulcastConfig>) {
+        return config.video.label;
+    } else {
+        return config.label;
+    }
+}
+
+template <typename Config>
+StreamId stream_of(const Config& config) {
+    if constexpr (std::is_same_v<Config, SimulcastConfig>) {
+        return config.video.stream;
+    } else {
+        return config.stream;
+    }
+}
+
+}  // namespace
+
 /// A source and its publisher: stopped (or destroyed) before the source.
 template <typename Source, typename Publisher>
 struct Call::PublishedAs final : Published {
-    static constexpr bool kVideo = std::is_same_v<Publisher, VideoPublisher>;
+    static constexpr bool kLayered = std::is_same_v<Publisher, SimulcastPublisher>;
+    static constexpr bool kVideo = std::is_same_v<Publisher, VideoPublisher> || kLayered;
 
     template <typename Config>
     PublishedAs(std::unique_ptr<Source> source, MediaSession& session, Config config)
-        : Published(config.label),
+        : Published(label_of(config)),
           source(std::move(source)),
           publisher(session, std::move(config)) {
         screen = kVideo && label != kCameraLabel;
     }
 
     void stop() override { publisher.stop(); }
-    PublisherStats stats() const override { return publisher.stats(); }
-    void request_keyframe() override {
-        if constexpr (kVideo) publisher.request_keyframe();
+    void stats(StreamId stream, const MediaSession& session,
+               std::vector<SentStreamStats>& into) const override {
+        if constexpr (kLayered) {
+            for (LayerStats& layer : publisher.stats()) {
+                into.push_back(
+                    {layer.stream, label, std::move(layer.publisher),
+                     session.outgoing_stats(layer.stream).value_or(OutgoingStreamStats{})});
+            }
+        } else {
+            into.push_back({stream, label, publisher.stats(),
+                            session.outgoing_stats(stream).value_or(OutgoingStreamStats{})});
+        }
     }
-    void set_bitrate(uint32_t bits_per_second) override {
-        if constexpr (kVideo) publisher.set_bitrate(bits_per_second);
+    void request_keyframe(StreamId stream) override {
+        if constexpr (kLayered) {
+            publisher.request_keyframe(stream);
+        } else if constexpr (kVideo) {
+            publisher.request_keyframe();
+        }
+    }
+    void set_bitrate(StreamId stream, uint32_t bits_per_second) override {
+        if constexpr (kLayered) {
+            publisher.set_bitrate(stream, bits_per_second);
+        } else if constexpr (kVideo) {
+            publisher.set_bitrate(bits_per_second);
+        }
     }
     /// `next` published in place of the source, which it then holds, to go
     /// with it.
@@ -158,6 +250,16 @@ struct Call::PublishedAs final : Published {
         } else {
             return Published::set_size(max_lines, adapt);
         }
+    }
+    bool owns(StreamId stream) const override {
+        if constexpr (kLayered) {
+            return publisher.owns(stream);
+        } else {
+            return false;
+        }
+    }
+    void viewers_changed() override {
+        if constexpr (kLayered) publisher.viewers_changed();
     }
 
     std::mutex switching;  ///< over `source`, for switch_source()
@@ -229,9 +331,14 @@ Call::Call(CallConfig config, CallHandlers handlers)
         SessionConfig{.capture_clock = config_.capture_clock,
                       .relays = config_.relays,
                       .entitled = [this](const PeerId& peer) { return !is_server(peer); }}));
-    // What this side decodes, for senders to code their pictures to it in.
-    if (config_.playback.pictures || config_.playback.cameras)
-        decodes_ = config_.playback.decodes.value_or(live_video_decoders());
+    // What this side decodes, and how fast, and the lines it shows: for
+    // senders to code their pictures to it in, and at the size it takes.
+    if (config_.playback.pictures || config_.playback.cameras) {
+        decodes_ = config_.playback.decodes ? *config_.playback.decodes : live_decodings();
+        screen_lines_ = config_.playback.screen_lines;
+        LOG_INFO("call", "this side shows " << describe_shows(
+                             Presence{.decodes = decodes_, .screen_lines = screen_lines_}));
+    }
     // The files of what is said: each sent on a lane of its own, below every
     // other — a file never holds up what is played.
     if (!config_.files_dir.empty()) {
@@ -492,9 +599,31 @@ Result<void> Call::tell_presence() {
     std::lock_guard lock(presence_mutex_);
     Presence told = presence_;
     told.decodes = decodes_;
+    told.screen_lines = screen_lines_;
     told.identity = identity_;
     told.recording = recorder() != nullptr;
     return session().set_presence(told);
+}
+
+Presence Call::own_presence() {
+    std::lock_guard lock(presence_mutex_);
+    Presence own = presence_;
+    own.decodes = decodes_;
+    own.screen_lines = screen_lines_;
+    return own;
+}
+
+void Call::set_screen_lines(uint32_t lines) {
+    lines = std::min(lines, Presence::kMaxScreenLines);
+    {
+        std::lock_guard lock(presence_mutex_);
+        if (lines == screen_lines_ || decodes_.empty()) return;
+        screen_lines_ = lines;
+    }
+    LOG_INFO("call", "the pictures shown on a screen of " << lines << " lines");
+    (void)tell_presence();
+    std::lock_guard lock(playing_);
+    follow_layer();
 }
 
 std::optional<IdentityCard> Call::identity(const PeerId& peer) const {
@@ -576,29 +705,35 @@ SessionHandlers Call::session_handlers() {
         .keyframe_needed =
             [this](StreamId stream) {
                 std::lock_guard lock(publishing_);
-                if (const auto it = published_.find(stream); it != published_.end()) {
-                    it->second->request_keyframe();
-                }
+                if (const std::shared_ptr<Published> published = published_of(stream))
+                    published->request_keyframe(stream);
             },
         .bitrate_changed =
             [this](StreamId stream, uint32_t bits_per_second) {
                 std::lock_guard lock(publishing_);
-                if (const auto it = published_.find(stream); it != published_.end()) {
-                    it->second->set_bitrate(bits_per_second);
-                }
+                if (const std::shared_ptr<Published> published = published_of(stream))
+                    published->set_bitrate(stream, bits_per_second);
             },
         .presence_changed =
             [this](const PeerId& peer, const Presence& presence) {
                 bool renamed = false;
+                bool shows = false;  ///< what it shows of a share changed
                 {
                     std::lock_guard lock(members_mutex_);
                     Presence& was = said_[peer];
                     renamed = was.name != presence.name;
+                    shows = was.decodes != presence.decodes ||
+                            was.screen_lines != presence.screen_lines;
                     was = presence;
                 }
                 // The name alone: muting and deafening come and go too often.
                 if (renamed)
                     LOG_INFO("call", peer.short_hex() << " is \"" << presence.name << "\"");
+                if (shows) {
+                    LOG_INFO("call", peer.short_hex() << " shows " << describe_shows(presence));
+                    std::lock_guard lock(publishing_);
+                    for (const auto& [stream, published] : published_) published->viewers_changed();
+                }
                 notify(handlers_.presence, peer, presence);
             },
         .said = [this](const ChatMessage& message) { notify(handlers_.said, message); },
@@ -614,7 +749,17 @@ SessionHandlers Call::session_handlers() {
             [this](const PeerId& peer, const FileId& id) {
                 if (files_) files_->none(peer, id);
             },
+        .layer_suggested = [this](const PeerId& peer,
+                                  StreamId layer) { layer_suggested(peer, layer); },
     };
+}
+
+std::shared_ptr<Call::Published> Call::published_of(StreamId stream) const {
+    if (const auto it = published_.find(stream); it != published_.end()) return it->second;
+    for (const auto& [id, published] : published_) {
+        if (published->owns(stream)) return published;
+    }
+    return nullptr;
 }
 
 // ── What this side sends ────────────────────────────────────────────────────
@@ -622,6 +767,11 @@ SessionHandlers Call::session_handlers() {
 Result<VideoPublisher*> Call::publish(std::unique_ptr<VideoSource> source,
                                       VideoPublisherConfig config) {
     return add<VideoSource, VideoPublisher>(std::move(source), std::move(config));
+}
+
+Result<SimulcastPublisher*> Call::publish(std::unique_ptr<VideoSource> source,
+                                          SimulcastConfig config) {
+    return add<VideoSource, SimulcastPublisher>(std::move(source), std::move(config));
 }
 
 Result<AudioPublisher*> Call::publish(std::unique_ptr<AudioSource> source,
@@ -636,15 +786,20 @@ Result<DataPublisher*> Call::publish(std::unique_ptr<TsInput> input, DataPublish
 template <typename Source, typename Publisher, typename Config>
 Result<Publisher*> Call::add(std::unique_ptr<Source> source, Config config) {
     if (!source) return fail(Errc::InvalidArgument);
-    const StreamId stream = config.stream;
-    if constexpr (requires { config.sent; }) {
-        // What this side sends, for a recording too.
-        config.sent = [this, before = std::move(config.sent)](const StreamDescription& description,
-                                                              const FrameInfo& info,
-                                                              std::span<const uint8_t> payload) {
+    const StreamId stream = stream_of(config);
+    // What this side sends, for a recording too.
+    const auto recorded = [this](auto before) {
+        return [this, before = std::move(before)](const StreamDescription& description,
+                                                  const FrameInfo& info,
+                                                  std::span<const uint8_t> payload) {
             if (before) before(description, info, payload);
             sent(description, info, payload);
         };
+    };
+    if constexpr (std::is_same_v<Config, SimulcastConfig>) {
+        config.video.sent = recorded(std::move(config.video.sent));
+    } else if constexpr (requires { config.sent; }) {
+        config.sent = recorded(std::move(config.sent));
     }
     auto published = std::make_shared<PublishedAs<Source, Publisher>>(std::move(source), session(),
                                                                       std::move(config));
@@ -654,7 +809,7 @@ Result<Publisher*> Call::add(std::unique_ptr<Source> source, Config config) {
     Source& input = *published->source;
     {
         std::lock_guard lock(publishing_);
-        if (!published_.try_emplace(stream, std::move(published)).second) {
+        if (published_of(stream) || !published_.try_emplace(stream, std::move(published)).second) {
             return fail(Errc::InvalidArgument);
         }
     }
@@ -728,8 +883,7 @@ std::vector<SentStreamStats> Call::sent_stats() const {
     std::lock_guard lock(publishing_);
     sent.reserve(published_.size());
     for (const auto& [stream, published] : published_) {
-        sent.push_back({stream, published->label, published->stats(),
-                        media_->session().outgoing_stats(stream).value_or(OutgoingStreamStats{})});
+        published->stats(stream, media_->session(), sent);
     }
     return sent;
 }
@@ -762,12 +916,12 @@ Result<void> Call::record(RecorderConfig config) {
     {
         std::lock_guard lock(publishing_);
         for (const auto& [stream, published] : published_) {
-            if (published->screen) published->request_keyframe();
+            if (published->screen) published->request_keyframe(0);
         }
     }
     {
         std::lock_guard lock(playing_);
-        if (video_) session().request_keyframe(video_.player->peer(), video_.description.id);
+        if (video_) session().request_keyframe(video_.player->peer(), video_.player->stream());
     }
     (void)tell_presence();
     return {};
@@ -811,9 +965,8 @@ void Call::sent(const StreamDescription& description, const FrameInfo& info,
 void Call::ask_keyframe(const PeerId& peer, StreamId stream) {
     if (peer == id()) {
         std::lock_guard lock(publishing_);
-        if (const auto it = published_.find(stream); it != published_.end()) {
-            it->second->request_keyframe();
-        }
+        if (const std::shared_ptr<Published> published = published_of(stream))
+            published->request_keyframe(stream);
     } else {
         session().request_keyframe(peer, stream);
     }
@@ -823,7 +976,13 @@ void Call::ask_keyframe(const PeerId& peer, StreamId stream) {
 
 template <typename Player>
 bool Call::plays(const Playing<Player>& slot, const PeerId& peer, StreamId stream) {
-    return slot && slot.player->peer() == peer && slot.description.id == stream;
+    if (!slot || slot.player->peer() != peer) return false;
+    // Of a share in layers, the layer played and the one switched to.
+    if constexpr (std::is_same_v<Player, VideoPlayer>) {
+        return slot.player->takes(stream);
+    } else {
+        return slot.description.id == stream;
+    }
 }
 
 template <typename Player>
@@ -868,6 +1027,9 @@ void Call::play(Playing<Player>& slot, const PeerId& peer, const StreamDescripti
     if (started) {
         LOG_INFO("call", "playing " << described(description) << " of " << peer.short_hex());
         slot = {std::move(output), std::move(player), description};
+        if constexpr (std::is_same_v<Player, VideoPlayer>) {
+            if (&slot == &video_) ++video_players_;
+        }
     } else {
         LOG_WARN("call", "cannot play " << described(description) << " of " << peer.short_hex()
                                         << ": " << to_string(started.error()));
@@ -888,7 +1050,13 @@ void Call::announced(const PeerId& peer, const StreamDescription& description) {
              {&video_, member != members_.end() ? &member->second.camera : nullptr}) {
             if (!slot || !plays(*slot, peer, description.id)) continue;
             slot->player->update(description);
-            slot->description = description;
+            if (slot->player->stream() == description.id) slot->description = description;
+            return;
+        }
+        // Another layer of the share played: maybe the one to play now.
+        if (video_ && description.simulcast != 0 && video_.player->peer() == peer &&
+            video_.description.simulcast == description.simulcast) {
+            follow_layer();
             return;
         }
         offer(peer, description, events);
@@ -914,7 +1082,14 @@ void Call::offer(const PeerId& peer, const StreamDescription& description,
                 if (!member.camera) play(member.camera, peer, description, events);
                 if (member.empty()) members_.erase(peer);
             } else if (playback.pictures && !video_ && watches(peer)) {
-                play(video_, peer, description, events);
+                if (description.simulcast == 0) {
+                    play(video_, peer, description, events);
+                } else if (const std::optional<StreamDescription> layer =
+                               pick_layer(peer, description.simulcast)) {
+                    // A share in layers: the one this side is to play, of
+                    // those offered so far.
+                    play(video_, peer, *layer, events);
+                }
             }
             return;
         case MediaKind::Audio:
@@ -1052,6 +1227,22 @@ void Call::withdrawn(const PeerId& peer, StreamId stream) {
     bool watched = false;  ///< what ended was the watched pictures or sound
     {
         std::lock_guard lock(playing_);
+        if (plays(video_, peer, stream) && video_.description.simulcast != 0) {
+            // A layer of the share played, or the one switched to: of those
+            // it offers still, the one to play — from its first keyframe, or
+            // the one played playing on. None left: the share ended.
+            if (const std::optional<StreamDescription> layer =
+                    pick_layer(peer, video_.description.simulcast, stream)) {
+                const std::optional<StreamId> next = video_.player->switching_to();
+                if (layer->id != next.value_or(video_.player->stream())) {
+                    LOG_INFO("call", "layer " << stream << " of " << peer.short_hex()
+                                              << " withdrawn: " << described(*layer)
+                                              << " in its place");
+                }
+                video_.player->switch_to(*layer);
+                return;
+            }
+        }
         if (plays(video_, peer, stream)) {
             ended = video_.description;
             video = std::move(video_);
@@ -1092,19 +1283,34 @@ void Call::withdrawn(const PeerId& peer, StreamId stream) {
 }
 
 void Call::received(const PeerId& peer, EncodedFrame frame) {
-    std::lock_guard lock(playing_);
+    std::unique_lock lock(playing_);
     const StreamId stream = frame.info.stream;
     if (plays(video_, peer, stream)) {
+        const FrameInfo info = frame.info;
+        const Buffer payload = frame.payload;
+        video_.player->push(std::move(frame));
+        // Of a share in layers, the one played: this frame's, if it was the
+        // first of the one switched to.
+        if (video_.player->stream() != stream) return;  // the one switched to, still to come
+        if (video_.description.id != stream) video_.description = video_.player->description();
         // Recorded where this side shares nothing, as they will be shown:
         // when the sound captured with them is heard.
         if (const std::shared_ptr<Recorder> recording = recorder(); recording && screens_ == 0) {
             const std::optional<Duration> shown = sync_.shown_after();
-            recording->picture(
-                peer, video_.description, frame.info, frame.payload,
-                shown ? frame.info.capture_time + *shown : SteadyClock::instance().now());
+            recording->picture(peer, video_.description, info, payload,
+                               shown ? info.capture_time + *shown : SteadyClock::instance().now());
         }
-        video_.player->push(std::move(frame));
         keep_together(peer);
+        // Now and then, how fast the decoder is.
+        const Timestamp now = SteadyClock::instance().now();
+        if (now - measured_at_.load() >= kMeasureEvery) {
+            measured_at_ = now;
+            const VideoPlayerStats stats = video_.player->stats();
+            const StreamDescription layer = video_.description;
+            const uint64_t player = video_players_;
+            lock.unlock();
+            measure_decoder(stats, layer, player, now);
+        }
     } else if (plays(sound_, peer, stream)) {
         sound_.player->push(std::move(frame));
         keep_together(peer);
@@ -1132,6 +1338,115 @@ void Call::keep_together(const PeerId& peer) {
 
 void Call::leave_together(const PeerId& peer) {
     if (config_.playback.together) session().set_playout_need(peer, std::nullopt);
+}
+
+std::optional<StreamDescription> Call::pick_layer(const PeerId& peer, StreamId share,
+                                                  std::optional<StreamId> without) {
+    std::vector<StreamDescription> layers;
+    for (OfferedStream& offered : session().offered()) {
+        const StreamDescription& d = offered.description;
+        if (offered.peer == peer && d.simulcast == share && d.kind() == MediaKind::Video &&
+            d.id != without)
+            layers.push_back(std::move(offered.description));
+    }
+    if (layers.empty()) return std::nullopt;
+    const Presence own = own_presence();
+    // The one it said, if this side decodes it.
+    if (const auto said = suggested_.find(peer); said != suggested_.end()) {
+        const auto layer = std::ranges::find(layers, said->second, &StreamDescription::id);
+        if (layer != layers.end() && (own.decodes.empty() || own.decoding(layer->codec)))
+            return *layer;
+    }
+    // What this side takes, as the sender would plan it: the largest layer's
+    // shape and rate.
+    const auto largest = std::ranges::max_element(layers, {}, &lines_of);
+    const VideoFormat* format = largest->video();
+    const uint32_t rate = format && format->frame_rate_num != 0
+                              ? format->frame_rate_num / std::max(format->frame_rate_den, 1u)
+                              : 60;
+    const double aspect = format && lines_of(*largest) != 0
+                              ? double(std::max(format->width, format->height)) / lines_of(*largest)
+                              : 16.0 / 9;
+    const Codec codecs[] = {Codec::AV1, Codec::H265, Codec::H264};
+    const ViewerReach reach = reach_of(own, codecs, rate, aspect);
+    const std::optional<size_t> chosen = choose_layer(reach, own, layers);
+    return layers[chosen.value_or(0)];
+}
+
+void Call::follow_layer(std::optional<StreamId> without) {
+    if (!video_ || video_.description.simulcast == 0) return;
+    const PeerId peer = video_.player->peer();
+    const std::optional<StreamDescription> layer =
+        pick_layer(peer, video_.description.simulcast, without);
+    if (!layer) return;
+    const std::optional<StreamId> next = video_.player->switching_to();
+    if (layer->id == next.value_or(video_.player->stream())) return;
+    const auto said = suggested_.find(peer);
+    LOG_INFO("call", "playing " << described(*layer) << " of " << peer.short_hex()
+                                << " in place of layer " << video_.player->stream()
+                                << (said != suggested_.end() && said->second == layer->id
+                                        ? ", as it said"
+                                        : ", as this side takes"));
+    video_.player->switch_to(*layer);
+}
+
+void Call::layer_suggested(const PeerId& peer, StreamId layer) {
+    std::lock_guard lock(playing_);
+    if (closing_) return;
+    suggested_[peer] = layer;
+    if (video_ && video_.player->peer() == peer) follow_layer();
+}
+
+void Call::measure_decoder(const VideoPlayerStats& stats, const StreamDescription& layer,
+                           uint64_t player, Timestamp now) {
+    std::unique_lock measuring(measuring_);
+    const Duration over = now - std::exchange(looked_at_, now);
+    // Another player's count is no start for this one's: its first look.
+    const bool same_player = std::exchange(measured_player_, player) == player;
+    const uint64_t frames = stats.pictures - std::exchange(measured_frames_, stats.pictures);
+    if (!same_player || over <= Duration::zero() || over > 4 * kMeasureEvery ||
+        frames < kMeasuredFrames || stats.slow_decode_time <= Duration::zero() ||
+        stats.width == 0) {
+        return;  // the first look, or after a pause, or too little to judge by
+    }
+    const double seconds = std::chrono::duration<double>(over).count();
+    const double pixels = double(stats.width) * stats.height;
+    const double slow = std::chrono::duration<double>(stats.slow_decode_time).count();
+    const auto measured = uint32_t(std::min(pixels / slow / 1e6, 1e6));
+    const double rate = double(frames) / seconds;
+    const double load = pixels * rate / 1e6;  ///< Mpx/s decoded now
+    uint32_t said = 0;
+    uint32_t told = 0;
+    {
+        std::lock_guard lock(presence_mutex_);
+        const auto decoding = std::ranges::find(decodes_, layer.codec, &VideoDecoding::codec);
+        if (decoding == decodes_.end() || decoding->hardware) return;
+        said = decoding->mpixels;
+        // Faster than said, judged by pictures that move: told, by no more
+        // than twice at a time. Slower, told only where it decodes near what
+        // it is found to manage: small pictures keep its threads idle and
+        // say less of it than it has.
+        if (said == 0) {
+            told = measured;
+        } else if (rate >= 20 && measured > said * (1 + kSpeedNews)) {
+            told = std::min<uint32_t>(measured, said * 2);
+        } else if (measured < said * (1 - kSpeedNews) && load > measured * kDecodeRoom) {
+            told = measured;
+        }
+        if (told == 0 || now - speed_told_at_ < kSpeedToldEvery) return;
+        speed_told_at_ = now;
+        decoding->mpixels = told;
+    }
+    measuring.unlock();
+    LOG_INFO("call", "decoding " << to_string(layer.codec) << " at " << told << " Mpx/s, told ("
+                                 << stats.decoder << ", " << stats.width << "x" << stats.height
+                                 << " at " << std::lround(rate) << "/s in "
+                                 << std::chrono::duration_cast<std::chrono::microseconds>(
+                                        stats.slow_decode_time)
+                                            .count() /
+                                        1000.0
+                                 << " ms or less, 9 in 10; said " << said << ")");
+    (void)tell_presence();
 }
 
 std::optional<ReceivedVideoStats> Call::video_stats() const {

@@ -55,6 +55,8 @@ void write(Out& out, const Announce& announce) {
     }  // a data stream's format has no fields
     out.varint(d.codec_config.size());
     out.bytes(d.codec_config.bytes());
+    // After all an earlier build reads, which ends there.
+    out.varint(d.simulcast);
 }
 
 // An earlier build reads none of the flags it does not know.
@@ -68,10 +70,15 @@ void write(Out& out, const PresenceUpdate& update) {
     out.u8(static_cast<uint8_t>((p.muted ? kMuted : 0) | (p.deafened ? kDeafened : 0) |
                                 (p.recording ? kRecording : 0)));
     out.varint(p.decodes.size());
-    for (const Codec codec : p.decodes) out.u8(static_cast<uint8_t>(codec));
-    if (!p.identity.empty()) {
-        out.varint(p.identity.size());
-        out.bytes(p.identity);
+    for (const VideoDecoding& decoding : p.decodes) out.u8(static_cast<uint8_t>(decoding.codec));
+    out.varint(p.identity.size());
+    out.bytes(p.identity);
+    // After all an earlier build reads, which ends at the identity: the
+    // screen, then each codec's hardware and speed, in the order above.
+    out.varint(p.screen_lines);
+    for (const VideoDecoding& decoding : p.decodes) {
+        out.u8(decoding.hardware ? 1 : 0);
+        out.varint(decoding.mpixels);
     }
 }
 
@@ -242,6 +249,7 @@ void write(Out& out, const Message& message) {
         if constexpr (std::is_same_v<Message, Subscribe>) return MessageKind::Subscribe;
         if constexpr (std::is_same_v<Message, Unsubscribe>) return MessageKind::Unsubscribe;
         if constexpr (std::is_same_v<Message, KeyframeRequest>) return MessageKind::KeyframeRequest;
+        if constexpr (std::is_same_v<Message, Layer>) return MessageKind::Layer;
     }();
     out.u8(message_prefix(kind));
     out.varint(message.stream);
@@ -309,6 +317,8 @@ Result<ControlMessage> read_announce(Reader& in) {
     const uint64_t config_size = in.varint();
     if (config_size > StreamDescription::kMaxCodecConfigSize) in.fail(Errc::Malformed);
     const std::span<const uint8_t> config = in.bytes(static_cast<size_t>(config_size));
+    // An earlier build's ends here: a stream of its own.
+    if (in.ok() && in.remaining() > 0) d.simulcast = read_u32(in);
 
     if (!in.ok()) return fail(in.error());
     d.codec_config = Buffer::copy_of(config);
@@ -391,13 +401,13 @@ Result<ControlMessage> read_presence(Reader& in) {
     p.recording = flags & kRecording;
     const uint64_t codecs = in.varint();
     if (!in.ok()) return fail(in.error());
+    if (codecs > Presence::kMaxDecodes) return fail(Errc::Malformed);
+    std::vector<VideoDecoding> decodes;
     for (uint64_t i = 0; i < codecs && in.ok(); ++i) {
-        // A codec a later build knows of and this one does not is left out.
-        const auto codec = static_cast<Codec>(in.u8());
-        if (media_kind_of(codec) == MediaKind::Video) p.decodes.push_back(codec);
+        decodes.push_back({.codec = static_cast<Codec>(in.u8())});
     }
     if (!in.ok()) return fail(in.error());
-    // An earlier build says no identity.
+    // An earlier build says no identity, nor anything after it.
     if (in.remaining() > 0) {
         const uint64_t size = in.varint();
         if (!in.ok()) return fail(in.error());
@@ -405,6 +415,20 @@ Result<ControlMessage> read_presence(Reader& in) {
         const std::span<const uint8_t> identity = in.bytes(size);
         if (!in.ok()) return fail(in.error());
         p.identity.assign(identity.begin(), identity.end());
+    }
+    if (in.remaining() > 0) {
+        p.screen_lines = read_u32(in);
+        for (VideoDecoding& decoding : decodes) {
+            const uint8_t hardware = in.u8();
+            if (hardware > 1) in.fail(Errc::Malformed);
+            decoding.hardware = hardware == 1;
+            decoding.mpixels = read_u32(in);
+        }
+        if (!in.ok()) return fail(in.error());
+    }
+    // A codec a later build knows of and this one does not is left out.
+    for (const VideoDecoding& decoding : decodes) {
+        if (media_kind_of(decoding.codec) == MediaKind::Video) p.decodes.push_back(decoding);
     }
     if (!is_valid(p)) return fail(Errc::Malformed);
     return ControlMessage{PresenceUpdate{std::move(p)}};
@@ -567,6 +591,7 @@ Result<ControlMessage> decode_control(std::span<const uint8_t> message) {
         case MessageKind::ChatTold: return read_chat_told(in);
         case MessageKind::FileAsk: return read_file_message<FileAsk>(in);
         case MessageKind::FileNone: return read_file_message<FileNone>(in);
+        case MessageKind::Layer: return read_stream_message<Layer>(in);
         case MessageKind::Frame:
         case MessageKind::RelayedFrame: break;
     }

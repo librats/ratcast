@@ -72,6 +72,32 @@ TEST(ControlCodec, RoundTripsAnnouncements) {
     }
 }
 
+TEST(ControlCodec, RoundTripsALayerOfAShare) {
+    StreamDescription layer = screen();
+    layer.id = 263;
+    layer.simulcast = 7;
+    EXPECT_EQ(round_trip(Announce{layer}).description, layer);
+}
+
+TEST(ControlCodec, AnEarlierBuildsAnnouncementIsAStreamOfItsOwn) {
+    StreamDescription layer = screen();
+    layer.simulcast = 7;
+    const auto bytes = bytes_of(encode_control(Announce{layer}));
+    // What an earlier build wrote ends before the share's id, one byte here.
+    const Result<ControlMessage> earlier = decode_control({bytes.begin(), bytes.end() - 1});
+    ASSERT_TRUE(earlier);
+    EXPECT_EQ(std::get<Announce>(*earlier).description, screen());
+}
+
+TEST(ControlCodec, RefusesASoundStreamAsALayer) {
+    StreamDescription sound = microphone();
+    auto bytes = bytes_of(encode_control(Announce{sound}));
+    bytes.back() = 7;  // the share's id, a layer of share 7
+    EXPECT_EQ(decode_error(bytes), Errc::Malformed);
+}
+
+TEST(ControlCodec, RoundTripsALayerSuggested) { EXPECT_EQ(round_trip(Layer{263}).stream, 263u); }
+
 TEST(ControlCodec, RoundTripsStreamMessages) {
     EXPECT_EQ(round_trip(Withdraw{3}).stream, 3u);
     EXPECT_EQ(round_trip(Subscribe{0}).stream, 0u);
@@ -99,7 +125,8 @@ TEST(ControlCodec, IgnoresFieldsAppendedByALaterVersion) {
 
 TEST(ControlCodec, EveryCutOfAnAnnouncementIsTruncated) {
     const auto bytes = bytes_of(encode_control(Announce{screen()}));
-    for (size_t cut = 0; cut < bytes.size(); ++cut) {
+    // But for the cut where an earlier build's ends (above).
+    for (size_t cut = 0; cut + 1 < bytes.size(); ++cut) {
         EXPECT_EQ(decode_error({bytes.begin(), bytes.begin() + static_cast<ptrdiff_t>(cut)}),
                   Errc::Truncated)
             << "cut at " << cut;
@@ -138,26 +165,69 @@ TEST(ControlCodec, RoundTripsPresence) {
 }
 
 TEST(ControlCodec, RoundTripsWhatAPresenceDecodes) {
-    const Presence phone{"Ann", false, false, {Codec::H265, Codec::H264}};
+    const Presence phone{"Ann", false, false, {{Codec::H265}, {Codec::H264}}};
     EXPECT_EQ(round_trip(PresenceUpdate{phone}).presence, phone);
 }
 
+TEST(ControlCodec, RoundTripsWhatAPresenceShows) {
+    Presence laptop{.name = "Vasya",
+                    .decodes = {{Codec::AV1, false, 310},
+                                {Codec::H265, true, 0},
+                                {Codec::H264, true, 1'000'000}},
+                    .screen_lines = 1080};
+    laptop.identity = {1, 2, 3};
+    EXPECT_EQ(round_trip(PresenceUpdate{laptop}).presence, laptop);
+    laptop.identity.clear();
+    EXPECT_EQ(round_trip(PresenceUpdate{laptop}).presence, laptop);
+}
+
+TEST(ControlCodec, APresenceOfAnEarlierBuildSaysNeitherScreenNorSpeed) {
+    const Presence laptop{.name = "Vasya",
+                          .decodes = {{Codec::AV1, true, 310}, {Codec::H264, true, 90}},
+                          .screen_lines = 1080,
+                          .identity = {9, 9}};
+    const auto bytes = bytes_of(encode_control(PresenceUpdate{laptop}));
+    // The screen's lines (two bytes), then each codec's hardware and speed: 3 and 2.
+    const size_t extension = 7;
+    const Result<ControlMessage> earlier =
+        decode_control({bytes.begin(), bytes.end() - static_cast<ptrdiff_t>(extension)});
+    ASSERT_TRUE(earlier);
+    const Presence& said = std::get<PresenceUpdate>(*earlier).presence;
+    EXPECT_EQ(said.decodes, (std::vector<VideoDecoding>{{Codec::AV1}, {Codec::H264}}));
+    EXPECT_EQ(said.screen_lines, 0u);
+    EXPECT_EQ(said.identity, laptop.identity);
+    for (size_t cut = bytes.size() - extension + 1; cut < bytes.size(); ++cut) {
+        EXPECT_EQ(decode_error({bytes.begin(), bytes.begin() + static_cast<ptrdiff_t>(cut)}),
+                  Errc::Truncated)
+            << "cut at " << cut;
+    }
+}
+
+TEST(ControlCodec, RefusesAPresenceOfTooManyCodecs) {
+    std::vector<uint8_t> bytes = {message_prefix(MessageKind::Presence), 0, 0,
+                                  static_cast<uint8_t>(Presence::kMaxDecodes + 1)};
+    bytes.resize(bytes.size() + Presence::kMaxDecodes + 1, static_cast<uint8_t>(Codec::AV1));
+    EXPECT_EQ(decode_error(bytes), Errc::Malformed);
+}
+
 TEST(ControlCodec, RoundTripsAPresencesIdentity) {
-    Presence ann{"Ann", false, false, {Codec::H264}};
+    Presence ann{"Ann", false, false, {{Codec::H264}}};
     ann.identity = {1, 2, 3, 250};
     EXPECT_EQ(round_trip(PresenceUpdate{ann}).presence, ann);
     ann.identity.assign(Presence::kMaxIdentitySize, 7);
     EXPECT_EQ(round_trip(PresenceUpdate{ann}).presence, ann);
 
-    // Cut inside it: truncated; before it, an earlier build's presence.
+    // Cut inside it: truncated; before it, an earlier build's presence. After
+    // it: the screen's lines, the codec's hardware and its speed.
     ann.identity = {1, 2, 3, 250};
     const auto bytes = bytes_of(encode_control(PresenceUpdate{ann}));
-    const size_t before = bytes.size() - ann.identity.size() - 1;
+    const size_t after = bytes.size() - 3;
+    const size_t before = after - ann.identity.size() - 1;
     const Result<ControlMessage> earlier =
         decode_control({bytes.begin(), bytes.begin() + static_cast<ptrdiff_t>(before)});
     ASSERT_TRUE(earlier);
     EXPECT_TRUE(std::get<PresenceUpdate>(*earlier).presence.identity.empty());
-    for (size_t cut = before + 1; cut < bytes.size(); ++cut) {
+    for (size_t cut = before + 1; cut < after; ++cut) {
         EXPECT_EQ(decode_error({bytes.begin(), bytes.begin() + static_cast<ptrdiff_t>(cut)}),
                   Errc::Truncated)
             << "cut at " << cut;
@@ -178,13 +248,29 @@ TEST(ControlCodec, LeavesOutACodecAPresenceDecodesThatItDoesNotKnow) {
     const Result<ControlMessage> decoded = decode_control(bytes);
     ASSERT_TRUE(decoded);
     EXPECT_EQ(std::get<PresenceUpdate>(*decoded).presence.decodes,
-              (std::vector{Codec::AV1, Codec::H264}));
+              (std::vector<VideoDecoding>{{Codec::AV1}, {Codec::H264}}));
+
+    // With what it says of each, the one it does not know's left out too.
+    bytes.push_back(0);     // no identity
+    bytes.push_back(0x40);  // 64 lines
+    for (const uint8_t speed : {uint8_t{10}, uint8_t{20}, uint8_t{30}}) {
+        bytes.push_back(1);  // hardware
+        bytes.push_back(speed);
+    }
+    const Result<ControlMessage> told = decode_control(bytes);
+    ASSERT_TRUE(told);
+    EXPECT_EQ(std::get<PresenceUpdate>(*told).presence.decodes,
+              (std::vector<VideoDecoding>{{Codec::AV1, true, 10}, {Codec::H264, true, 30}}));
 }
 
 TEST(ControlCodec, EveryCutOfAPresenceIsTruncated) {
     const auto bytes =
-        bytes_of(encode_control(PresenceUpdate{{"Анна", true, false, {Codec::H264}}}));
+        bytes_of(encode_control(PresenceUpdate{{"Анна", true, false, {{Codec::H264}}}}));
+    // An earlier build's ends before the identity, or after it (an empty
+    // one, one byte): the screen's lines, the codec's hardware and speed after.
+    const size_t identity = bytes.size() - 4;
     for (size_t cut = 0; cut < bytes.size(); ++cut) {
+        if (cut == identity || cut == identity + 1) continue;
         EXPECT_EQ(decode_error({bytes.begin(), bytes.begin() + static_cast<ptrdiff_t>(cut)}),
                   Errc::Truncated)
             << "cut at " << cut;

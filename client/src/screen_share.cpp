@@ -51,7 +51,9 @@ Result<ScreenShareSources> open_screen_share(const ScreenShareConfig& config,
 
 Result<void> publish_screen_share(Call& call, ScreenShareSources sources,
                                   const ScreenShareConfig& config) {
-    VideoPublisherConfig video;
+    SimulcastConfig share;
+    share.most_layers = config.layers;
+    VideoPublisherConfig& video = share.video;
     video.stream = kScreenStream;
     video.label = config.window ? "window" : "screen";
     video.lifetime = config.latency;
@@ -60,7 +62,8 @@ Result<void> publish_screen_share(Call& call, ScreenShareSources sources,
     video.max_lines = config.max_lines;
     video.adapt_size = config.adapt_size;
     video.bitrate_by_size = true;
-    if (Result<VideoPublisher*> published = call.publish(std::move(sources.pictures), video);
+    if (Result<SimulcastPublisher*> published =
+            call.publish(std::move(sources.pictures), std::move(share));
         !published) {
         return fail(published.error());
     }

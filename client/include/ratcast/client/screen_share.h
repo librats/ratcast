@@ -13,8 +13,11 @@
  * same kind asks no more where the desktop allows that (GNOME, KDE, Windows, macOS 15.2 on): for a
  * sender run unattended; the app asks every time.
  *
- * The pictures go as a rate-controlled video stream (kScreenStream), the
- * sound as music: stereo, full band, no DTX or FEC (kScreenSoundStream).
+ * The pictures go as a rate-controlled video stream (kScreenStream) — in
+ * layers, as many as the viewers need (SimulcastPublisher): each viewer
+ * sent no more than its screen shows, its decoder keeps up with and its path
+ * carries — the sound as music: stereo, full band, no DTX or FEC
+ * (kScreenSoundStream).
  * switch_screen_share() shows another screen or window in their place as the
  * share goes on — its viewers kept watching, the sound as it was —
  * and unpublish_screen_share() stops both, and the call goes on.
@@ -26,6 +29,7 @@
 
 #include "ratcast/client/audio_publisher.h"
 #include "ratcast/client/call.h"
+#include "ratcast/client/simulcast_publisher.h"
 #include "ratcast/client/video_publisher.h"
 #include "ratcast/core/result.h"
 #include "ratcast/engine/audio_source.h"
@@ -61,6 +65,9 @@ struct ScreenShareConfig {
     /// (SizeAdapter); set_screen_share_size() changes them as it goes.
     uint32_t max_lines = 0;
     bool adapt_size = true;
+    /// The most layers the pictures go in at once (SimulcastConfig::
+    /// most_layers); 1: one stream for all, held to the least of them.
+    size_t layers = 3;
     uint32_t audio_bitrate = 128'000;
     /// How long a frame is worth delivering.
     Duration latency = std::chrono::milliseconds(200);

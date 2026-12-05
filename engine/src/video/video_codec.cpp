@@ -1,5 +1,7 @@
 #include "ratcast/engine/video_codec.h"
 
+#include <algorithm>
+
 #include "video/codec_backend.h"
 
 #ifdef __ANDROID__
@@ -46,6 +48,16 @@ std::vector<Codec> live_video_decoders() {
         backend::video_decoders();
 #endif
     return codecs;
+}
+
+bool decodes_in_hardware(Codec codec) {
+#ifdef __ANDROID__
+    const std::vector<Codec> hardware = live_video_decoders();
+    return std::ranges::find(hardware, codec) != hardware.end();
+#else
+    (void)codec;
+    return false;
+#endif
 }
 
 void set_codec_logging(bool verbose) { backend::set_codec_logging(verbose); }

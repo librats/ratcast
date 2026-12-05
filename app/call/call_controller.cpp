@@ -10,6 +10,7 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QMimeData>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QVariantMap>
 #ifdef Q_OS_ANDROID
@@ -186,6 +187,14 @@ CallController::Environment CallController::Environment::system() {
     environment.open_share = [](const ScreenShareConfig& config, std::stop_token cancel) {
         return open_screen_share(config, std::move(cancel));
     };
+    environment.screen_lines = [] {
+        uint32_t lines = 0;
+        for (const QScreen* screen : QGuiApplication::screens()) {
+            const QSize size = screen->size() * screen->devicePixelRatio();
+            lines = std::max(lines, uint32_t(std::max(0, std::min(size.width(), size.height()))));
+        }
+        return lines;
+    };
     environment.open_speaker = [format = environment.voice.speaker](const std::string& device) {
         Result<std::unique_ptr<AudioOutput>> speaker =
             open_audio_output({.format = format, .device = device, .call = true});
@@ -274,6 +283,15 @@ CallController::CallController(QObject* parent)
     load_devices();
     load_recent();
     load_share_settings();
+    // A screen come or gone: the lines a share is shown at told the room.
+    if (auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        const auto screens_changed = [this] {
+            if (call_ && environment_.screen_lines)
+                call_->set_screen_lines(environment_.screen_lines());
+        };
+        connect(gui, &QGuiApplication::screenAdded, this, screens_changed);
+        connect(gui, &QGuiApplication::screenRemoved, this, screens_changed);
+    }
 }
 
 CallController::~CallController() {
@@ -482,6 +500,7 @@ void CallController::start(CallConfig config, State state) {
         };
     };
     config.playback.sound = speaker_.get();
+    config.playback.screen_lines = environment_.screen_lines ? environment_.screen_lines() : 0;
     Result<std::unique_ptr<Call>> started = Call::start(std::move(config), handlers(generation));
     if (!started) {
         end(tr("The call cannot start (%1).").arg(describe(started.error())));

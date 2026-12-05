@@ -432,6 +432,50 @@ TEST_F(CallTest, AScreenShareGoesAsPicturesAndMusic) {
     EXPECT_EQ(guest->peers().size(), 1u);
 }
 
+TEST_F(CallTest, AScreenShareGoesInLayersEachViewerPlayingWhatItShows) {
+    VideoEncoderConfig probe;
+    probe.width = 320;
+    probe.height = 240;
+    if (!open_video_encoder(probe)) GTEST_SKIP() << "no AV1 encoder here";
+
+    Side host;
+    host.start(config());
+    ScreenShareConfig share;
+    share.video.bitrate = 1'000'000;
+    // Of more lines than the least step: room for a layer below.
+    ASSERT_TRUE(publish_screen_share(*host,
+                                     {.pictures = std::make_unique<PatternSource>(
+                                          PatternConfig{PixelFormat::NV12, 960, 800, 30, 1})},
+                                     share));
+    Side small;
+    CallConfig small_config = config(RatsUrl{host.address()});
+    small_config.playback.screen_lines = 720;
+    small.start(std::move(small_config));
+    Side large;
+    large.start(config(RatsUrl{host.address()}));
+    const auto height = [](Side& side) -> uint32_t {
+        const std::optional<ReceivedVideoStats> video = side->video_stats();
+        return video ? video->player.height : 0;
+    };
+    ASSERT_TRUE(wait_for([&] { return height(small) == 720 && height(large) == 800; }))
+        << height(small) << " and " << height(large);
+    std::vector<StreamId> layers;
+    for (const SentStreamStats& sent : host->sent_stats()) layers.push_back(sent.stream);
+    EXPECT_EQ(layers, (std::vector<StreamId>{kScreenStream,
+                                             kScreenStream + SimulcastPublisher::kLayerIdStep}));
+    // Which is which is as they came: the first's layer made smaller for it.
+    EXPECT_NE(small->video_stats()->player.layer, large->video_stats()->player.layer);
+    EXPECT_TRUE(small.told("playing screen"));
+
+    // Its layers withdrawn one by one: the share ends, once, on both.
+    unpublish_screen_share(*host);
+    EXPECT_TRUE(wait_for([&] { return small.told("ended screen") && large.told("ended screen"); }));
+    EXPECT_FALSE(small->video_stats());
+    EXPECT_FALSE(large->video_stats());
+    EXPECT_EQ(small.told_times("ended screen"), 1u);
+    EXPECT_EQ(small.told_times("playing screen"), 1u) << "one share, whatever its layers";
+}
+
 TEST_F(CallTest, EachSideRecordsTheShareAsItHasIt) {
     VideoEncoderConfig probe;
     probe.width = 320;
@@ -977,11 +1021,14 @@ TEST_F(CallTest, ASideThatPlaysPicturesSaysWhatItDecodes) {
     host.start(room(), false, false);
     Side guest;
     CallConfig config = room(RatsUrl{host.address()});
-    config.playback.decodes = std::vector{Codec::H264};  // a phone's, of an older kind
+    // A phone's, of an older kind, on its screen.
+    const std::vector<VideoDecoding> phone = {{Codec::H264, true, 0}};
+    config.playback.decodes = phone;
+    config.playback.screen_lines = 1080;
     guest.start(std::move(config));
     ASSERT_TRUE(wait_for([&] {
         const std::optional<Presence> said = host->presence(guest->id());
-        return said && said->decodes == std::vector{Codec::H264};
+        return said && said->decodes == phone && said->screen_lines == 1080;
     }));
     // And keeps saying it under a name.
     ASSERT_TRUE(guest->set_presence({"Bob"}));
@@ -989,7 +1036,14 @@ TEST_F(CallTest, ASideThatPlaysPicturesSaysWhatItDecodes) {
         const std::optional<Presence> said = host->presence(guest->id());
         return said && said->name == "Bob";
     }));
-    EXPECT_EQ(host->presence(guest->id())->decodes, std::vector{Codec::H264});
+    EXPECT_EQ(host->presence(guest->id())->decodes, phone);
+
+    // Another screen, told.
+    guest->set_screen_lines(2160);
+    ASSERT_TRUE(wait_for([&] {
+        const std::optional<Presence> said = host->presence(guest->id());
+        return said && said->screen_lines == 2160;
+    }));
 }
 
 TEST_F(CallTest, InARoomEveryoneMeetsEveryoneWhoeverTheyJoinThrough) {

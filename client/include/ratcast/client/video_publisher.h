@@ -75,10 +75,14 @@ struct VideoPublisherConfig {
     uint32_t start_bitrate = 2'000'000;
     uint32_t min_bitrate = 250'000;
     /// The codec follows the viewers (codec_for_viewers()), encoder.codec the
-    /// one they are held to when they allow it, and one no encoder here opens
-    /// for is passed over for the next (a phone's: no AV1). False, or an
-    /// encoder named: encoder.codec always.
+    /// one they are held to when they allow it — or the one hold_codec()
+    /// holds it to, whatever they say — and one no encoder here opens for is
+    /// passed over for the next (a phone's: no AV1). False, or an encoder
+    /// named: encoder.codec always.
     bool follow_viewers = true;
+    /// The stream a layer of the share of this id (StreamDescription::
+    /// simulcast); 0: a stream of its own.
+    StreamId simulcast = 0;
     /// The pictures sent at no more than `max_lines` lines (fit_lines(): the
     /// shorter side; 0, as they come), and with `adapt_size` at fewer when
     /// the path or the encoder cannot carry them (SizeAdapter); set_size()
@@ -121,11 +125,13 @@ struct VideoPublisherStats {
     Duration max_encode_time{};
     uint32_t width = 0;  ///< of the pictures now
     uint32_t height = 0;
-    uint32_t lines = 0;      ///< the most they are sent at now; 0: as they come
-    uint64_t scaled = 0;     ///< pictures made smaller here, on the CPU
-    uint32_t bitrate = 0;    ///< what the encoder aims at now
-    std::string encoder;     ///< the encoder in use, e.g. "libsvtav1"
-    bool gpu_input = false;  ///< it reads the pictures in GPU memory where they are
+    uint32_t lines = 0;           ///< the most they are sent at now; 0: as they come
+    uint64_t scaled = 0;          ///< pictures made smaller here, on the CPU
+    uint32_t bitrate = 0;         ///< what the encoder aims at now
+    std::string encoder;          ///< the encoder in use, e.g. "libsvtav1"
+    Codec codec = Codec::AV1;     ///< what it codes in now
+    bool gpu_input = false;       ///< it reads the pictures in GPU memory where they are
+    std::vector<Codec> unusable;  ///< codecs no encoder opened for, passed over
 };
 
 class VideoPublisher {
@@ -171,6 +177,12 @@ public:
     /// (VideoPublisherConfig::max_lines, adapt_size). Any thread.
     void set_size(uint32_t max_lines, bool adapt);
 
+    /// Code the pictures in `codec` from the next picture on, whatever the
+    /// viewers say they decode — as a share's layer is, planned for the
+    /// viewers that play it — but where no encoder opens for it; nullopt:
+    /// as the config says. Any thread.
+    void hold_codec(std::optional<Codec> codec);
+
     VideoPublisherStats stats() const;
 
 private:
@@ -190,8 +202,13 @@ private:
     uint32_t encoder_bitrate(uint32_t width, uint32_t height) const;
     /// The pictures made no larger than `lines` from now on, the source told.
     void limit(uint32_t lines);
+    /// Whether the source makes its pictures as few lines as limit() asks
+    /// (VideoSource::follows_limit()): those in GPU memory waited for.
+    bool source_follows();
     Result<void> open_encoder(const VideoFrame& picture);
     void follow_viewers(bool now);
+    /// What the codec is held to (hold_codec()), else the config's.
+    Codec preferred_codec();
     std::optional<BitrateLimits> bitrate_limits() const;
     void send(EncodedVideo&& frame);
 
@@ -217,6 +234,7 @@ private:
     bool finished_ = false;
     uint32_t asked_lines_ = 0;  ///< set_size()'s, or the config's
     bool asked_adapt_ = false;
+    std::optional<Codec> held_codec_;   ///< hold_codec()'s
     bool size_asked_ = true;            ///< for the encoder thread to take
     std::atomic<uint32_t> bitrate_{0};  ///< the latest set_bitrate(), or where start() began
 

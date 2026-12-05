@@ -95,6 +95,12 @@ struct StreamDescription {
     /// Out-of-band decoder configuration (avcC, hvcC, av1C, OpusHead); may be
     /// empty. At most kMaxCodecConfigSize bytes.
     Buffer codec_config;
+    /// A layer of a share sent in several (simulcast): the same pictures as
+    /// its other layers, coded apart — fewer lines, another codec — each
+    /// viewer playing one of them. The share's id, the same in all its
+    /// layers (the id of the first of them); 0: a stream of its own. Video
+    /// only.
+    StreamId simulcast = 0;
 
     MediaKind kind() const noexcept {
         if (std::holds_alternative<VideoFormat>(format)) return MediaKind::Video;
@@ -107,8 +113,8 @@ struct StreamDescription {
 RATCAST_EXPORT bool operator==(const StreamDescription& a, const StreamDescription& b) noexcept;
 
 /// Whether `description` can be announced: a lifetime in (0, kMaxLifetime],
-/// sizes within their limits, a format of the kind its codec carries, and
-/// sane video dimensions and frame rate.
+/// sizes within their limits, a format of the kind its codec carries, sane
+/// video dimensions and frame rate, and a layer of a share only for video.
 RATCAST_EXPORT bool is_valid(const StreamDescription& description) noexcept;
 
 }  // namespace ratcast

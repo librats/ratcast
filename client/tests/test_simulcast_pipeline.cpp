@@ -1,0 +1,314 @@
+// A share in layers between sessions joined by a loopback: a publisher of
+// layers and viewers that say what they show, each playing the layer it is
+// told to, switching as it goes.
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "loopback.h"
+#include "ratcast/client/simulcast_publisher.h"
+#include "ratcast/client/video_player.h"
+#include "ratcast/engine/pattern_source.h"
+
+using namespace ratcast;
+using namespace std::chrono_literals;
+
+namespace {
+
+PeerId make_peer(uint8_t seed) {
+    std::array<uint8_t, 32> key{};
+    key.fill(seed);
+    return PeerId::from_public_key(key.data(), key.size());
+}
+
+template <typename Predicate>
+bool eventually(Predicate predicate, std::chrono::milliseconds timeout = 15s) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() > deadline) return false;
+        std::this_thread::sleep_for(5ms);
+    }
+    return true;
+}
+
+/// A screen the test shows pictures on by hand.
+class ManualSource final : public VideoSource {
+public:
+    Result<void> start(Sink sink, EndHandler) override {
+        std::lock_guard lock(mutex_);
+        sink_ = std::move(sink);
+        return {};
+    }
+    void stop() override {
+        std::lock_guard lock(mutex_);
+        sink_ = nullptr;
+    }
+    void limit_size(uint32_t lines) override { limit = lines; }
+    void show(uint64_t i) {
+        // Of more lines than the least step: room for a layer below.
+        VideoFrame picture = draw_pattern({PixelFormat::NV12, 960, 800}, i,
+                                          Timestamp{10s + std::chrono::milliseconds(i * 33)});
+        std::lock_guard lock(mutex_);
+        if (sink_) sink_(std::move(picture));
+    }
+
+    std::atomic<uint32_t> limit{0};
+
+private:
+    std::mutex mutex_;
+    Sink sink_;
+};
+
+/// A viewer: what it is offered, and a player that goes where it is told.
+struct Viewer {
+    PeerId id;
+    PeerId sender;
+    MediaSession* session = nullptr;
+    std::mutex mutex;
+    std::map<StreamId, StreamDescription> layers;
+    std::unique_ptr<VideoPlayer> player;
+    std::atomic<VideoPlayer*> playing{nullptr};
+    uint32_t height = 0;  ///< of the last picture
+    uint64_t pictures = 0;
+
+    SessionHandlers handlers() {
+        return SessionHandlers{
+            .stream_announced =
+                [this](const PeerId&, const StreamDescription& d) {
+                    {
+                        std::lock_guard lock(mutex);
+                        layers[d.id] = d;
+                    }
+                    if (VideoPlayer* p = playing.load()) p->update(d);
+                },
+            .stream_withdrawn =
+                [this](const PeerId&, StreamId s) {
+                    std::lock_guard lock(mutex);
+                    layers.erase(s);
+                },
+            .frame_received =
+                [this](const PeerId&, EncodedFrame frame) {
+                    if (VideoPlayer* p = playing.load()) p->push(std::move(frame));
+                },
+            .layer_suggested =
+                [this](const PeerId&, StreamId layer) {
+                    std::optional<StreamDescription> told;
+                    {
+                        std::lock_guard lock(mutex);
+                        if (const auto it = layers.find(layer); it != layers.end())
+                            told = it->second;
+                    }
+                    if (VideoPlayer* p = playing.load(); p && told) p->switch_to(*told);
+                },
+        };
+    }
+
+    /// Plays the share's first layer as it is offered.
+    bool play() {
+        if (!eventually([&] {
+                std::lock_guard lock(mutex);
+                return layers.contains(1);
+            })) {
+            return false;
+        }
+        StreamDescription first;
+        {
+            std::lock_guard lock(mutex);
+            first = layers.at(1);
+        }
+        player = std::make_unique<VideoPlayer>(*session, sender, first, [this](VideoFrame p) {
+            std::lock_guard lock(mutex);
+            height = p.height();
+            ++pictures;
+        });
+        playing = player.get();
+        return bool(player->start());
+    }
+
+    void stop() {
+        playing = nullptr;
+        if (player) player->stop();
+    }
+
+    uint32_t last_height() {
+        std::lock_guard lock(mutex);
+        return height;
+    }
+};
+
+class SimulcastPipelineTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        VideoEncoderConfig probe;
+        probe.width = 320;
+        probe.height = 240;
+        if (!open_video_encoder(probe)) GTEST_SKIP() << "no AV1 encoder here";
+        if (!FrameScaler{}.scale(draw_pattern({PixelFormat::NV12, 64, 64}, 0, {}), 32, 32))
+            GTEST_SKIP() << "no FFmpeg here";
+
+        sender_ =
+            &loopback_.add(sender_id_, SessionHandlers{
+                                           .keyframe_needed =
+                                               [this](StreamId stream) {
+                                                   if (SimulcastPublisher* p = publisher_.load())
+                                                       p->request_keyframe(stream);
+                                               },
+                                           .bitrate_changed =
+                                               [this](StreamId stream, uint32_t bits) {
+                                                   if (SimulcastPublisher* p = publisher_.load())
+                                                       p->set_bitrate(stream, bits);
+                                               },
+                                           .presence_changed =
+                                               [this](const PeerId&, const Presence&) {
+                                                   if (SimulcastPublisher* p = publisher_.load())
+                                                       p->viewers_changed();
+                                               },
+                                       });
+        for (Viewer* viewer : {&small_, &large_}) {
+            viewer->sender = sender_id_;
+            viewer->session = &loopback_.add(viewer->id, viewer->handlers());
+            loopback_.connect(sender_id_, viewer->id);
+        }
+
+        SimulcastConfig config;
+        config.video.encoder.bitrate = 1'000'000;
+        config.most_layers = 3;
+        config.plan_every = 100ms;
+        owned_ = std::make_unique<SimulcastPublisher>(*sender_, config);
+        publisher_ = owned_.get();
+    }
+
+    void TearDown() override {
+        small_.stop();
+        large_.stop();
+        publisher_ = nullptr;
+        if (owned_) owned_->stop();
+        loopback_.stop();
+    }
+
+    /// Pictures shown until `done`, a picture at a time.
+    bool showing_until(const std::function<bool()>& done) {
+        return eventually([&] {
+            source_.show(shown_++);
+            std::this_thread::sleep_for(20ms);
+            return done();
+        });
+    }
+
+    const PeerId sender_id_ = make_peer(1);
+    test::Loopback loopback_;
+    MediaSession* sender_ = nullptr;
+    /// One shows 720 lines; the other says nothing of its screen.
+    Viewer small_{.id = make_peer(2)};
+    Viewer large_{.id = make_peer(3)};
+    ManualSource source_;
+    uint64_t shown_ = 0;
+    std::unique_ptr<SimulcastPublisher> owned_;
+    std::atomic<SimulcastPublisher*> publisher_{nullptr};
+};
+
+const Presence kSmallScreen{.decodes = {{Codec::AV1}}, .screen_lines = 720};
+const Presence kAnyScreen{.decodes = {{Codec::AV1}}};
+
+}  // namespace
+
+TEST_F(SimulcastPipelineTest, AViewerAloneGetsOneLayerOfWhatItTakes) {
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(small_.play());
+    ASSERT_TRUE(showing_until([&] { return small_.last_height() == 720; }));
+    const std::vector<LayerStats> layers = publisher_.load()->stats();
+    ASSERT_EQ(layers.size(), 1u) << "its own layer, made smaller";
+    EXPECT_EQ(layers[0].stream, 1u);
+    EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 720}));
+    EXPECT_EQ(small_.player->stream(), 1u);
+}
+
+TEST_F(SimulcastPipelineTest, EachViewerPlaysTheLayerItTakes) {
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(large_.session->set_presence(kAnyScreen));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(large_.play());
+    ASSERT_TRUE(small_.play());
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 720 && large_.last_height() == 800;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    // Two layers: the pictures as they come, and 720 lines.
+    const std::vector<LayerStats> layers = publisher_.load()->stats();
+    ASSERT_EQ(layers.size(), 2u);
+    EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 0}));
+    EXPECT_EQ(layers[1].plan, (LayerPlan{Codec::AV1, 720}));
+    EXPECT_EQ(small_.player->stream(), layers[1].stream);
+    EXPECT_EQ(large_.player->stream(), layers[0].stream);
+    EXPECT_GE(small_.player->stats().layer_switches, 1u);
+    EXPECT_EQ(source_.limit, 0u) << "the source sends the largest layer's";
+
+    // Pictures go on on both.
+    const uint64_t small_before = small_.pictures;
+    const uint64_t large_before = large_.pictures;
+    ASSERT_TRUE(showing_until([&] {
+        std::scoped_lock lock(small_.mutex, large_.mutex);
+        return small_.pictures > small_before + 5 && large_.pictures > large_before + 5;
+    }));
+
+    // The small one goes: its layer with it, once nobody plays it.
+    small_.stop();
+    ASSERT_TRUE(showing_until([&] { return publisher_.load()->stats().size() == 1; }));
+    EXPECT_EQ(large_.player->stream(), publisher_.load()->stats()[0].stream);
+    const uint64_t before = large_.pictures;
+    ASSERT_TRUE(showing_until([&] {
+        std::lock_guard lock(large_.mutex);
+        return large_.pictures > before + 5;
+    }));
+}
+
+TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(large_.session->set_presence(kAnyScreen));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(large_.play());
+    ASSERT_TRUE(small_.play());
+    ASSERT_TRUE(
+        showing_until([&] { return small_.last_height() == 720 && large_.last_height() == 800; }));
+    const StreamId own = large_.player->stream();
+    const StreamId other = small_.player->stream();
+    StreamDescription other_layer;
+    StreamDescription own_layer;
+    {
+        std::lock_guard lock(large_.mutex);
+        other_layer = large_.layers.at(other);
+        own_layer = large_.layers.at(own);
+    }
+
+    // To the other layer and, once there, straight back: the one let go a
+    // moment ago, maybe subscribed still.
+    large_.player->switch_to(other_layer);
+    ASSERT_TRUE(showing_until([&] { return large_.player->stream() == other; }));
+    large_.player->switch_to(own_layer);
+    ASSERT_TRUE(showing_until([&] { return large_.player->stream() == own; }));
+    const uint64_t before = large_.pictures;
+    ASSERT_TRUE(showing_until([&] {
+        std::lock_guard lock(large_.mutex);
+        return large_.pictures > before + 5 && large_.height == 800;
+    }));
+    // And the other let go of in the end.
+    ASSERT_TRUE(showing_until([&] {
+        const std::vector<PeerId> viewers = sender_->viewers(other);
+        return std::ranges::find(viewers, large_.id) == viewers.end();
+    }));
+    EXPECT_EQ(large_.player->stats().decode_errors, 0u);
+}

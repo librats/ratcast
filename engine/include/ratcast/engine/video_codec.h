@@ -152,6 +152,10 @@ Result<std::unique_ptr<VideoDecoder>> open_video_decoder(const VideoDecoderConfi
 /// software; elsewhere every one there is a decoder for. Found once.
 std::vector<Codec> live_video_decoders();
 
+/// Whether live_video_decoders()' decoder of `codec` is the device's hardware:
+/// Android's are (MediaCodec's); elsewhere FFmpeg's, in software.
+bool decodes_in_hardware(Codec codec);
+
 // ── Logging ─────────────────────────────────────────────────────────────────
 
 /// What the codec libraries print themselves: only fatal errors (the default

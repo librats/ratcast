@@ -160,7 +160,7 @@ final place and shape: stage 0 is a walking skeleton, not a throwaway prototype.
 | **2. Sound** ✅ | audio, A/V sync; latency profiles put off to stages 5 and 6 | L4 ✅ |
 | **3. Standalone library** ✅ | MPEG-TS in and out, `rats://` URLs, a benchmark against librist and SRT, C API | — |
 | **4. Platforms** — in part | GPU paths and hardware codecs; Windows ✅ (its GPU path too), macOS ✅ written (its GPU path and VideoToolbox too), to be tried on a Mac; netsim ✅ | — |
-| **5. Watch together** ✅ | one-to-many: a sender's budget, synchronised playout, forwarding tree, SFU and E2EE; simulcast and cinema put off | L5 ✅ |
+| **5. Watch together** ✅ | one-to-many: a sender's budget, synchronised playout, forwarding tree, SFU and E2EE, simulcast; cinema put off | L5 ✅ |
 | **6. App** ✅ | Qt app MVP, one to one: invites, voice with AEC / NS, screen / window / app-audio share, camera; on Linux first, the other OSes as stage 4 reaches them | — |
 | **7. Conferences** ✅ | text chat, a link that holds, each member heard as loud as the listener sets, active speaker, last-N, grid, settings; moderation, push-to-talk and sounds put off to stage 8 | — |
 | **8. Beyond** | cinema mode, HDR, moderation, push-to-talk, rooms past a mesh, polish | — |
@@ -822,9 +822,9 @@ The main use case: one person streams, many watch. The app (6) and the room (10)
 mesh: whoever shares sends a copy to each viewer, over the path straight to them, and the one
 encoder follows the narrowest of those paths. That holds for a few on a wide uplink. *Done
 when* a share reaches every viewer of a room on an uplink that carries one copy or two, each
-viewer at the quality its own path allows (but for one far narrower than the others: 5.4, put
-off), all of them seeing the same picture at the same moment, and the sharer's voice heard as
-quickly as anyone's.
+viewer at the quality its own path allows (one far narrower than the others too: 5.4), all of
+them seeing the same picture at the same moment, and the sharer's voice heard as quickly as
+anyone's.
 
 - **5.1 A sender's budget across its paths** ✅: the copies to all viewers fit the uplink they
   share. Each viewer's rate controller sees its own path, not the uplink, so a sharer to
@@ -1000,16 +1000,76 @@ quickly as anyone's.
      forwarder has no key). Sealing a 16 KiB frame takes ~30 µs (`bench_session`): 8 Mbit/s
      is 0.2% of a core. Left: who is entitled is who a Call takes for a member — anyone with
      the link, as before; MLS for rooms that want a membership of their own.
-- **5.4 Simulcast** (put off until a measurement asks for it): one weak path no longer pulls
-  everyone down — the share in two layers (the full one and ~720p), each viewer receiving the
-  one its path carries. SVC later where an encoder has it. Put off because the narrow path is
-  mostly the sharer's uplink (5.1, 5.3), not a viewer's downlink, a loss does not lower the rate,
-  rooms are a few, and a second encode on the software codecs costs most where the sharer's CPU
-  is busiest (a game). First measured: a room with one viewer far narrower than the others
-  (`--member-paths`, one `cap-3`). Cheaper ways if that asks for one: the rate set by the others
-  when one path is far below them, the narrow viewer getting what fits; temporal layers from the
-  one encoder. Comes with rooms past a mesh at the latest (7.6, put off to stage 8), where
-  rooms get big.
+- **5.4 Simulcast** ✅: one viewer no longer pulls everyone down — the share in layers, each
+  viewer playing the one its screen, its decoder and its path take. Asked for by a measurement
+  after all: a viewer with a 1080-line screen and a laptop's CPU (i7-8550U, UHD 620) was sent a
+  share of 3456 x 2160 — what the sharer had — and decoded AV1 in software at 11–30 ms a picture
+  and 150–390% CPU, for a screen that shows a quarter of it; the sharer's NVENC took 18–24 ms
+  for each, its size flapping between 2400 and 2160 lines. Nobody knew what the other could
+  show or decode.
+  Done so: a viewer says what it shows of a share (`Presence`): the lines of its largest
+  screen (`screen_lines`, the app's from `QScreen`s, told again as screens come and go) and, for
+  each codec it decodes as it comes (`VideoDecoding`), whether in hardware and how fast, in
+  million pixels a second (`mpixels`) — in software guessed from the threads it has
+  (`guessed_mpixels()`: 30 a thread for AV1 and H.265, 45 for H.264; a laptop's eight decode
+  1080 lines at 60) until the pictures played say better: the slowest tenth of the last frames
+  but keyframes (`VideoPlayerStats::slow_decode_time`), told as it moves by a quarter, at most
+  every ten seconds — up only from pictures that move (twice at most at a time), down only
+  where it decodes near what it is found to manage (small pictures keep its threads idle). On
+  the wire after all an earlier build reads, which reads none of it (`Presence` after the
+  identity, now always written; `Announce` after the codec config): servers need not change.
+  What a viewer can take (`reach_of()`, `simulcast.h`): AV1 first — the most picture for the
+  bits, and decoded well in software at 1080 lines — another codec only where AV1 would not
+  reach as many lines as its screen shows, or 1080; as many lines as its screen shows (the
+  nearest step, 900 lines taking 1080) and its decoder keeps up with at the share's rate with a
+  quarter to spare (`lines_for_decoder()`, `kDecodeRoom`); fewer where its path is held
+  (below). The sender (`SimulcastPublisher`, which a screen share is now, `ScreenShareConfig::
+  layers` = 3) plans up to that many layers for its viewers (`plan_layers()`): one for each
+  codec and lines they take, no more than the share is asked for nor than the pictures have,
+  merged where there are more by what loses the viewers the fewest steps (a step down each,
+  half a step more for another codec), into a layer of no more lines in a codec they all
+  decode; with one layer, one stream held to the least of them. Each layer a `VideoPublisher`
+  on a stream of its own (the share's id, then `kLayerIdStep` apart), announced as a layer of
+  the share (`StreamDescription::simulcast`) — its own subscribers, rate control, relays,
+  forwarder and keys, nothing in libratcast special to it but the word `Layer` (a sender's to
+  a viewer: play this one, `MediaSession::suggest_layer()`) and a peer that connects hearing of
+  a share's layers the smallest first — coded at its lines (its own `SizeAdapter` under them)
+  and in its codec (`VideoPublisher::hold_codec()`); the pictures one source's, fanned out
+  (the largest layer's size asked of the source, a screen drawn smaller by the GPU; the others
+  scaled on the CPU), the last kept for a layer that starts on a still screen. Planned a few
+  times a second and at once as a viewer comes or says something new; each planned layer
+  kept where it is if it can — a change of lines or codec starts its encoder over — then where
+  its viewers play, else started; each viewer told which to play; a layer planned for nobody
+  let go once nobody plays it (2 s), or after 20 s all the same. The viewer (`Call`) plays the
+  layer it is told, or the one it takes itself until it is (`choose_layer()`: the most lines
+  it takes, by a tenth, in a codec it decodes); the player switches to another as it goes
+  (`VideoPlayer::switch_to()`): subscribed at once, the one before played until the new one's
+  first frame — a keyframe — and then let go, the pictures unbroken (both are the source's
+  capture times); a layer withdrawn, another in its place, the share ended only with the last.
+  A recording takes the largest of this side's layers, and a part goes on across the layers
+  watched. The path (`PathCeilings`): a viewer whose path is known to carry less than half what
+  its layer needs while another on it is not known to carry less than twice as much — the
+  layer's rate follows its slowest, so the one pulls the rest down — is held to the lines its
+  path takes (`lines_for_path()`), a layer of its own its rate control steers alone, for a
+  minute; tried again after, held twice as long each time it is found narrow again within two
+  minutes, up to sixteen. Not a narrow uplink: every copy through it carries the same
+  (`SharedUplink`), and none is held. The log says what each viewer takes and why, each plan
+  as it changes, each viewer told, each switch and how long it took, each path held, each
+  speed told. Tested: the planner's rules (`test_simulcast.cpp`: the steps of a screen, a
+  decoder and a path; the log's laptop taking AV1 at 1080; AV1 first and the codec past it; the
+  plans, merged and not, a phone's layer of its own; the layer each plays; a path held, its
+  backoff); the wire (both ways with an earlier build); sessions (a layer suggested, to whom,
+  the smallest first); a share in layers over a loopback (a viewer alone its own layer made
+  smaller; two apart, each its layer, the one switching to its own, the layer let go as its
+  viewer goes); and a call on real nodes (each viewer the layer of what it shows, the share
+  ending once as its layers go). Measured on one host only (`ratcast-send --layers`, a
+  headless `ratcast-recv`: 1080p60 at 60 fps, no stall); the room under netem with a viewer
+  far narrower than the others (`bench/netem.py --room 4 --share --member-paths
+  local,local,cap-3`, `ratcast-room --layers 1` against the default 3) is left to a Linux
+  host. Left: hardware decoding on the desktop (D3D11VA, VideoToolbox, VAAPI; FFmpeg's
+  software today, which the speed says), what is learnt of the decoder kept across runs, the
+  layers below the largest scaled by the GPU, temporal layers (a viewer whose decoder keeps up
+  with half the frame rate).
 
 Closed with every test passing (625; ASan 625, TSan 588), what is left of it small. Left for
 later:
@@ -1024,7 +1084,7 @@ later:
   `Forward` names 64 viewers at most; a share forwarded through a server not yet seen on a real
   path (the server met calls over the internet, but its two ends were on one network); who is
   entitled is who has the link, MLS for rooms that want a membership of their own.
-- 5.4 (simulcast) and 5.5 (cinema, stage 8), put off as above.
+- 5.5 (cinema, stage 8), put off as above; 5.4 (simulcast) done after (above).
 
 ### Stage 6 — App ✅
 
@@ -1564,7 +1624,7 @@ sends one out. Steps are taken in the order the user picks, not their numbers'.
   shown), ringed green while it speaks, as many columns as make the tiles largest; with a share,
   the cameras shown in a column beside it, as before. Not here: made larger — the speaker is
   ringed, the grid stays even; a room's cameras come at one size each, a tile larger only scaled
-  (simulcast, 5.4). Tested: the choice (all when few, the last to speak, the first offered while
+  (simulcast, 5.4, is a share's). Tested: the choice (all when few, the last to speak, the first offered while
   nobody speaks, kept against the silent and through the moment, taken by one heard past it); a
   call on real nodes showing one camera of two — the first offered, kept against one never heard,
   given up to the other as it speaks (received no more), kept while both speak, back as the other
@@ -1581,7 +1641,7 @@ sends one out. Steps are taken in the order the user picks, not their numbers'.
   the ids, so librats changes nothing), before `joined` and any `FrameKey`, named by no peer
   exchange until then and dropped if it does not in a few seconds.
 - **7.6 Rooms past a mesh** (when there are such; put off to stage 8): sound through a server, the top speakers by
-  level (5.6's); simulcast (5.4); Forward's 64.
+  level (5.6's); simulcast (5.4 ✅, a share's: cameras' still at one size); Forward's 64.
 - **7.7 Settings** ✅: a place for what the user sets, laid out for more to come; the
   microphone, the speaker and the camera chosen where the defaults will not do; the window
   kept in the tray.
@@ -1624,8 +1684,8 @@ part, the room's maker sending one out, went with 7.5. Left for later, in stage 
 - 7.5: order — a room's key (a secret in the link, proven before a peer is a member), the
   maker muting a member, sending one out and keeping them out, invites that let in only who has
   one.
-- 7.6: rooms past a mesh — sound through a server, the top speakers by level, simulcast (5.4),
-  more than `Forward`'s 64.
+- 7.6: rooms past a mesh — sound through a server, the top speakers by level, cameras in layers
+  (a share's are, 5.4), more than `Forward`'s 64.
 
 ### Stage 12 — Getting through
 
