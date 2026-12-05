@@ -364,6 +364,29 @@ TEST(JitterBufferTest, SpikesThatStopComingAreLetGo) {
     EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
 }
 
+TEST(JitterBufferTest, OutagesNoDelayHidesHoldNothing) {
+    // The path stops for 3 s at 5 s and again at 25 s, then lets what it held
+    // through at once: frames seconds late, past any delay a sound stream
+    // keeps. Holding 200 ms after them would hide nothing of the next.
+    Simulation sim({.max_delay = 200ms, .memory = 1s});
+    sim.transit = [](FrameNumber n) {
+        const Duration sent = kFrame * static_cast<int64_t>(n);
+        for (const Duration stopped : {5000ms, 25000ms}) {
+            const Duration released = stopped + 3s;
+            if (sent >= stopped && sent < released) {
+                return std::optional<Duration>(released - sent + 30ms);
+            }
+        }
+        return std::optional<Duration>(30ms);
+    };
+    sim.run(40s, 2000);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_EQ(stats.spikes, 2u);
+    EXPECT_EQ(sim.buffer().held(), 0ms);
+    EXPECT_LT(sim.buffer().target(), 60ms);
+    EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
+}
+
 TEST(JitterBufferTest, ADelayLongOverTargetCostsFramesWhereThereIsNoSilence) {
     Simulation sim({.memory = 1s});
     // A burst late by 200 ms, then a steady path without a pause.

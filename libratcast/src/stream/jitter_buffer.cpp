@@ -163,15 +163,20 @@ void JitterBuffer::note_spike(Duration lateness, Timestamp now) {
 }
 
 // Spikes past spike_memory are let go; the height held is what is left, if
-// it is two spikes or more. Whether that changed.
+// it is two spikes or more. One past max_delay is an outage, which no delay
+// hides: it holds nothing, but stays to take in the rest of its late frames.
+// Whether that changed.
 bool JitterBuffer::forget_spikes(Timestamp now) {
     std::erase_if(spikes_,
                   [&](const Spike& spike) { return now - spike.last > config_.spike_memory; });
-    Duration held{};
-    if (spikes_.size() >= 2) {
-        for (const Spike& spike : spikes_) held = std::max(held, spike.height);
-        held += frame_duration_;
+    size_t hideable = 0;
+    Duration highest{};
+    for (const Spike& spike : spikes_) {
+        if (spike.height > config_.max_delay) continue;
+        ++hideable;
+        highest = std::max(highest, spike.height);
     }
+    const Duration held = hideable >= 2 ? highest + frame_duration_ : Duration::zero();
     if (held == held_) return false;
     held_ = held;
     return true;
