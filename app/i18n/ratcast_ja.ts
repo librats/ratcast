@@ -1139,6 +1139,18 @@
         <translation>すぐに反映されます。共有中も同様です。</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>すべての視聴者に同じ画質で</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>全員が同じ1本のストリームをこの解像度で受け取ります。コンピューターが追いつかない場合も同様で、最も遅い回線が全員の鮮明さを決めます。</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>各視聴者はこの解像度までを受け取ります。画面に表示できる解像度とコンピューターが追いつける解像度を超えることはなく、遅い回線はその視聴者だけに影響します。</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>フレームレート</translation>
     </message>

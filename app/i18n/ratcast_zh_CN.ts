@@ -1139,6 +1139,18 @@
         <translation>立即生效，共享过程中也是如此。</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>所有观众画质相同</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>所有人接收同一路此分辨率的视频流，即使电脑跟不上也是如此；最慢的网络决定所有人的清晰度。</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>每位观众最多接收此分辨率：不超过其屏幕能显示、电脑能跟上的程度，慢速网络只影响该观众自己。</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>帧率</translation>
     </message>

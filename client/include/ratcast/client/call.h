@@ -446,6 +446,10 @@ public:
     /// (VideoPublisher::set_size()). Fails with InvalidArgument for no video
     /// stream so published.
     Result<void> set_video_size(StreamId stream, uint32_t max_lines, bool adapt);
+    /// Send the share in layers `stream` in at most `layers` from now on
+    /// (SimulcastPublisher::set_most_layers(): 1, one for everyone). Fails
+    /// with InvalidArgument for no share in layers so published.
+    Result<void> set_video_layers(StreamId stream, size_t layers);
     /// Stop the source and withdraw the stream.
     void unpublish(StreamId stream);
     /// Every stream published, by id: each layer of a share sent in layers.

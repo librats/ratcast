@@ -256,7 +256,8 @@ SimulcastPublisher::SimulcastPublisher(MediaSession& session, SimulcastConfig co
       clock_(clock),
       slots_(kMostLayers),
       asked_lines_(config_.video.max_lines),
-      asked_adapt_(config_.video.adapt_size) {}
+      asked_adapt_(config_.video.adapt_size),
+      most_layers_(std::max<size_t>(config_.most_layers, 1)) {}
 
 SimulcastPublisher::~SimulcastPublisher() { stop(); }
 
@@ -366,6 +367,14 @@ void SimulcastPublisher::set_size(uint32_t max_lines, bool adapt) {
     viewers_changed();
 }
 
+void SimulcastPublisher::set_most_layers(size_t layers) {
+    {
+        std::lock_guard lock(mutex_);
+        most_layers_ = std::clamp<size_t>(layers, 1, kMostLayers);
+    }
+    viewers_changed();
+}
+
 void SimulcastPublisher::viewers_changed() {
     {
         std::lock_guard lock(wake_mutex_);
@@ -390,11 +399,12 @@ std::vector<LayerStats> SimulcastPublisher::stats() const {
             told_, [&](const auto& told) { return told.second == layer->stream; }));
         std::vector<LayerViewer> told;
         for (const auto& [viewer, stream] : told_) {
-            if (stream != layer->stream) continue;
-            const auto reach = reach_.find(viewer);
+            // Those it was planned for: none in one for everyone.
             const auto why = why_.find(viewer);
-            told.push_back({viewer, reach != reach_.end() ? reach->second : ViewerReach{},
-                            why != why_.end() ? why->second : std::string()});
+            if (stream != layer->stream || why == why_.end()) continue;
+            const auto reach = reach_.find(viewer);
+            told.push_back(
+                {viewer, reach != reach_.end() ? reach->second : ViewerReach{}, why->second});
         }
         stats.push_back(
             {layer->stream, layer->plan, viewers, std::move(told), layer->publisher.stats()});
@@ -527,10 +537,12 @@ void SimulcastPublisher::plan() {
     std::vector<Codec> unusable;
     uint32_t asked_lines = 0;
     bool asked_adapt = false;
+    size_t allowed = 1;
     {
         std::lock_guard lock(mutex_);
         asked_lines = asked_lines_;
         asked_adapt = asked_adapt_;
+        allowed = most_layers_;
         for (size_t slot = 0; slot < slots_.size(); ++slot) {
             if (!slots_[slot]) continue;
             current.push_back({slot,
@@ -556,9 +568,12 @@ void SimulcastPublisher::plan() {
     }
     if (codecs.empty()) codecs.push_back(config_.video.encoder.codec);
     const bool following = config_.video.follow_viewers && config_.video.encoder.encoder.empty();
-    const size_t allowed = std::min(config_.most_layers, kMostLayers);
     const size_t most_layers =
         following && allowed > failed_layers_ ? std::max<size_t>(allowed - failed_layers_, 1) : 1;
+    // One layer: one stream for everyone, as asked — what each can take
+    // holds it to nothing — in a codec they all decode, as one VideoPublisher
+    // codes it.
+    const bool per_viewer = following && most_layers > 1;
 
     // The viewers, each where it plays now: the layer it was told, if it
     // plays it among others (moving), else the first.
@@ -579,7 +594,7 @@ void SimulcastPublisher::plan() {
 
     // A viewer whose path is far narrower than another's on its layer is
     // held to fewer lines: a layer of its own, which its path steers alone.
-    if (following && most_layers > 1) {
+    if (per_viewer) {
         // Judged at the lines each layer is planned at: those it is sent at
         // now are what the narrow path brought it down to.
         const uint32_t full_lines = source_lines_ != 0 ? source_lines_ : sent_lines;
@@ -613,7 +628,7 @@ void SimulcastPublisher::plan() {
     // pictures have.
     const uint32_t most_lines = fewer_lines(asked_lines, source_lines_);
     std::vector<SimulcastViewer> wants;
-    if (following) {
+    if (per_viewer) {
         for (const PeerId& viewer : viewers) {
             const std::optional<Presence> presence = session_.presence(viewer);
             SimulcastViewer& want = wants.emplace_back();
@@ -637,9 +652,27 @@ void SimulcastPublisher::plan() {
             why_[viewer] = std::move(because);
         }
     }
-    const SimulcastPlan plan =
-        plan_layers(wants, most_layers, asked_lines, source_lines,
-                    following ? codecs.front() : config_.video.encoder.codec);
+    SimulcastPlan plan = plan_layers(wants, most_layers, asked_lines, source_lines,
+                                     following ? codecs.front() : config_.video.encoder.codec);
+    if (!per_viewer) {
+        // Everyone on the one, nobody planned for.
+        plan.layer_of.assign(viewers.size(), 0);
+        if (following) {
+            std::vector<std::vector<Codec>> decodes;
+            for (const PeerId& viewer : viewers) {
+                const std::optional<Presence> presence = session_.presence(viewer);
+                if (!presence || presence->decodes.empty()) continue;
+                std::vector<Codec>& codecs_of = decodes.emplace_back();
+                for (const VideoDecoding& decoding : presence->decodes)
+                    codecs_of.push_back(decoding.codec);
+            }
+            plan.layers.front().codec =
+                codec_for_viewers(config_.video.encoder.codec, decodes, unusable);
+        }
+        std::lock_guard lock(mutex_);
+        reach_.clear();
+        why_.clear();
+    }
 
     // Each planned layer in a slot: where it is already, else where most of
     // its viewers play now (it changes under them), else a new one.

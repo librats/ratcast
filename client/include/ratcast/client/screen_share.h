@@ -66,7 +66,9 @@ struct ScreenShareConfig {
     uint32_t max_lines = 0;
     bool adapt_size = true;
     /// The most layers the pictures go in at once (SimulcastConfig::
-    /// most_layers); 1: one stream for all, held to the least of them.
+    /// most_layers); 1: one stream for everyone, at `max_lines` whatever
+    /// their screens and computers, in a codec they all decode.
+    /// set_screen_share_layers() changes it as it goes.
     size_t layers = 3;
     uint32_t audio_bitrate = 128'000;
     /// How long a frame is worth delivering.
@@ -108,6 +110,11 @@ Result<void> switch_screen_share(Call& call, ScreenShareSources sources);
 /// with `adapt` at fewer as needed, from now on (ScreenShareConfig::max_lines,
 /// adapt_size). Fails with InvalidArgument when nothing is shared.
 Result<void> set_screen_share_size(Call& call, uint32_t max_lines, bool adapt);
+
+/// The pictures shared on `call` sent in at most `layers` from now on
+/// (ScreenShareConfig::layers; 1, one for everyone). Fails with
+/// InvalidArgument when nothing is shared.
+Result<void> set_screen_share_layers(Call& call, size_t layers);
 
 /// Stop sharing on `call`: the pictures and the sound withdrawn.
 void unpublish_screen_share(Call& call);

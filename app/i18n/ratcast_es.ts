@@ -1139,6 +1139,18 @@
         <translation>Se aplica al instante, también mientras compartes.</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>Igual para todos los espectadores</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>Todos reciben una sola transmisión, con esta resolución, aunque su ordenador no dé abasto; la conexión más lenta fija la nitidez para todos.</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>Cada espectador recibe hasta esta resolución: no más de la que muestra su pantalla y aguanta su ordenador, y una conexión lenta solo frena a su propio espectador.</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>Fotogramas por segundo</translation>
     </message>

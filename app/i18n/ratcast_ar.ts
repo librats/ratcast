@@ -1139,6 +1139,18 @@
         <translation>يسري فورًا، حتى أثناء المشاركة.</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>نفس الجودة لكل المشاهدين</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>يحصل الجميع على بث واحد بهذه الدقة، حتى إن لم يواكب حاسوبهم؛ والاتصال الأبطأ يحدد الوضوح للجميع.</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>يحصل كل مشاهد على هذه الدقة كحد أقصى: لا أكثر مما تعرضه شاشته ويواكبه حاسوبه، والاتصال البطيء لا يعيق إلا مشاهده.</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>معدل الإطارات</translation>
     </message>

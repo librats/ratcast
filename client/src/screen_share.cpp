@@ -94,6 +94,10 @@ Result<void> set_screen_share_size(Call& call, uint32_t max_lines, bool adapt) {
     return call.set_video_size(kScreenStream, max_lines, adapt);
 }
 
+Result<void> set_screen_share_layers(Call& call, size_t layers) {
+    return call.set_video_layers(kScreenStream, layers);
+}
+
 void unpublish_screen_share(Call& call) {
     call.unpublish(kScreenStream);
     call.unpublish(kScreenSoundStream);

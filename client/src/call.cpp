@@ -171,6 +171,7 @@ struct Call::Published {
         return fail(Errc::InvalidArgument);
     }
     virtual Result<void> set_size(uint32_t, bool) { return fail(Errc::InvalidArgument); }
+    virtual Result<void> set_layers(size_t) { return fail(Errc::InvalidArgument); }
     /// Whether it sends `stream` beside the one it is published under: a
     /// layer of its share.
     virtual bool owns(StreamId) const { return false; }
@@ -274,6 +275,14 @@ struct Call::PublishedAs final : Published {
             return {};
         } else {
             return Published::set_size(max_lines, adapt);
+        }
+    }
+    Result<void> set_layers(size_t layers) override {
+        if constexpr (kLayered) {
+            publisher.set_most_layers(layers);
+            return {};
+        } else {
+            return Published::set_layers(layers);
         }
     }
     bool owns(StreamId stream) const override {
@@ -887,6 +896,17 @@ Result<void> Call::set_video_size(StreamId stream, uint32_t max_lines, bool adap
         published = it->second;
     }
     return published->set_size(max_lines, adapt);
+}
+
+Result<void> Call::set_video_layers(StreamId stream, size_t layers) {
+    std::shared_ptr<Published> published;
+    {
+        std::lock_guard lock(publishing_);
+        const auto it = published_.find(stream);
+        if (it == published_.end()) return fail(Errc::InvalidArgument);
+        published = it->second;
+    }
+    return published->set_layers(layers);
 }
 
 void Call::unpublish(StreamId stream) {

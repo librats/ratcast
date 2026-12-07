@@ -1139,6 +1139,18 @@
         <translation>तुरंत लागू होता है, शेयर करते समय भी।</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>सभी दर्शकों के लिए एक जैसा</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>सभी को इसी रिज़ॉल्यूशन पर एक ही स्ट्रीम मिलती है, भले ही उनका कंप्यूटर साथ न दे पाए; सबसे धीमा कनेक्शन सबके लिए स्पष्टता तय करता है।</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>हर दर्शक को अधिकतम यही रिज़ॉल्यूशन मिलता है: उसकी स्क्रीन जितना दिखा सके और कंप्यूटर जितना संभाल सके, उससे ज़्यादा नहीं, और धीमा कनेक्शन सिर्फ़ अपने दर्शक को ही रोकता है।</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>फ़्रेम रेट</translation>
     </message>

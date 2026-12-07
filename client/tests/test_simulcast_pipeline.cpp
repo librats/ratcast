@@ -275,6 +275,42 @@ TEST_F(SimulcastPipelineTest, EachViewerPlaysTheLayerItTakes) {
     }));
 }
 
+TEST_F(SimulcastPipelineTest, OneForEveryoneIsTheSameWhateverTheyTakeAndCanGoBackToLayers) {
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(large_.session->set_presence(kAnyScreen));
+    publisher_.load()->set_most_layers(1);
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(large_.play());
+    ASSERT_TRUE(small_.play());
+    // Both the pictures as they come: the small screen holds nobody to less.
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 800 && large_.last_height() == 800 &&
+               publisher_.load()->stats().size() == 1;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    std::vector<LayerStats> layers = publisher_.load()->stats();
+    EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 0}));
+    EXPECT_EQ(layers[0].viewers, 2u);
+    EXPECT_TRUE(layers[0].told.empty()) << "planned for nobody";
+
+    // In layers as it goes: the small one its own.
+    publisher_.load()->set_most_layers(3);
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 720 && large_.last_height() == 800;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    ASSERT_EQ(publisher_.load()->stats().size(), 2u);
+
+    // And back to one, on the layer most play: the other let go.
+    publisher_.load()->set_most_layers(1);
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 800 && publisher_.load()->stats().size() == 1;
+    })) << "small "
+        << small_.last_height();
+    EXPECT_EQ(small_.player->stream(), large_.player->stream());
+}
+
 TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {
     ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
     ASSERT_TRUE(large_.session->set_presence(kAnyScreen));

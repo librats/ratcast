@@ -1139,6 +1139,18 @@
         <translation>Hemen geçerli olur, paylaşım sırasında da.</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>Tüm izleyiciler için aynı</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>Herkes bu çözünürlükte tek bir yayın alır, bilgisayarı yetişemese bile; en yavaş bağlantı herkes için netliği belirler.</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>Her izleyici en fazla bu çözünürlüğü alır: ekranının gösterdiğinden ve bilgisayarının yetişebildiğinden fazlasını değil; yavaş bir bağlantı yalnızca kendi izleyicisini geride tutar.</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>Kare hızı</translation>
     </message>

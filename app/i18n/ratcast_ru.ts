@@ -1139,6 +1139,18 @@
         <translation>Применяется сразу, в том числе во время показа.</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>Одинаково для всех зрителей</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>Все получают один поток в этом разрешении, даже если их компьютер не справляется; самая медленная связь задаёт чёткость для всех.</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>Каждый зритель получает не больше этого разрешения: не выше, чем показывает его экран и тянет его компьютер, а медленная связь сдерживает только своего зрителя.</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>Частота кадров</translation>
     </message>

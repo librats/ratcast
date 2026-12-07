@@ -1139,6 +1139,18 @@
         <translation>바로 적용되며, 공유 중에도 마찬가지입니다.</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>모든 시청자에게 동일하게</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>모두가 이 해상도의 스트림 하나를 받으며, 컴퓨터가 따라가지 못해도 마찬가지입니다. 가장 느린 연결이 모두의 선명도를 정합니다.</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>각 시청자는 이 해상도까지 받습니다. 화면이 보여 주고 컴퓨터가 따라갈 수 있는 만큼을 넘지 않으며, 느린 연결은 그 시청자에게만 영향을 줍니다.</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>프레임 속도</translation>
     </message>

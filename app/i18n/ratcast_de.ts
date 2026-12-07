@@ -1139,6 +1139,18 @@
         <translation>Gilt sofort, auch während des Teilens.</translation>
     </message>
     <message>
+        <source>The same for every viewer</source>
+        <translation>Für alle Zuschauer gleich</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
+        <translation>Alle erhalten einen Stream in dieser Auflösung, auch wenn ihr Computer nicht mithält; die langsamste Verbindung bestimmt die Schärfe für alle.</translation>
+    </message>
+    <message>
+        <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>
+        <translation>Jeder Zuschauer erhält bis zu dieser Auflösung: nicht mehr, als sein Bildschirm zeigt und sein Computer schafft, und eine langsame Verbindung bremst nur ihren eigenen Zuschauer.</translation>
+    </message>
+    <message>
         <source>Frame rate</source>
         <translation>Bildrate</translation>
     </message>

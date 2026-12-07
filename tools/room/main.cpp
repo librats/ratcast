@@ -45,7 +45,7 @@ constexpr const char* kUsage = R"(usage: ratcast-room [rats://HOST:PORT | rats:/
   --share              share the test pattern as a screen, as the app shares one
   --layers N           the share in up to N layers, each viewer sent what its screen,
                        decoder and path take (default 3, as the app; 1: one stream,
-                       held to what the least of the viewers takes)
+                       the same for all, in a codec they all decode)
   --apart              play the share as soon as it can be, not when the others do
   --no-relay           send every copy of what is shared from here, whatever the
                        uplink carries; by default viewers pass it on to others
