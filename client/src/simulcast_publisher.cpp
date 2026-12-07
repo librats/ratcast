@@ -609,13 +609,15 @@ void SimulcastPublisher::plan() {
         }
     }
 
-    // What each can take.
+    // What each can take, of a share sent at no more than is asked and the
+    // pictures have.
+    const uint32_t most_lines = fewer_lines(asked_lines, source_lines_);
     std::vector<SimulcastViewer> wants;
     if (following) {
         for (const PeerId& viewer : viewers) {
             const std::optional<Presence> presence = session_.presence(viewer);
             SimulcastViewer& want = wants.emplace_back();
-            want.reach = presence ? reach_of(*presence, codecs, frame_rate, aspect)
+            want.reach = presence ? reach_of(*presence, codecs, frame_rate, aspect, most_lines)
                                   : ViewerReach{codecs.front(), 0};
             const uint32_t held = ceilings_.lines(viewer, now);
             want.reach.lines = fewer_lines(want.reach.lines, held);

@@ -102,6 +102,39 @@ TEST(Simulcast, AV1FirstWhereItReachesTheScreen) {
     EXPECT_EQ(reach_of(slow, kCodecs, 60, kWide), (ViewerReach{Codec::H264, 1080}));
 }
 
+TEST(Simulcast, NoOtherCodecForLinesTheShareIsNeverSentAt) {
+    // Four threads, as guessed: AV1 keeps up with 720 lines at 60, H.264 with
+    // 1080.
+    const Presence slow{.decodes = {{Codec::AV1, false, guessed_mpixels(Codec::AV1, 4)},
+                                    {Codec::H264, false, guessed_mpixels(Codec::H264, 4)}},
+                        .screen_lines = 2160};
+    EXPECT_EQ(reach_of(slow, kCodecs, 60, kWide), (ViewerReach{Codec::H264, 1080}));
+    // A share sent at 720 lines at most, as asked or as its pictures have:
+    // AV1 is enough.
+    EXPECT_EQ(reach_of(slow, kCodecs, 60, kWide, 720), (ViewerReach{Codec::AV1, 720}));
+    // At 1080, AV1 would not keep up: H.264 still.
+    EXPECT_EQ(reach_of(slow, kCodecs, 60, kWide, 1080), (ViewerReach{Codec::H264, 1080}));
+    // What it can take is what it can, whatever the share is sent at.
+    const Presence fast{.decodes = {{Codec::AV1, false, guessed_mpixels(Codec::AV1, 16)}},
+                        .screen_lines = 2160};
+    EXPECT_EQ(reach_of(fast, kCodecs, 60, kWide, 720), (ViewerReach{Codec::AV1, 1440}));
+}
+
+TEST(Simulcast, AShareHeldTo720IsOneLayerForAWeakAndAStrongComputer) {
+    const auto guessed = [](unsigned threads) {
+        return Presence{.decodes = {{Codec::AV1, false, guessed_mpixels(Codec::AV1, threads)},
+                                    {Codec::H264, false, guessed_mpixels(Codec::H264, threads)}},
+                        .screen_lines = 2160};
+    };
+    std::vector<SimulcastViewer> viewers;
+    for (const unsigned threads : {4u, 8u}) {
+        viewers.push_back(
+            {reach_of(guessed(threads), kCodecs, 60, kWide, 720), {Codec::AV1, Codec::H264}});
+    }
+    const SimulcastPlan plan = plan_layers(viewers, 3, 720, 2160, Codec::AV1);
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 720}}));
+}
+
 TEST(Simulcast, APhoneTakesWhatItsHardwareDecodes) {
     const Presence phone{.decodes = {{Codec::H265, true, 0}, {Codec::H264, true, 0}},
                          .screen_lines = 1080};

@@ -129,7 +129,7 @@ std::vector<VideoDecoding> live_decodings() {
 
 /// What a viewer that says `own` of itself takes of a share offered in
 /// `layers` (not empty), as its sender would plan it: at the largest layer's
-/// shape and frame rate.
+/// shape and frame rate, and no more lines than it has.
 ViewerReach reach_among(const Presence& own, std::span<const StreamDescription> layers) {
     const auto largest = std::ranges::max_element(layers, {}, &lines_of);
     const VideoFormat* format = largest->video();
@@ -140,7 +140,7 @@ ViewerReach reach_among(const Presence& own, std::span<const StreamDescription> 
                               ? double(std::max(format->width, format->height)) / lines_of(*largest)
                               : 16.0 / 9;
     const Codec codecs[] = {Codec::AV1, Codec::H265, Codec::H264};
-    return reach_of(own, codecs, rate, aspect);
+    return reach_of(own, codecs, rate, aspect, lines_of(*largest));
 }
 
 /// How often the decoder's speed is looked at as the pictures play, and

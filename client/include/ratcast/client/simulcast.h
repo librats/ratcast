@@ -91,14 +91,18 @@ struct ViewerReach {
 
 /// What `viewer` can take of a share coded in one of `codecs` — the sender's,
 /// best first, those it has an encoder for — at `frame_rate`, shaped
-/// `aspect`: the first of them it decodes fast enough for as many lines as
-/// its screen shows (lines_for_screen()), or 1080 where it shows more or did
-/// not say; else the one it decodes the most lines of, the first of those
-/// alike. A viewer that says nothing of what it decodes takes the first, as
-/// many lines as its screen shows; one that decodes none of them too (it
-/// plays nothing whatever is sent).
+/// `aspect`, sent at no more than `most_lines` (what is asked of the share
+/// and what its pictures have; 0 none): the first of them it decodes fast
+/// enough for as many lines as its screen shows (lines_for_screen()), or 1080
+/// where it shows more or did not say — no more than the share is sent at:
+/// another codec for lines it never gets would be a layer more for nothing;
+/// else the one it decodes the most lines of, the first of those alike. The
+/// lines are what it can take, whatever the share is sent at. A viewer that
+/// says nothing of what it decodes takes the first, as many lines as its
+/// screen shows; one that decodes none of them too (it plays nothing
+/// whatever is sent).
 ViewerReach reach_of(const Presence& viewer, std::span<const Codec> codecs, uint32_t frame_rate,
-                     double aspect);
+                     double aspect, uint32_t most_lines = 0);
 
 /// A viewer as the planner sees it.
 struct SimulcastViewer {

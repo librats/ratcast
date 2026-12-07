@@ -80,11 +80,11 @@ uint32_t guessed_mpixels(Codec codec, unsigned threads) noexcept {
 }
 
 ViewerReach reach_of(const Presence& viewer, std::span<const Codec> codecs, uint32_t frame_rate,
-                     double aspect) {
+                     double aspect, uint32_t most_lines) {
     const uint32_t screen = lines_for_screen(viewer.screen_lines);
     const Codec first = codecs.empty() ? Codec::AV1 : codecs.front();
     if (viewer.decodes.empty()) return {first, screen};
-    const uint32_t enough = std::min(as_limit(screen), kEnoughLines);
+    const uint32_t enough = std::min({as_limit(screen), kEnoughLines, as_limit(most_lines)});
     std::optional<ViewerReach> best;
     for (const Codec codec : codecs) {
         const VideoDecoding* decoding = viewer.decoding(codec);
