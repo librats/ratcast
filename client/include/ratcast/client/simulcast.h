@@ -30,6 +30,10 @@
  * in a codec the GPU codes (EncoderLimits). A viewer that has not been told
  * yet chooses for itself the same way (choose_layer()).
  *
+ * How fast a viewer decodes is guessed at first (guessed_mpixels()), then
+ * told as it is found playing (DecoderSpeed): faster as it keeps up, slower
+ * at once where it falls behind.
+ *
  * Sizes are lines, as video sizes are named — the shorter side — in the
  * steps SizeAdapter goes through (2160, 1440, 1080, 720); 0 is as the
  * pictures come, no fewer. Pure logic: the publisher's planner and the
@@ -229,6 +233,49 @@ private:
         Duration held{};  ///< how long it was held, the last time
     };
     std::map<PeerId, Held> held_;
+};
+
+/// How fast a viewer's software decoder of one codec is told to be
+/// (VideoDecoding::mpixels), from what it is seen to do as the pictures play.
+///
+/// Faster than said where the slow pictures decode fast: by the time nine in
+/// ten of them take, judged only of pictures that move (twenty a second or
+/// more), and no more than twice what was said at a time. Slower where it
+/// decodes near what it is found to manage: small pictures keep its threads
+/// idle and say less of it than it has. No more often than every ten seconds.
+///
+/// A screen's pictures that hardly change decode in next to no time, and say
+/// more of the decoder than it has once they move. So where it falls behind
+/// — busy most of the time, its frames overflowing as they wait, or busy
+/// all of it — what it manages (what it decodes in a second of decoding) is
+/// told at once, and it is held to that for a while: a minute, then twice
+/// as long each time it falls behind again within two minutes of being let
+/// go, up to sixteen (as PathCeilings holds a path).
+class DecoderSpeed {
+public:
+    /// What the player was seen to do over a few seconds.
+    struct Look {
+        uint32_t width = 0;  ///< of its pictures, now
+        uint32_t height = 0;
+        Duration over{};           ///< the time looked at
+        uint64_t pictures = 0;     ///< decoded and handed on over it
+        Duration decoding{};       ///< spent decoding over it
+        Duration slow{};           ///< nine in ten frames decode within; 0: not known yet
+        bool fell_behind = false;  ///< its frames overflowed as they waited, over it
+    };
+
+    /// What to tell in place of `said` (0: not said) at `now`, if anything.
+    std::optional<uint32_t> look(const Look& look, uint32_t said, Timestamp now);
+    /// What it is held to at `now`, since it fell behind; 0: nothing.
+    uint32_t ceiling(Timestamp now) const noexcept;
+
+private:
+    void hold(uint32_t mpixels, Timestamp now);
+
+    std::optional<Timestamp> told_at_;
+    uint32_t ceiling_ = 0;
+    Timestamp until_{};
+    Duration held_{};  ///< how long it was held, the last time
 };
 
 }  // namespace ratcast

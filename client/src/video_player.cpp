@@ -123,6 +123,7 @@ void VideoPlayer::push(EncodedFrame frame) {
         std::lock_guard lock(stats_mutex_);
         ++stats_.frames;
         stats_.dropped += dropped;
+        if (overflow) ++stats_.fell_behind;
         if (switched) {
             ++stats_.layer_switches;
             stats_.layer = id;

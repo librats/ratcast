@@ -1,5 +1,6 @@
 // What a share is sent in for the viewers it has: what each can take, the
-// layers planned for them, the one each plays, and paths held to fewer lines.
+// layers planned for them, the one each plays, paths held to fewer lines,
+// and how fast a viewer's decoder is told to be.
 
 #include "ratcast/client/simulcast.h"
 
@@ -387,7 +388,6 @@ TEST(PathCeilings, APathIsNarrowBesideOthersThatCarryTwiceAsMuch) {
 
 TEST(PathCeilings, AViewerIsHeldToWhatItsPathTakesOfTheLinesPlanned) {
     using Others = std::vector<std::optional<uint64_t>>;
-    constexpr double kWide = 16.0 / 9;
     // A 4K layer needs 22.6 Mbit/s; 3 Mbit/s takes 720 lines (4.4 at 60%).
     EXPECT_EQ(PathCeilings::ceiling(3'000'000, Others{30'000'000}, 2160, 60, kWide, 8'000'000),
               720u);
@@ -437,4 +437,106 @@ TEST(PathCeilings, AViewerIsHeldSixteenMinutesAtMost) {
     EXPECT_EQ(*ceilings.until(vasya) - now, 16min);
     ceilings.forget(vasya);
     EXPECT_EQ(ceilings.until(vasya), std::nullopt);
+}
+
+// ── How fast a decoder is told to be ────────────────────────────────────────
+
+namespace {
+
+/// Five seconds of `width` x `height` pictures, `rate` a second, each taking
+/// `each` to decode and nine in ten no more than `slow`.
+DecoderSpeed::Look look_at(double rate, Duration each, Duration slow, bool fell_behind = false,
+                           uint32_t width = 1920, uint32_t height = 1080) {
+    const auto pictures = uint64_t(rate * 5);
+    return {.width = width,
+            .height = height,
+            .over = 5s,
+            .pictures = pictures,
+            .decoding = each * int64_t(pictures),
+            .slow = slow,
+            .fell_behind = fell_behind};
+}
+
+}  // namespace
+
+TEST(DecoderSpeed, AFastDecoderIsToldFasterTwiceAtMostAndNoMoreOftenThanEveryTenSeconds) {
+    DecoderSpeed speed;
+    const Timestamp start{100s};
+    // 1080 lines in 3 ms: 691 Mpx/s.
+    const DecoderSpeed::Look fast = look_at(60, 2ms, 3ms);
+    EXPECT_EQ(speed.look(fast, 240, start), 480u) << "twice what was said at most";
+    EXPECT_EQ(speed.look(fast, 480, start + 5s), std::nullopt) << "told a moment ago";
+    EXPECT_EQ(speed.look(fast, 480, start + 10s), 691u);
+    EXPECT_EQ(speed.look(fast, 691, start + 20s), std::nullopt) << "nothing new";
+}
+
+TEST(DecoderSpeed, PicturesThatHardlyMoveSayNothingOfItsSpeed) {
+    DecoderSpeed speed;
+    const Timestamp start{100s};
+    EXPECT_EQ(speed.look(look_at(5, 1ms, 1ms), 240, start), std::nullopt) << "too few";
+    EXPECT_EQ(speed.look(look_at(15, 1ms, 1ms), 240, start), std::nullopt)
+        << "enough, but too few a second to judge it faster by";
+    EXPECT_EQ(speed.look(look_at(60, 1ms, 0ms), 240, start), std::nullopt) << "not timed yet";
+}
+
+TEST(DecoderSpeed, SlowerIsToldOnlyWhereItDecodesNearWhatItIsFoundToManage) {
+    DecoderSpeed speed;
+    const Timestamp start{100s};
+    // Small pictures keep its threads idle: 640 x 360 in 5 ms says 46 Mpx/s
+    // of a decoder that decodes 7 a second of them.
+    EXPECT_EQ(speed.look(look_at(30, 3ms, 5ms, false, 640, 360), 240, start), std::nullopt);
+    // 1080 lines at 60 in 20 ms or less: 103 Mpx/s, and 124 decoded.
+    EXPECT_EQ(speed.look(look_at(60, 12ms, 20ms), 240, start), 103u);
+}
+
+TEST(DecoderSpeed, ADecoderThatFallsBehindIsToldAtOnceWhatItManagesAndHeldToIt) {
+    DecoderSpeed speed;
+    const Timestamp start{100s};
+    // A still screen said it fast…
+    ASSERT_EQ(speed.look(look_at(60, 1ms, 1ms), 480, start), 960u);
+    // …then the pictures moved: 8 a second shown, 100 ms each, its frames
+    // overflowing — told at once, however lately it was told before, and
+    // however few pictures there were to time.
+    const std::optional<uint32_t> managed =
+        speed.look(look_at(8, 100ms, 0ms, true), 960, start + 5s);
+    EXPECT_EQ(managed, 20u) << "2 Mpx in 100 ms";
+    EXPECT_EQ(speed.ceiling(start + 5s), 20u);
+    // Fast again on still pictures: held to what it managed for a minute…
+    const DecoderSpeed::Look still = look_at(60, 1ms, 3ms);
+    EXPECT_EQ(speed.look(still, 20, start + 20s), std::nullopt);
+    EXPECT_EQ(speed.look(still, 20, start + 64s), std::nullopt);
+    // …then let go: twice at a time again.
+    EXPECT_EQ(speed.ceiling(start + 65s), 0u);
+    EXPECT_EQ(speed.look(still, 20, start + 65s), 40u);
+}
+
+TEST(DecoderSpeed, ABurstAfterTheNetworkHeldFramesUpIsNoFallingBehind) {
+    DecoderSpeed speed;
+    const Timestamp start{100s};
+    // Its frames overflowed, but it was at work a tenth of the time.
+    EXPECT_EQ(speed.look(look_at(60, 1600us, 2ms, true), 960, start), std::nullopt);
+    EXPECT_EQ(speed.ceiling(start), 0u);
+}
+
+TEST(DecoderSpeed, AtWorkAllTheTimeIsBehindWhateverItsFramesDid) {
+    DecoderSpeed speed;
+    // 30 a second, 31.6 ms each: 95% of the time, 66 Mpx/s.
+    EXPECT_EQ(speed.look(look_at(30, 31600us, 33ms), 240, Timestamp{100s}), 65u);
+    EXPECT_EQ(speed.ceiling(Timestamp{100s}), 65u);
+}
+
+TEST(DecoderSpeed, ADecoderIsHeldLongerEachTimeItFallsBehindAgain) {
+    DecoderSpeed speed;
+    const Timestamp start{100s};
+    const DecoderSpeed::Look behind = look_at(8, 100ms, 0ms, true);
+    (void)speed.look(behind, 960, start);
+    EXPECT_NE(speed.ceiling(start + 59s), 0u);
+    EXPECT_EQ(speed.ceiling(start + 60s), 0u);
+    // Behind again soon after being let go: two minutes.
+    (void)speed.look(behind, 40, start + 70s);
+    EXPECT_NE(speed.ceiling(start + 70s + 119s), 0u);
+    EXPECT_EQ(speed.ceiling(start + 70s + 120s), 0u);
+    // Long after: a minute again.
+    (void)speed.look(behind, 40, start + 70s + 120s + 10min);
+    EXPECT_EQ(speed.ceiling(start + 70s + 120s + 10min + 60s), 0u);
 }

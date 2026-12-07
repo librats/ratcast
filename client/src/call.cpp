@@ -143,14 +143,9 @@ ViewerReach reach_among(const Presence& own, std::span<const StreamDescription> 
     return reach_of(own, codecs, rate, aspect, lines_of(*largest));
 }
 
-/// How often the decoder's speed is looked at as the pictures play, and
-/// how often it may be told at most: each told changes what senders plan.
+/// How often the decoder's speed is looked at as the pictures play
+/// (DecoderSpeed: what is told of it, and how often).
 constexpr Duration kMeasureEvery = std::chrono::seconds(5);
-constexpr Duration kSpeedToldEvery = std::chrono::seconds(10);
-/// What the decoder's speed must move by to be told: a quarter.
-constexpr double kSpeedNews = 0.25;
-/// Frames played over a look for it to say anything of the decoder.
-constexpr uint64_t kMeasuredFrames = 60;
 
 }  // namespace
 
@@ -1441,53 +1436,58 @@ void Call::measure_decoder(const VideoPlayerStats& stats, const StreamDescriptio
                            uint64_t player, Timestamp now) {
     std::unique_lock measuring(measuring_);
     const Duration over = now - std::exchange(looked_at_, now);
-    // Another player's count is no start for this one's: its first look.
-    const bool same_player = std::exchange(measured_player_, player) == player;
-    const uint64_t frames = stats.pictures - std::exchange(measured_frames_, stats.pictures);
-    if (!same_player || over <= Duration::zero() || over > 4 * kMeasureEvery ||
-        frames < kMeasuredFrames || stats.slow_decode_time <= Duration::zero() ||
-        stats.width == 0) {
-        return;  // the first look, or after a pause, or too little to judge by
+    // Counts of other pictures — another player's, another layer's, in
+    // another codec or at another size — are no start for these: their first
+    // look. Mixed, they would judge these by what the others took.
+    const MeasuredPictures these{.player = player,
+                                 .layer = stats.layer,
+                                 .codec = layer.codec,
+                                 .width = stats.width,
+                                 .height = stats.height};
+    const bool same_pictures = std::exchange(measured_pictures_, these) == these;
+    const uint64_t pictures = stats.pictures - std::exchange(measured_frames_, stats.pictures);
+    const Duration decoding =
+        stats.decode_time - std::exchange(measured_decoding_, stats.decode_time);
+    const bool fell_behind =
+        stats.fell_behind != std::exchange(measured_fell_behind_, stats.fell_behind);
+    if (!same_pictures || over <= Duration::zero() || over > 4 * kMeasureEvery) {
+        return;  // the first look at these pictures, or after a pause
     }
-    const double seconds = std::chrono::duration<double>(over).count();
-    const double pixels = double(stats.width) * stats.height;
-    const double slow = std::chrono::duration<double>(stats.slow_decode_time).count();
-    const auto measured = uint32_t(std::min(pixels / slow / 1e6, 1e6));
-    const double rate = double(frames) / seconds;
-    const double load = pixels * rate / 1e6;  ///< Mpx/s decoded now
+    const DecoderSpeed::Look look{.width = stats.width,
+                                  .height = stats.height,
+                                  .over = over,
+                                  .pictures = pictures,
+                                  .decoding = decoding,
+                                  .slow = stats.slow_decode_time,
+                                  .fell_behind = fell_behind};
     uint32_t said = 0;
     uint32_t told = 0;
     {
         std::lock_guard lock(presence_mutex_);
-        const auto decoding = std::ranges::find(decodes_, layer.codec, &VideoDecoding::codec);
-        if (decoding == decodes_.end() || decoding->hardware) return;
-        said = decoding->mpixels;
-        // Faster than said, judged by pictures that move: told, by no more
-        // than twice at a time. Slower, told only where it decodes near what
-        // it is found to manage: small pictures keep its threads idle and
-        // say less of it than it has.
-        if (said == 0) {
-            told = measured;
-        } else if (rate >= 20 && measured > said * (1 + kSpeedNews)) {
-            told = std::min<uint32_t>(measured, said * 2);
-        } else if (measured < said * (1 - kSpeedNews) && load > measured * kDecodeRoom) {
-            told = measured;
-        }
-        if (told == 0 || now - speed_told_at_ < kSpeedToldEvery) return;
-        speed_told_at_ = now;
-        decoding->mpixels = told;
+        const auto decoder = std::ranges::find(decodes_, layer.codec, &VideoDecoding::codec);
+        if (decoder == decodes_.end() || decoder->hardware) return;
+        said = decoder->mpixels;
+        const std::optional<uint32_t> speed = speeds_[layer.codec].look(look, said, now);
+        if (!speed) return;
+        told = *speed;
+        decoder->mpixels = told;
         if (std::ranges::find(measured_, layer.codec) == measured_.end())
             measured_.push_back(layer.codec);
     }
     measuring.unlock();
-    LOG_INFO("call", "decoding " << to_string(layer.codec) << " at " << told << " Mpx/s, told ("
-                                 << stats.decoder << ", " << stats.width << "x" << stats.height
-                                 << " at " << std::lround(rate) << "/s in "
-                                 << std::chrono::duration_cast<std::chrono::microseconds>(
-                                        stats.slow_decode_time)
-                                            .count() /
-                                        1000.0
-                                 << " ms or less, 9 in 10; said " << said << ")");
+    const double seconds = std::chrono::duration<double>(over).count();
+    LOG_INFO(
+        "call",
+        "decoding " << to_string(layer.codec) << " at " << told << " Mpx/s, told (" << stats.decoder
+                    << ", " << stats.width << "x" << stats.height << " at "
+                    << std::lround(double(pictures) / seconds) << "/s, busy "
+                    << std::lround(100 * std::chrono::duration<double>(decoding).count() / seconds)
+                    << "% of the time, 9 in 10 in "
+                    << std::chrono::duration_cast<std::chrono::microseconds>(stats.slow_decode_time)
+                               .count() /
+                           1000.0
+                    << " ms or less" << (fell_behind ? ", fell behind" : "") << "; said " << said
+                    << ")");
     (void)tell_presence();
 }
 

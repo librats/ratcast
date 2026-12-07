@@ -580,7 +580,8 @@ private:
     /// How fast the decoder of the pictures watched is, as `stats` of their
     /// player — the `player`th the watched pictures played in — say at `now`,
     /// playing `layer`: told as it is found to be other than said
-    /// (Presence::decodes). Every few seconds, off playing_.
+    /// (Presence::decodes; DecoderSpeed says when). Every few seconds, off
+    /// playing_.
     void measure_decoder(const VideoPlayerStats& stats, const StreamDescription& layer,
                          uint64_t player, Timestamp now);
     /// The published one that sends `stream`, itself or as a layer; none.
@@ -619,16 +620,30 @@ private:
     std::vector<VideoDecoding> decodes_;
     uint32_t screen_lines_ = 0;
     std::vector<Codec> measured_;  ///< of decodes_, those whose speed was measured
+    /// What the decoder's speed was judged of: a player, the layer it
+    /// played, in a codec, at a size. Counts over another say nothing of
+    /// this one's: a layer switched to in the same player, or pictures sent
+    /// at fewer lines, decode in another time.
+    struct MeasuredPictures {
+        uint64_t player = 0;
+        StreamId layer = 0;
+        Codec codec{};
+        uint32_t width = 0;
+        uint32_t height = 0;
+        bool operator==(const MeasuredPictures&) const = default;
+    };
     /// When the decoder's speed was last asked about (under playing_, read
-    /// by the frames' threads); looked at and told, with the player looked
-    /// at and its count of pictures then (under measuring_): another
-    /// player's count says nothing of this one's.
+    /// by the frames' threads); looked at, with what was played and its
+    /// counts then (under measuring_).
     std::atomic<Timestamp> measured_at_{};
     std::mutex measuring_;
     Timestamp looked_at_{};
-    Timestamp speed_told_at_{};
-    uint64_t measured_player_ = 0;
+    MeasuredPictures measured_pictures_;
     uint64_t measured_frames_ = 0;
+    Duration measured_decoding_{};
+    uint64_t measured_fell_behind_ = 0;
+    /// What is told of each codec's decoder, and when (under measuring_).
+    std::map<Codec, DecoderSpeed> speeds_;
     KnownServers known_servers_;
     /// The peers away, and what each member last said of itself: kept while
     /// it is away and as it comes back, until it says again.

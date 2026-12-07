@@ -26,6 +26,23 @@ constexpr Duration kHeldFirst = 1min;
 constexpr Duration kHeldMost = 16min;
 constexpr Duration kFailedWithin = 2min;
 
+/// What a decoder's speed must move by to be told: a quarter. And how often
+/// it may be told at most but where it falls behind: each told changes what
+/// senders plan.
+constexpr double kSpeedNews = 0.25;
+constexpr Duration kSpeedToldEvery = 10s;
+/// Pictures handed on over a look for the time they took to say anything of
+/// the decoder, and how many a second for it to be judged faster: pictures
+/// that move.
+constexpr uint64_t kMeasuredPictures = 60;
+constexpr double kMovingRate = 20;
+/// Of the time looked at, how much a decoder whose frames overflowed was at
+/// work for it to have fallen behind — not a burst of them after the network
+/// held them up, which a fast one decodes in a moment — and how much is
+/// behind whatever its frames did.
+constexpr double kBusyBehind = 0.5;
+constexpr double kBusyAll = 0.9;
+
 /// The least step.
 constexpr uint32_t kLeast = SizeAdapter::kLevels[std::size(SizeAdapter::kLevels) - 1];
 
@@ -334,5 +351,62 @@ std::optional<Timestamp> PathCeilings::until(const PeerId& viewer) const {
 }
 
 void PathCeilings::forget(const PeerId& viewer) { held_.erase(viewer); }
+
+std::optional<uint32_t> DecoderSpeed::look(const Look& look, uint32_t said, Timestamp now) {
+    if (look.width == 0 || look.height == 0 || look.over <= Duration::zero()) return std::nullopt;
+    const double seconds = std::chrono::duration<double>(look.over).count();
+    const double decoding = std::chrono::duration<double>(look.decoding).count();
+    const double pixels = double(look.width) * look.height;
+    const double rate = double(look.pictures) / seconds;
+    const double load = pixels * rate / 1e6;  ///< Mpx/s decoded
+    const double busy = decoding / seconds;
+
+    // Behind: what it manages told at once, and held to.
+    const bool behind = (look.fell_behind && busy >= kBusyBehind) || busy >= kBusyAll;
+    if (behind && look.pictures > 0 && decoding > 0) {
+        const auto managed =
+            uint32_t(std::clamp(pixels * double(look.pictures) / decoding / 1e6, 1.0, 1e6));
+        hold(managed, now);
+        if (said != 0 && managed >= said * (1 - kSpeedNews)) return std::nullopt;  // said already
+        told_at_ = now;
+        return managed;
+    }
+
+    if (look.pictures < kMeasuredPictures || look.slow <= Duration::zero()) return std::nullopt;
+    const double slow = std::chrono::duration<double>(look.slow).count();
+    const auto measured = uint32_t(std::min(pixels / slow / 1e6, 1e6));
+    uint32_t told = 0;
+    if (said == 0) {
+        told = measured;
+    } else if (rate >= kMovingRate && measured > said * (1 + kSpeedNews)) {
+        told = uint32_t(std::min<uint64_t>(measured, uint64_t(said) * 2));
+    } else if (measured < said * (1 - kSpeedNews) && load > measured * kDecodeRoom) {
+        told = measured;
+    }
+    // No faster than it was held to since it fell behind.
+    if (const uint32_t most = ceiling(now); most != 0 && told > said)
+        told = std::min(told, std::max(most, said));
+    if (told == 0 || told == said) return std::nullopt;
+    if (told_at_ && now - *told_at_ < kSpeedToldEvery) return std::nullopt;
+    told_at_ = now;
+    return told;
+}
+
+uint32_t DecoderSpeed::ceiling(Timestamp now) const noexcept {
+    return held_ > Duration::zero() && now < until_ ? ceiling_ : 0;
+}
+
+void DecoderSpeed::hold(uint32_t mpixels, Timestamp now) {
+    if (held_ > Duration::zero() && now < until_) {
+        ceiling_ = std::min(ceiling_, mpixels);
+        return;
+    }
+    const Duration hold = held_ > Duration::zero() && now - until_ < kFailedWithin
+                              ? std::min<Duration>(held_ * 2, kHeldMost)
+                              : Duration{kHeldFirst};
+    ceiling_ = mpixels;
+    until_ = now + hold;
+    held_ = hold;
+}
 
 }  // namespace ratcast

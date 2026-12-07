@@ -70,6 +70,10 @@ struct VideoPlayerStats {
     uint64_t frames = 0;    ///< from the session
     uint64_t pictures = 0;  ///< decoded and handed on
     uint64_t dropped = 0;   ///< frames thrown away to start again from a keyframe
+    /// Times its frames came faster than they decoded, till they overflowed
+    /// (VideoPlayerConfig::max_queued_frames): the decoder fell behind — or a
+    /// burst of them came after the network held them up.
+    uint64_t fell_behind = 0;
     uint64_t decode_errors = 0;
     uint64_t keyframe_requests = 0;
     Duration decode_time{};
