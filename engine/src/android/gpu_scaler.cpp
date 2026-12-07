@@ -244,8 +244,9 @@ struct GpuScaler::State {
     }
 
     /// A buffer of `width` x `height` to draw into, given back to the pool
-    /// with the last frame over it; none while every one is out.
-    AHardwareBuffer* take(uint32_t width, uint32_t height, uint64_t& generation) {
+    /// with the last frame over it; null while every one is out. Fails with
+    /// Unavailable where a new one would not be allocated.
+    Result<AHardwareBuffer*> take(uint32_t width, uint32_t height, uint64_t& generation) {
         if (width != pool_width || height != pool_height) {
             pool->start_over();
             pool_width = width;
@@ -274,10 +275,14 @@ struct GpuScaler::State {
                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
                      AHARDWAREBUFFER_USAGE_CPU_READ_RARELY;
         AHardwareBuffer* buffer = nullptr;
-        if (AHardwareBuffer_allocate(&desc, &buffer) != 0 || !buffer) {
-            std::lock_guard lock(pool->mutex);
-            if (generation == pool->generation) --pool->out;
-            return nullptr;
+        if (const int error = AHardwareBuffer_allocate(&desc, &buffer); error != 0 || !buffer) {
+            {
+                std::lock_guard lock(pool->mutex);
+                if (generation == pool->generation) --pool->out;
+            }
+            LOG_WARN("engine", "no buffer of " << width << "x" << height
+                                               << " to draw a picture smaller into: " << error);
+            return fail(Errc::Unavailable);
         }
         return buffer;
     }
@@ -294,7 +299,9 @@ struct GpuScaler::State {
         const Current current(*this);
         if (!current) return fail(Errc::Internal);
         uint64_t generation = 0;
-        AHardwareBuffer* into = take(width, height, generation);
+        const Result<AHardwareBuffer*> taken = take(width, height, generation);
+        if (!taken) return fail(taken.error());  // the CPU's way instead
+        AHardwareBuffer* into = *taken;
         if (!into) return VideoFrame{};  // every one out: none this time
         std::shared_ptr<const void> owner(into, [pool = pool, generation](const void* given) {
             pool->give_back(static_cast<AHardwareBuffer*>(const_cast<void*>(given)), generation);

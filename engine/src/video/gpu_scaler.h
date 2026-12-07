@@ -37,7 +37,9 @@ public:
     /// picture made is still held. Fails with Unsupported for a picture not
     /// made smaller so here — another GPU's, another format, a device with
     /// no video processor or OpenGL ES 3 — which the caller reads into
-    /// memory instead.
+    /// memory instead; with another error where the GPU failed at it (a
+    /// buffer it would not allocate, a draw that failed), which the caller
+    /// reads into memory as well, and after a few asks the GPU no more.
     /// Not thread-safe.
     Result<VideoFrame> scale(const VideoFrame& picture, uint32_t width, uint32_t height);
 

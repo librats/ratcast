@@ -2,7 +2,9 @@
 // different size, its format and values as they are (no colour conversion:
 // the same matrix and range on both sides). One in GPU memory is made smaller
 // where it is if the GPU can (GpuScaler), else read into memory first — an
-// RGBA one made NV12 on the way.
+// RGBA one made NV12 on the way. Where the GPU fails at it, the picture goes
+// the CPU's way all the same, and after a few failures in a row every one
+// does: a layer is never sent at the size it was to be made smaller from.
 
 #include <memory>
 #include <utility>
@@ -12,10 +14,17 @@ extern "C" {
 }
 
 #include "ffmpeg/av.h"
+#include "librats/util/logger.h"
 #include "ratcast/engine/video_convert.h"
 #include "video/gpu_scaler.h"
 
 namespace ratcast {
+namespace {
+
+/// The GPU's failures in a row after which it is asked no more.
+constexpr int kGpuFailuresAtMost = 3;
+
+}  // namespace
 
 struct FrameScaler::State {
     struct ContextDeleter {
@@ -23,6 +32,9 @@ struct FrameScaler::State {
     };
     std::unique_ptr<SwsContext, ContextDeleter> context;
     GpuScaler gpu;
+    int gpu_failures = 0;   ///< in a row
+    bool gpu_off = false;   ///< failed too often: the CPU's way only
+    bool gpu_told = false;  ///< a failure logged: the first only
 };
 
 FrameScaler::FrameScaler() : state_(std::make_unique<State>()) {}
@@ -37,9 +49,26 @@ Result<VideoFrame> FrameScaler::scale(const VideoFrame& picture, uint32_t width,
     const bool rgba = picture.gpu() && picture.format() == PixelFormat::RGBA;
     if (picture.format() != PixelFormat::NV12 && picture.format() != PixelFormat::I420 && !rgba)
         return fail(Errc::Unsupported);
-    if (picture.gpu()) {
+    if (picture.gpu() && !state_->gpu_off) {
         Result<VideoFrame> scaled = state_->gpu.scale(picture, width, height);
-        if (scaled || scaled.error() != Errc::Unsupported) return scaled;
+        if (scaled) {
+            state_->gpu_failures = 0;
+            return scaled;
+        }
+        // Unsupported: not the GPU's to do, the CPU's way as it should be.
+        // Anything else failed: the CPU's way this time, and for good after
+        // a few in a row.
+        if (scaled.error() != Errc::Unsupported) {
+            if (++state_->gpu_failures >= kGpuFailuresAtMost) {
+                state_->gpu_off = true;
+                LOG_WARN("engine", "pictures made smaller on the CPU from now on: the GPU failed "
+                                       << kGpuFailuresAtMost << " times in a row ("
+                                       << to_string(scaled.error()) << ")");
+            } else if (!std::exchange(state_->gpu_told, true)) {
+                LOG_WARN("engine", "a picture made smaller on the CPU: the GPU failed ("
+                                       << to_string(scaled.error()) << ")");
+            }
+        }
     }
     // Read out of the GPU's memory, then an RGBA one made NV12.
     Result<VideoFrame> in_memory = download_frame(picture, BufferPool::shared());
