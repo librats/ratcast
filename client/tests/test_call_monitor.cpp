@@ -389,6 +389,94 @@ TEST(CallMonitor, ASectionAPartAndTheCallFirst) {
     EXPECT_EQ(row(sections[2], "Made up"), "120.0 ms");
 }
 
+/// A section's row by its label; "(none)" where it has none.
+std::string row_of(const ReportSection& section, std::string_view label) {
+    for (const auto& [name, value] : section.rows) {
+        if (name == label) return value;
+    }
+    return "(none)";
+}
+
+TEST(CallMonitor, ALayerSentSaysWhichAndForWhomAndWhy) {
+    Snapshots s;
+    s.earlier.sent = {screen(0, 0, 0)};
+    s.now.sent = {screen(60, 60, 500'000)};
+    s.now.sent.front().layer =
+        SentLayer{.index = 1,
+                  .count = 2,
+                  .plan = {Codec::AV1, 1080},
+                  .viewers = {{kBob, {Codec::AV1, 1080}, "its screen 1080 lines"}}};
+
+    const std::vector<ReportSection> sections = report_sections(compare(s.earlier, s.now));
+    ASSERT_EQ(sections.size(), 2u);
+    EXPECT_EQ(sections[1].title, "Sent: screen, layer 2 of 2");
+    EXPECT_EQ(row_of(sections[1], "Layer"), "AV1 at 1080 lines");
+    EXPECT_EQ(row_of(sections[1], "For " + kBob.short_hex()),
+              "takes AV1 at 1080 lines: its screen 1080 lines");
+
+    // The only one: no number.
+    s.now.sent.front().layer->index = 0;
+    s.now.sent.front().layer->count = 1;
+    EXPECT_EQ(report_sections(compare(s.earlier, s.now))[1].title, "Sent: screen");
+}
+
+TEST(CallMonitor, ALayerPlayedSaysWhatHoldsItThere) {
+    Snapshots s;
+    s.earlier.video = pictures(0, Timestamp{} + 10s, 16ms);
+    s.now.video = pictures(60, Timestamp{} + 10s, 16ms);
+    PlayedLayer layer{.offered = {{Codec::AV1, 2160}, {Codec::AV1, 1440}, {Codec::H264, 1080}},
+                      .played = 1,
+                      .said = true,
+                      .takes = {Codec::AV1, 1440},
+                      .screen_lines = 2160,
+                      .decoding = VideoDecoding{Codec::AV1, false, 240},
+                      .measured = false};
+    s.now.video->layer = layer;
+    const auto section = [&] { return report_sections(compare(s.earlier, s.now)).at(1); };
+    EXPECT_EQ(row_of(section(), "Layer"),
+              "2 of 3, as the sender said (AV1 at 2160 lines, AV1 at 1440 lines, H.264 at 1080 "
+              "lines)");
+    EXPECT_EQ(row_of(section(), "Held to it by"),
+              "this side's decoder (AV1 in software at 240 Mpx/s, guessed)");
+
+    // Its screen, where that is what it takes.
+    layer.screen_lines = 1440;
+    s.now.video->layer = layer;
+    EXPECT_EQ(row_of(section(), "Held to it by"), "this side's screen (1440 lines)");
+
+    // Fewer lines than it takes: the sender's doing.
+    layer.takes = {Codec::AV1, 0};
+    s.now.video->layer = layer;
+    EXPECT_EQ(row_of(section(), "Held to it by"),
+              "the sender: for this side's connection, or to send fewer layers");
+    layer.played = 0;
+    layer.offered.front().lines = 1080;
+    s.now.video->layer = layer;
+    EXPECT_EQ(row_of(section(), "Held to it by"),
+              "the share as sent: its size, the sender's setting, connection or encoder");
+
+    // A stream of its own says nothing of layers.
+    s.now.video->layer.reset();
+    EXPECT_EQ(row_of(section(), "Layer"), "(none)");
+}
+
+TEST(CallMonitor, AnotherLayerPlayedCountsItsStreamFromZero) {
+    Snapshots s;
+    s.earlier.video = pictures(300, Timestamp{} + 10s, 16ms);
+    s.earlier.video->player.layer = 1;
+    s.earlier.video->stream.bytes = 50'000'000;
+    s.earlier.video->stream.frames.lost = 3;
+    s.now.video = pictures(360, Timestamp{} + 10s, 16ms);
+    s.now.video->player.layer = 257;  // switched to: its stream's counts start over
+    s.now.video->stream.bytes = 250'000;
+
+    const CallReport report = compare(s.earlier, s.now);
+    ASSERT_TRUE(report.video);
+    EXPECT_DOUBLE_EQ(report.video->bitrate, 2'000'000);
+    EXPECT_EQ(report.video->lost, 0u);
+    EXPECT_EQ(report.video->verdict.quality, Quality::Good);
+}
+
 TEST(CpuMeter, CountsTheProcessCpuTime) {
     CpuMeter meter;
     const Duration start = process_cpu_time();

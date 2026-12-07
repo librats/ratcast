@@ -328,6 +328,7 @@ void SimulcastPublisher::stop() {
         told_.clear();
         told_at_.clear();
         reach_.clear();
+        why_.clear();
         last_plan_.clear();
     }
     for (auto& layer : layers) {
@@ -387,7 +388,16 @@ std::vector<LayerStats> SimulcastPublisher::stats() const {
         if (!layer) continue;
         const size_t viewers = static_cast<size_t>(std::ranges::count_if(
             told_, [&](const auto& told) { return told.second == layer->stream; }));
-        stats.push_back({layer->stream, layer->plan, viewers, layer->publisher.stats()});
+        std::vector<LayerViewer> told;
+        for (const auto& [viewer, stream] : told_) {
+            if (stream != layer->stream) continue;
+            const auto reach = reach_.find(viewer);
+            const auto why = why_.find(viewer);
+            told.push_back({viewer, reach != reach_.end() ? reach->second : ViewerReach{},
+                            why != why_.end() ? why->second : std::string()});
+        }
+        stats.push_back(
+            {layer->stream, layer->plan, viewers, std::move(told), layer->publisher.stats()});
     }
     return stats;
 }
@@ -613,15 +623,16 @@ void SimulcastPublisher::plan() {
                 for (const VideoDecoding& decoding : presence->decodes)
                     want.decodes.push_back(decoding.codec);
             }
+            std::string because = why(presence ? &*presence : nullptr, want.reach, held);
+            std::lock_guard lock(mutex_);
             const auto was = reach_.find(viewer);
             if (was == reach_.end() || was->second != want.reach) {
                 reach_[viewer] = want.reach;
-                LOG_INFO("client", "share "
-                                       << share() << ": " << viewer.short_hex() << " takes "
-                                       << to_string(want.reach.codec) << " at "
-                                       << lines_text(want.reach.lines) << ": "
-                                       << why(presence ? &*presence : nullptr, want.reach, held));
+                LOG_INFO("client", "share " << share() << ": " << viewer.short_hex() << " takes "
+                                            << to_string(want.reach.codec) << " at "
+                                            << lines_text(want.reach.lines) << ": " << because);
             }
+            why_[viewer] = std::move(because);
         }
     }
     const SimulcastPlan plan =
@@ -747,11 +758,15 @@ void SimulcastPublisher::plan() {
             }
             told_at_.erase(it->first);
             reach_.erase(it->first);
+            why_.erase(it->first);
             if (!session_.presence(it->first)) ceilings_.forget(it->first);
             it = told_.erase(it);
         }
         for (auto it = reach_.begin(); it != reach_.end();) {
             it = on.contains(it->first) ? std::next(it) : reach_.erase(it);
+        }
+        for (auto it = why_.begin(); it != why_.end();) {
+            it = on.contains(it->first) ? std::next(it) : why_.erase(it);
         }
     }
 

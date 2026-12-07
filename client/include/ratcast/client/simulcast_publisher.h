@@ -42,6 +42,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -67,11 +68,21 @@ struct SimulcastConfig {
     Duration plan_every = std::chrono::milliseconds(500);
 };
 
+/// A viewer told to play a layer, and why there.
+struct LayerViewer {
+    PeerId viewer;
+    ViewerReach takes;  ///< what it can take, as planned
+    /// What that comes of, as the log says it: "its screen 2160 lines, AV1
+    /// decoded in software at 240 Mpx/s, its path held to 720 lines".
+    std::string why;
+};
+
 /// A layer of a share: its stream and its publisher's view.
 struct LayerStats {
     StreamId stream = 0;
-    LayerPlan plan;      ///< what it is to be sent at
-    size_t viewers = 0;  ///< told to play it
+    LayerPlan plan;                 ///< what it is to be sent at
+    size_t viewers = 0;             ///< told to play it
+    std::vector<LayerViewer> told;  ///< those viewers
     VideoPublisherStats publisher;
 };
 
@@ -167,6 +178,7 @@ private:
     std::map<PeerId, StreamId> told_;  ///< the layer each viewer was told to play
     std::map<PeerId, Timestamp> told_at_;
     std::map<PeerId, ViewerReach> reach_;  ///< what each could take, last planned, for the log
+    std::map<PeerId, std::string> why_;    ///< and what that came of (LayerViewer::why)
     std::vector<LayerPlan> last_plan_;
     size_t failed_layers_ = 0;  ///< layers whose encoder failed: so many fewer sent
     /// The layer whose frames the config's `sent` hears: the largest.

@@ -127,6 +127,22 @@ std::vector<VideoDecoding> live_decodings() {
     return decodes;
 }
 
+/// What a viewer that says `own` of itself takes of a share offered in
+/// `layers` (not empty), as its sender would plan it: at the largest layer's
+/// shape and frame rate.
+ViewerReach reach_among(const Presence& own, std::span<const StreamDescription> layers) {
+    const auto largest = std::ranges::max_element(layers, {}, &lines_of);
+    const VideoFormat* format = largest->video();
+    const uint32_t rate = format && format->frame_rate_num != 0
+                              ? format->frame_rate_num / std::max(format->frame_rate_den, 1u)
+                              : 60;
+    const double aspect = format && lines_of(*largest) != 0
+                              ? double(std::max(format->width, format->height)) / lines_of(*largest)
+                              : 16.0 / 9;
+    const Codec codecs[] = {Codec::AV1, Codec::H265, Codec::H264};
+    return reach_of(own, codecs, rate, aspect);
+}
+
 /// How often the decoder's speed is looked at as the pictures play, and
 /// how often it may be told at most: each told changes what senders plan.
 constexpr Duration kMeasureEvery = std::chrono::seconds(5);
@@ -207,10 +223,19 @@ struct Call::PublishedAs final : Published {
     void stats(StreamId stream, const MediaSession& session,
                std::vector<SentStreamStats>& into) const override {
         if constexpr (kLayered) {
-            for (LayerStats& layer : publisher.stats()) {
+            std::vector<LayerStats> layers = publisher.stats();
+            for (LayerStats& layer : layers) {
+                // Its place among them by lines, the most first; alike, by stream.
+                const auto index =
+                    static_cast<size_t>(std::ranges::count_if(layers, [&](const LayerStats& other) {
+                        const uint32_t lines = as_limit(other.plan.lines);
+                        const uint32_t own = as_limit(layer.plan.lines);
+                        return lines > own || (lines == own && other.stream < layer.stream);
+                    }));
                 into.push_back(
-                    {layer.stream, label, std::move(layer.publisher),
-                     session.outgoing_stats(layer.stream).value_or(OutgoingStreamStats{})});
+                    {layer.stream, label, layer.publisher,
+                     session.outgoing_stats(layer.stream).value_or(OutgoingStreamStats{}),
+                     SentLayer{index, layers.size(), layer.plan, layer.told}});
             }
         } else {
             into.push_back({stream, label, publisher.stats(),
@@ -605,7 +630,7 @@ Result<void> Call::tell_presence() {
     return session().set_presence(told);
 }
 
-Presence Call::own_presence() {
+Presence Call::own_presence() const {
     std::lock_guard lock(presence_mutex_);
     Presence own = presence_;
     own.decodes = decodes_;
@@ -1357,18 +1382,8 @@ std::optional<StreamDescription> Call::pick_layer(const PeerId& peer, StreamId s
         if (layer != layers.end() && (own.decodes.empty() || own.decoding(layer->codec)))
             return *layer;
     }
-    // What this side takes, as the sender would plan it: the largest layer's
-    // shape and rate.
-    const auto largest = std::ranges::max_element(layers, {}, &lines_of);
-    const VideoFormat* format = largest->video();
-    const uint32_t rate = format && format->frame_rate_num != 0
-                              ? format->frame_rate_num / std::max(format->frame_rate_den, 1u)
-                              : 60;
-    const double aspect = format && lines_of(*largest) != 0
-                              ? double(std::max(format->width, format->height)) / lines_of(*largest)
-                              : 16.0 / 9;
-    const Codec codecs[] = {Codec::AV1, Codec::H265, Codec::H264};
-    const ViewerReach reach = reach_of(own, codecs, rate, aspect);
+    // What this side takes, as the sender would plan it.
+    const ViewerReach reach = reach_among(own, layers);
     const std::optional<size_t> chosen = choose_layer(reach, own, layers);
     return layers[chosen.value_or(0)];
 }
@@ -1436,6 +1451,8 @@ void Call::measure_decoder(const VideoPlayerStats& stats, const StreamDescriptio
         if (told == 0 || now - speed_told_at_ < kSpeedToldEvery) return;
         speed_told_at_ = now;
         decoding->mpixels = told;
+        if (std::ranges::find(measured_, layer.codec) == measured_.end())
+            measured_.push_back(layer.codec);
     }
     measuring.unlock();
     LOG_INFO("call", "decoding " << to_string(layer.codec) << " at " << told << " Mpx/s, told ("
@@ -1451,7 +1468,40 @@ void Call::measure_decoder(const VideoPlayerStats& stats, const StreamDescriptio
 
 std::optional<ReceivedVideoStats> Call::video_stats() const {
     std::lock_guard lock(playing_);
-    return stats_of(video_);
+    std::optional<ReceivedVideoStats> stats = stats_of(video_);
+    if (stats) stats->layer = played_layer();
+    return stats;
+}
+
+std::optional<PlayedLayer> Call::played_layer() const {
+    if (!video_ || video_.description.simulcast == 0) return std::nullopt;
+    const PeerId peer = video_.player->peer();
+    const StreamId played = video_.player->stream();
+    std::vector<StreamDescription> layers;
+    for (OfferedStream& offered : media_->session().offered()) {
+        if (offered.peer == peer && offered.description.simulcast == video_.description.simulcast &&
+            offered.description.kind() == MediaKind::Video)
+            layers.push_back(std::move(offered.description));
+    }
+    if (std::ranges::find(layers, played, &StreamDescription::id) == layers.end())
+        return std::nullopt;
+    std::ranges::stable_sort(layers, std::ranges::greater{}, &lines_of);
+
+    PlayedLayer layer;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        layer.offered.push_back({layers[i].codec, lines_of(layers[i])});
+        if (layers[i].id == played) layer.played = i;
+    }
+    const auto said = suggested_.find(peer);
+    layer.said = said != suggested_.end() && said->second == played;
+    const Presence own = own_presence();
+    layer.takes = reach_among(own, layers);
+    layer.screen_lines = own.screen_lines;
+    const Codec codec = layers[layer.played].codec;
+    if (const VideoDecoding* decoding = own.decoding(codec)) layer.decoding = *decoding;
+    std::lock_guard lock(presence_mutex_);
+    layer.measured = std::ranges::find(measured_, codec) != measured_.end();
+    return layer;
 }
 
 std::map<PeerId, ReceivedVideoStats> Call::camera_stats() const {

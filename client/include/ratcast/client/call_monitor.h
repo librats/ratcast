@@ -11,7 +11,11 @@
  * codecs and times of what is sent and played (each peer's camera and voice
  * apart), the pictures' frame time and
  * its jitter, what was lost, late or made up, each path's round trip and
- * loss. A publisher or player that started over in between reads from zero.
+ * loss. A publisher or player that started over in between reads from zero,
+ * and a stream played in place of another — a share's other layer — from its
+ * own start. Of a share in layers, each layer sent says which it is and why
+ * each of its viewers is on it, and the one played which of those offered it
+ * is and what holds it there: this side's screen or decoder, or the sender.
  *
  * Each part of a report has a Quality and the reason for it:
  *   - pictures sent: poor when frames were dropped for a viewer's full queue,
@@ -114,6 +118,7 @@ struct SentStreamReport {
     uint64_t dropped = 0;  ///< frames not sent to a viewer whose queue was full
     size_t viewers = 0;
     size_t relayed = 0;  ///< of the viewers, those another viewer passes it on to
+    std::optional<SentLayer> layer = std::nullopt;  ///< of a share in layers
     Verdict verdict;
 };
 
@@ -134,6 +139,7 @@ struct ReceivedVideoReport {
     double passed_on_bitrate = 0;  ///< what it passes on to them, all of it
     bool sealed = false;           ///< came sealed end to end, and opened
     uint64_t unopened = 0;         ///< dropped unread: no key for them, or passed on unsealed
+    std::optional<PlayedLayer> layer = std::nullopt;  ///< of a share in layers
     Verdict verdict;
 };
 

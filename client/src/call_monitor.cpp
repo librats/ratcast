@@ -185,16 +185,18 @@ SentStreamReport sent_stream(const SentStreamStats& now, const SentStreamStats* 
     sent.label = now.label;
     sent.viewers = now.session.subscribers;
     sent.relayed = now.session.relayed;
+    sent.layer = now.layer;
     return sent;
 }
 
 ReceivedVideoReport received_video(const ReceivedVideoStats& now, const ReceivedVideoStats* earlier,
                                    const Interval& interval) {
     // Another peer's pictures since are a player started over.
-    const ReceivedVideoStats before =
-        earlier && earlier->peer == now.peer
-            ? baseline(*earlier, earlier->player.frames, now.player.frames)
-            : ReceivedVideoStats{};
+    ReceivedVideoStats before = earlier && earlier->peer == now.peer
+                                    ? baseline(*earlier, earlier->player.frames, now.player.frames)
+                                    : ReceivedVideoStats{};
+    // Another layer of a share since: its stream counts from its own start.
+    if (before.player.layer != now.player.layer) before.stream = {};
     const VideoPlayerStats& player = now.player;
     const FrameTracker::Stats& frames = now.stream.frames;
     const FrameTracker::Stats& frames_before = before.stream.frames;
@@ -218,6 +220,7 @@ ReceivedVideoReport received_video(const ReceivedVideoStats& now, const Received
         interval.bits_per_second(now.stream.relayed_bytes - before.stream.relayed_bytes);
     video.sealed = now.stream.opened > before.stream.opened;
     video.unopened = now.stream.unopened - before.stream.unopened;
+    video.layer = now.layer;
 
     Verdict& verdict = video.verdict;
     if (video.lost > 0) verdict.at_least(Quality::Poor, "frames lost");
@@ -418,8 +421,44 @@ std::string counts(uint64_t a, uint64_t b, uint64_t c) {
                   static_cast<unsigned long long>(b), static_cast<unsigned long long>(c));
 }
 
+/// "AV1 at 1440 lines", "H.264 as it comes".
+std::string layer_text(Codec codec, uint32_t lines) {
+    return std::string(to_string(codec)) +
+           (lines == 0 ? std::string(" as it comes") : format(" at %u lines", lines));
+}
+
+/// What holds the pictures played at the layer they are: this side's screen
+/// or decoder where it takes no more, else the sender.
+std::string held_by(const PlayedLayer& layer) {
+    const LayerPlan& played = layer.offered[layer.played];
+    const uint32_t takes = as_limit(layer.takes.lines);
+    // Sizes that are no step (a window's) count as the step they are near.
+    if (takes != UINT32_MAX && double(played.lines) > takes * 1.1)
+        return "nothing: more than this side takes, no fewer lines offered";
+    if (double(as_limit(played.lines)) * 1.1 >= takes && takes != UINT32_MAX) {
+        if (layer.screen_lines != 0 && lines_for_screen(layer.screen_lines) == layer.takes.lines)
+            return format("this side's screen (%u lines)", layer.screen_lines);
+        std::string text = "this side's decoder";
+        if (layer.decoding) {
+            text += std::string(" (") + to_string(played.codec);
+            if (layer.decoding->hardware) {
+                text += " in hardware)";
+            } else {
+                text += format(" in software at %u Mpx/s, %s)", layer.decoding->mpixels,
+                               layer.measured ? "measured" : "guessed");
+            }
+        }
+        return text;
+    }
+    if (layer.played == 0)
+        return "the share as sent: its size, the sender's setting, connection or encoder";
+    return "the sender: for this side's connection, or to send fewer layers";
+}
+
 ReportSection sent_section(const SentStreamReport& s) {
     ReportSection section{"Sent: " + s.label, s.verdict, {}};
+    if (s.layer && s.layer->count > 1)
+        section.title += format(", layer %zu of %zu", s.layer->index + 1, s.layer->count);
     auto& rows = section.rows;
     switch (s.kind) {
         case MediaKind::Video:
@@ -448,6 +487,15 @@ ReportSection sent_section(const SentStreamReport& s) {
             break;
     }
     rows.emplace_back("Viewers", viewers(s));
+    if (s.layer) {
+        rows.insert(rows.begin(), {"Layer", layer_text(s.layer->plan.codec, s.layer->plan.lines)});
+        // Each viewer told to play it, and why it is here.
+        for (const LayerViewer& viewer : s.layer->viewers) {
+            rows.emplace_back("For " + viewer.viewer.short_hex(),
+                              "takes " + layer_text(viewer.takes.codec, viewer.takes.lines) +
+                                  (viewer.why.empty() ? std::string() : ": " + viewer.why));
+        }
+    }
     return section;
 }
 
@@ -467,6 +515,20 @@ ReportSection video_section(std::string title, const ReceivedVideoReport& v) {
     if (v.passed_on_to > 0) {
         section.rows.emplace_back("Passing on to", format("%zu viewers at %s", v.passed_on_to,
                                                           rate(v.passed_on_bitrate).c_str()));
+    }
+    if (v.layer && v.layer->played < v.layer->offered.size()) {
+        // Which layer of the share, of which, and what holds it there.
+        const PlayedLayer& layer = *v.layer;
+        std::string offered;
+        for (const LayerPlan& plan : layer.offered) {
+            offered += (offered.empty() ? "" : ", ") + layer_text(plan.codec, plan.lines);
+        }
+        const auto at = section.rows.begin() + 1;  // after the size
+        section.rows.insert(
+            at, {{"Layer", format("%zu of %zu, %s (%s)", layer.played + 1, layer.offered.size(),
+                                  layer.said ? "as the sender said" : "as this side took it",
+                                  offered.c_str())},
+                 {"Held to it by", held_by(layer)}});
     }
     return section;
 }

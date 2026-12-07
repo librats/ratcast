@@ -288,19 +288,46 @@ struct CallHandlers {
 /// What a publisher counts, whichever kind it is.
 using PublisherStats = std::variant<VideoPublisherStats, AudioPublisherStats, DataPublisherStats>;
 
+/// A layer of a share this side sends in layers, among the others.
+struct SentLayer {
+    size_t index = 0;                  ///< by its lines, the most first
+    size_t count = 0;                  ///< the share's layers sent
+    LayerPlan plan;                    ///< what it is to be sent at
+    std::vector<LayerViewer> viewers;  ///< told to play it, and why
+};
+
 /// A stream this side sends: its publisher's view and its stream's.
 struct SentStreamStats {
     StreamId stream = 0;
     std::string label;
     PublisherStats publisher;
     OutgoingStreamStats session;
+    std::optional<SentLayer> layer = std::nullopt;  ///< of a share in layers
+};
+
+/// A share sent in layers, as this side plays it: which of them, and what
+/// holds it there.
+struct PlayedLayer {
+    /// The layers offered, the most lines first: each one's codec and lines
+    /// as sent now.
+    std::vector<LayerPlan> offered;
+    size_t played = 0;  ///< of `offered`
+    bool said = false;  ///< its sender said to play it; else this side took it
+    /// What this side can take of the share (reach_of()), from what it says
+    /// of itself: the lines of its screen, and how fast it decodes the codec
+    /// played — measured as it played, or guessed.
+    ViewerReach takes;
+    uint32_t screen_lines = 0;  ///< 0: not said
+    std::optional<VideoDecoding> decoding;
+    bool measured = false;
 };
 
 /// The video that plays: its player's view and its stream's.
 struct ReceivedVideoStats {
     PeerId peer;  ///< whose
     VideoPlayerStats player;
-    IncomingStreamStats stream;
+    IncomingStreamStats stream;                       ///< of the layer played, of a share in layers
+    std::optional<PlayedLayer> layer = std::nullopt;  ///< of a share in layers
 };
 
 class Call {
@@ -542,7 +569,10 @@ private:
     /// says, switched to if it is another.
     void follow_layer(std::optional<StreamId> without = std::nullopt);
     /// What this side says of itself, as told.
-    Presence own_presence();
+    Presence own_presence() const;
+    /// Under playing_: the layer of a share in layers played, among those
+    /// offered, and what holds it there; none for a stream of its own.
+    std::optional<PlayedLayer> played_layer() const;
     /// How fast the decoder of the pictures watched is, as `stats` of their
     /// player — the `player`th the watched pictures played in — say at `now`,
     /// playing `layer`: told as it is found to be other than said
@@ -578,12 +608,13 @@ private:
     librats::Rendezvous* rendezvous_ = nullptr;  ///< the node's, if it meets by peer id
     std::vector<uint8_t> identity_;              ///< the card its presence carries, encoded
     /// Held while this side's presence is put together and told.
-    std::mutex presence_mutex_;
+    mutable std::mutex presence_mutex_;
     Presence presence_;  ///< as set_presence() last said it
     /// What this side's presence says it decodes, and how fast, and the
     /// lines of its screen; under presence_mutex_.
     std::vector<VideoDecoding> decodes_;
     uint32_t screen_lines_ = 0;
+    std::vector<Codec> measured_;  ///< of decodes_, those whose speed was measured
     /// When the decoder's speed was last asked about (under playing_, read
     /// by the frames' threads); looked at and told, with the player looked
     /// at and its count of pictures then (under measuring_): another
