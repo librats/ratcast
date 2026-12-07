@@ -12,8 +12,9 @@
  * NV12, through the device's video processor (windows/nv12_converter.h);
  * Android's RGBA in AHardwareBuffers (the screen's), drawn smaller through
  * OpenGL ES (android/gpu_scaler.cpp: each sample the mean of what it covers);
- * each into a pool of its own. Elsewhere none (a Mac reads an IOSurface where
- * it is anyway).
+ * macOS's NV12 on IOSurfaces, by VideoToolbox's pixel transfer (the mean
+ * too), for its encoders to take as they are; each into a pool of its own.
+ * Elsewhere none: pictures in memory already.
  */
 
 #include <cstdint>

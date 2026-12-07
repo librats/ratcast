@@ -33,12 +33,16 @@ if(NOT MSVC)
 endif()
 
 # Pictures in GPU memory made smaller where they are (FrameScaler): Direct3D
-# 11's by the GPU's video processor, Android's through OpenGL ES; elsewhere
-# read into memory.
+# 11's by the GPU's video processor, Android's through OpenGL ES, macOS's
+# IOSurfaces by VideoToolbox's pixel transfer; elsewhere read into memory.
 if(WIN32)
     target_sources(ratcast_engine PRIVATE src/windows/gpu_scaler.cpp)
 elseif(ANDROID)
     target_sources(ratcast_engine PRIVATE src/android/gpu_scaler.cpp)
+elseif(APPLE)
+    target_sources(ratcast_engine PRIVATE src/macos/gpu_scaler.cpp)
+    target_link_libraries(ratcast_engine PRIVATE
+        "-framework CoreFoundation" "-framework CoreVideo" "-framework VideoToolbox")
 else()
     target_sources(ratcast_engine PRIVATE src/video/gpu_scaler_none.cpp)
 endif()

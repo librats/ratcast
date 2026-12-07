@@ -78,7 +78,8 @@ public:
     /// `picture` made `width` x `height`, both even, with its capture time.
     /// A picture in GPU memory is made smaller where it is where the GPU can
     /// — Direct3D 11's NV12 by its video processor, Android's RGBA (the
-    /// screen's) through OpenGL ES: the result in the same GPU's memory and
+    /// screen's) through OpenGL ES, macOS's IOSurfaces by VideoToolbox's
+    /// pixel transfer: the result in the same GPU's memory and
     /// format, or an empty frame while every one made is still held — else
     /// downloaded first, an RGBA one made NV12 in its colour space. Fails
     /// with Unsupported for another format (RGBA only in GPU memory),
