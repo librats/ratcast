@@ -41,6 +41,13 @@ const std::shared_ptr<GpuDevice>& hardware_buffer_device();
 VideoFrame gpu_frame_of(AImage* image, std::shared_ptr<const void> owner, Timestamp captured,
                         ColorSpace color_space);
 
+/// The top-left `width` x `height` of `buffer` — RGBA, or YUV 4:2:0 read as
+/// NV12 — as a picture in GPU memory, in `color_space`: what is drawn here
+/// (gpu_scaler.h). The frame holds the buffer and `owner`. Empty for a buffer
+/// smaller, or of another format.
+VideoFrame gpu_frame_of(AHardwareBuffer* buffer, std::shared_ptr<const void> owner, uint32_t width,
+                        uint32_t height, Timestamp captured, ColorSpace color_space);
+
 /// `picture`, RGBA in memory, copied into a new buffer the GPU reads, as a
 /// picture of gpu_frame_of() in its colour space: what tests draw.
 Result<VideoFrame> upload(const VideoFrame& picture);

@@ -220,6 +220,11 @@ VideoFrame gpu_frame_of(AImage* image, std::shared_ptr<const void> owner, Timest
                     uint32_t(std::max(crop.bottom, 0)) & ~1u, captured, color_space);
 }
 
+VideoFrame gpu_frame_of(AHardwareBuffer* buffer, std::shared_ptr<const void> owner, uint32_t width,
+                        uint32_t height, Timestamp captured, ColorSpace color_space) {
+    return frame_of(buffer, nullptr, std::move(owner), width, height, captured, color_space);
+}
+
 AHardwareBuffer* hardware_buffer_of(const VideoFrame& picture) noexcept {
     const auto* ours = dynamic_cast<const HardwareBufferPicture*>(picture.gpu().get());
     return ours ? ours->buffer() : nullptr;

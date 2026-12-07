@@ -1,7 +1,8 @@
 // FrameScaler through libswscale: one 4:2:0 picture into another of a
 // different size, its format and values as they are (no colour conversion:
 // the same matrix and range on both sides). One in GPU memory is made smaller
-// where it is if the GPU can (GpuScaler), else read into memory first.
+// where it is if the GPU can (GpuScaler), else read into memory first — an
+// RGBA one made NV12 on the way.
 
 #include <memory>
 #include <utility>
@@ -31,13 +32,19 @@ FrameScaler::~FrameScaler() = default;
 Result<VideoFrame> FrameScaler::scale(const VideoFrame& picture, uint32_t width, uint32_t height) {
     if (picture.empty() || width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0)
         return fail(Errc::InvalidArgument);
-    if (picture.format() != PixelFormat::NV12 && picture.format() != PixelFormat::I420)
+    // RGBA only in GPU memory (Android's screen), which becomes YUV in its
+    // colour space.
+    const bool rgba = picture.gpu() && picture.format() == PixelFormat::RGBA;
+    if (picture.format() != PixelFormat::NV12 && picture.format() != PixelFormat::I420 && !rgba)
         return fail(Errc::Unsupported);
     if (picture.gpu()) {
         Result<VideoFrame> scaled = state_->gpu.scale(picture, width, height);
         if (scaled || scaled.error() != Errc::Unsupported) return scaled;
     }
+    // Read out of the GPU's memory, then an RGBA one made NV12.
     Result<VideoFrame> in_memory = download_frame(picture, BufferPool::shared());
+    if (in_memory && rgba)
+        in_memory = convert_frame(*in_memory, PixelFormat::NV12, picture.color_space());
     if (!in_memory) return fail(in_memory.error());
     const VideoFrame& source = *in_memory;
 
