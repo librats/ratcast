@@ -241,6 +241,102 @@ TEST(Simulcast, LayersOfCodecsNobodyElseDecodesAreLeftToTheMostLinesTheyTake) {
     for (size_t i = 0; i < viewers.size(); ++i) EXPECT_LT(plan.layer_of[i], 2u);
 }
 
+// ── What the sender's encoders allow ────────────────────────────────────────
+
+namespace {
+
+/// A viewer that takes `codec` at `lines`, and `otherwise` where that is
+/// not to be had.
+SimulcastViewer viewer_or(Codec codec, uint32_t lines, ViewerReach otherwise) {
+    return {{codec, lines}, kCodecs, otherwise};
+}
+
+}  // namespace
+
+TEST(Simulcast, ACodecCodedInSoftwareGoesInOneLayerTheRestInWhatTheGpuCodes) {
+    // AV1 is the CPU's here: the largest layer in it, the weaker viewers in
+    // H.265 and H.264, which the GPU codes.
+    const std::vector viewers = {
+        viewer_or(Codec::AV1, 0, {Codec::H265, 0}),
+        viewer_or(Codec::AV1, 1080, {Codec::H265, 1080}),
+        viewer_or(Codec::AV1, 720, {Codec::H264, 720}),
+    };
+    const SimulcastPlan plan =
+        plan_layers(viewers, 3, 0, 2160, Codec::AV1, {.software = {Codec::AV1}});
+    EXPECT_EQ(plan.layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::H265, 1080}, {Codec::H264, 720}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0, 1, 2}));
+    EXPECT_EQ(plan.moved, (std::vector<bool>{false, true, true}));
+
+    // As before where it is the GPU's.
+    const SimulcastPlan before = plan_layers(viewers, 3, 0, 2160, Codec::AV1);
+    EXPECT_EQ(before.layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::AV1, 1080}, {Codec::AV1, 720}}));
+    EXPECT_EQ(before.moved, (std::vector<bool>{false, false, false}));
+}
+
+TEST(Simulcast, ViewersMovedOffSoftwareShareWhatTheyTakeOtherwise) {
+    const std::vector viewers = {
+        viewer_or(Codec::AV1, 0, {Codec::H265, 0}),
+        viewer_or(Codec::AV1, 1080, {Codec::H265, 1080}),
+        viewer_or(Codec::AV1, 1440, {Codec::H265, 1080}),
+    };
+    const SimulcastPlan plan =
+        plan_layers(viewers, 3, 0, 2160, Codec::AV1, {.software = {Codec::AV1}});
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::H265, 1080}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0, 1, 1}));
+}
+
+TEST(Simulcast, AViewerOfNothingElseGoesOnALayerThereIs) {
+    // It decodes AV1 alone: on the one layer in it, more lines than it takes
+    // — as one stream for everyone would be — not a second encoder in
+    // software.
+    const std::vector viewers = {
+        viewer(Codec::AV1, 0, {Codec::AV1}),
+        viewer(Codec::AV1, 720, {Codec::AV1}),
+    };
+    const SimulcastPlan plan =
+        plan_layers(viewers, 3, 0, 2160, Codec::AV1, {.software = {Codec::AV1}});
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 0}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0, 0}));
+    EXPECT_EQ(plan.moved, (std::vector<bool>{false, true}));
+
+    // Beside a layer in a codec it does not decode, still on its own codec's.
+    const std::vector three = {
+        viewer(Codec::AV1, 0, {Codec::AV1}),
+        viewer_or(Codec::AV1, 720, {Codec::H264, 720}),
+        viewer(Codec::AV1, 720, {Codec::AV1}),
+    };
+    const SimulcastPlan beside =
+        plan_layers(three, 3, 0, 2160, Codec::AV1, {.software = {Codec::AV1}});
+    EXPECT_EQ(beside.layers, (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::H264, 720}}));
+    EXPECT_EQ(beside.layer_of, (std::vector<size_t>{0, 1, 0}));
+}
+
+TEST(Simulcast, AsManyLayersInSoftwareAsAllowed) {
+    const std::vector viewers = {
+        viewer_or(Codec::AV1, 0, {Codec::H265, 0}),
+        viewer_or(Codec::AV1, 1080, {Codec::H265, 1080}),
+        viewer_or(Codec::AV1, 720, {Codec::H264, 720}),
+    };
+    const SimulcastPlan plan = plan_layers(viewers, 3, 0, 2160, Codec::AV1,
+                                           {.software = {Codec::AV1}, .most_software = 2});
+    EXPECT_EQ(plan.layers,
+              (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::AV1, 1080}, {Codec::H264, 720}}));
+}
+
+TEST(Simulcast, ACodecNotTriedYetGoesInOneLayerFirst) {
+    // H.265 has not been coded in here: one layer to find out what codes it.
+    const std::vector viewers = {
+        viewer_or(Codec::H265, 1080, {Codec::H265, 1080}),
+        viewer_or(Codec::H265, 720, {Codec::H264, 720}),
+    };
+    const SimulcastPlan plan =
+        plan_layers(viewers, 3, 0, 2160, Codec::H265, {.untried = {Codec::H265, Codec::H264}});
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::H265, 1080}, {Codec::H264, 720}}));
+    EXPECT_EQ(plan.moved, (std::vector<bool>{false, true}));
+}
+
 // ── The layer a viewer plays ────────────────────────────────────────────────
 
 TEST(Simulcast, AViewerPlaysTheMostLinesItTakes) {

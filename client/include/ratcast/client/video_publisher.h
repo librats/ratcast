@@ -132,6 +132,7 @@ struct VideoPublisherStats {
     std::string encoder;          ///< the encoder in use, e.g. "libsvtav1"
     Codec codec = Codec::AV1;     ///< what it codes in now
     bool gpu_input = false;       ///< it reads the pictures in GPU memory where they are
+    bool hardware = false;        ///< the encoder is the GPU's or the device's, not the CPU's
     std::vector<Codec> unusable;  ///< codecs no encoder opened for, passed over
 };
 

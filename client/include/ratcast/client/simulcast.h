@@ -24,7 +24,10 @@
  * The sender plans the layers from what its viewers can take
  * (plan_layers()): one for each kind of viewer, merged down to the most it
  * sends — a viewer of a layer merged into one of fewer lines loses the least
- * — and tells each viewer which to play. A viewer that has not been told
+ * — and tells each viewer which to play. Its encoders are a limit too: one
+ * the CPU codes costs as much again for each layer, so a codec coded in
+ * software here goes in one layer, the largest, and the viewers of the rest
+ * in a codec the GPU codes (EncoderLimits). A viewer that has not been told
  * yet chooses for itself the same way (choose_layer()).
  *
  * Sizes are lines, as video sizes are named — the shorter side — in the
@@ -110,6 +113,23 @@ struct SimulcastViewer {
     /// Every codec it decodes, which a layer of another codec merged with
     /// its own may be coded in instead; empty: any.
     std::vector<Codec> decodes = {};
+    /// What it takes in a codec not coded in software here
+    /// (EncoderLimits::software), where no layer more of its own is; none
+    /// where it decodes none of those.
+    std::optional<ViewerReach> otherwise = std::nullopt;
+};
+
+/// What the sender's encoders allow of a share's layers. A layer in a codec
+/// the GPU codes costs next to nothing; one the CPU codes, as much again as
+/// the one before.
+struct EncoderLimits {
+    /// Codecs whose encoder here is the CPU's.
+    std::vector<Codec> software = {};
+    /// Layers in those at most, all together (one or more).
+    size_t most_software = 1;
+    /// Codecs no layer has been coded in yet, the encoder not known: one
+    /// layer of each at most, to find out.
+    std::vector<Codec> untried = {};
 };
 
 /// A layer: its codec and the most lines it is sent at (0: as the pictures
@@ -123,18 +143,29 @@ struct LayerPlan {
 struct SimulcastPlan {
     std::vector<LayerPlan> layers;  ///< the most lines first
     std::vector<size_t> layer_of;   ///< each viewer's, by its index in what was given
+    /// Each viewer's: whether it was moved off what it takes for the
+    /// encoders (EncoderLimits), to what it takes otherwise or a layer there is.
+    std::vector<bool> moved = {};
 };
 
 /// The layers of a share for `viewers`, at most `most_layers` (one or more):
 /// one for each codec and lines they can take — no more than `top_lines`
 /// (asked of the share; 0 none), and as many as `source_lines` (what the
-/// pictures have; 0 not known) or more all one, `top_lines` — merged where
-/// there are more: the merge that loses its viewers the fewest steps (a step
-/// down for each, half a step more for another codec), into a layer of no
-/// more lines in a codec they all decode. With no viewers, one layer of
-/// `preferred` at `top_lines`.
+/// pictures have; 0 not known) or more all one, `top_lines`.
+///
+/// No more in software than `encoders` allow, nor more than one of a codec
+/// untried: of those, the layers of the most lines kept, the viewers of the
+/// others each on what it takes otherwise (SimulcastViewer::otherwise) where
+/// that is allowed, else on the layer of the most lines no more than it
+/// takes that it decodes, or the fewest it decodes, or the fewest.
+///
+/// Then merged where there are more than `most_layers`: the merge that loses
+/// its viewers the fewest steps (a step down for each, half a step more for
+/// another codec), into a layer of no more lines in a codec they all decode.
+/// With no viewers, one layer of `preferred` at `top_lines`.
 SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_layers,
-                          uint32_t top_lines, uint32_t source_lines, Codec preferred);
+                          uint32_t top_lines, uint32_t source_lines, Codec preferred,
+                          const EncoderLimits& encoders = {});
 
 /// Which of `layers` — a share's, as announced — a viewer that can take
 /// `reach` and decodes what `viewer` says (empty: any) plays: of those it

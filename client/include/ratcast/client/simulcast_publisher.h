@@ -15,7 +15,10 @@
  * one comes or says something new of itself (viewers_changed()): what each
  * can take (reach_of(): its screen, what it decodes and how fast) and
  * whether its path is far narrower than the others' on its layer
- * (PathCeilings). From that it plans the layers (plan_layers()), keeping
+ * (PathCeilings) — and what its encoders are: a codec found coded by the CPU
+ * here goes in one layer (SimulcastConfig::most_software_layers), the
+ * viewers of the rest in one the GPU codes; with every codec coded so, it is
+ * one stream for everyone, as below. From that it plans the layers (plan_layers()), keeping
  * each where it was if it can (a change of lines or codec starts its encoder
  * over), and tells each viewer which to play (MediaSession::suggest_layer()).
  * A layer nobody is to play is let go once nobody plays it, or after a while
@@ -66,6 +69,11 @@ struct SimulcastConfig {
     /// The most layers sent at once (set_most_layers() changes it): 1, one
     /// stream for everyone, as asked whatever they can take.
     size_t most_layers = 3;
+    /// Of those, the most in codecs the CPU codes here (an encoder in
+    /// software, as found when a layer's opens): each costs as much again.
+    /// The viewers of the rest in a codec the GPU codes, where they decode
+    /// one; with none, so many layers at most.
+    size_t most_software_layers = 1;
     /// How often the viewers are looked at, between their news.
     Duration plan_every = std::chrono::milliseconds(500);
 };
@@ -179,6 +187,9 @@ private:
     size_t most_layers_ = 1;  ///< set_most_layers()'s, or the config's
     /// The planner's own.
     PathCeilings ceilings_;
+    /// Whether each codec is coded by the GPU here, as its layers' encoders
+    /// opened; one not here, not tried yet. The planner's own.
+    std::map<Codec, bool> hardware_;
     /// The lines the source's pictures have as they come, last known: what
     /// a layer planned at no limit is judged at while the source sends fewer.
     uint32_t source_lines_ = 0;

@@ -269,6 +269,7 @@ Result<void> SimulcastPublisher::start(VideoSource& source, EndHandler ended) {
     told_end_ = false;
     failed_layers_ = 0;
     source_lines_ = 0;
+    hardware_.clear();
     recorded_ = stream_of(0);
     // The first layer as asked, until there are viewers to plan for: it
     // asks the source for its size before the source starts.
@@ -568,8 +569,38 @@ void SimulcastPublisher::plan() {
     }
     if (codecs.empty()) codecs.push_back(config_.video.encoder.codec);
     const bool following = config_.video.follow_viewers && config_.video.encoder.encoder.empty();
-    const size_t most_layers =
+
+    // What each codec is coded by here, as its layers' encoders opened: a
+    // layer more in one the CPU codes costs as much again.
+    {
+        std::map<Codec, bool> seen;
+        for (const Current& layer : current) {
+            if (layer.stats.encoder.empty()) continue;
+            const auto [it, first] = seen.try_emplace(layer.stats.codec, layer.stats.hardware);
+            if (!first) it->second = it->second && layer.stats.hardware;
+        }
+        for (const auto& [codec, hardware] : seen) {
+            const auto [it, first] = hardware_.try_emplace(codec, hardware);
+            if (!first && it->second == hardware) continue;
+            it->second = hardware;
+            LOG_INFO("client", "share " << share() << ": " << to_string(codec) << " coded in "
+                                        << (hardware ? "hardware" : "software") << " here");
+        }
+    }
+    EncoderLimits encoders{.most_software = std::max<size_t>(config_.most_software_layers, 1)};
+    for (const Codec codec : codecs) {
+        const auto known = hardware_.find(codec);
+        if (known == hardware_.end()) {
+            encoders.untried.push_back(codec);
+        } else if (!known->second) {
+            encoders.software.push_back(codec);
+        }
+    }
+    size_t most_layers =
         following && allowed > failed_layers_ ? std::max<size_t>(allowed - failed_layers_, 1) : 1;
+    // Every codec in software: no more layers than are coded so.
+    if (encoders.software.size() == codecs.size())
+        most_layers = std::min(most_layers, encoders.most_software);
     // One layer: one stream for everyone, as asked — what each can take
     // holds it to nothing — in a codec they all decode, as one VideoPublisher
     // codes it.
@@ -627,33 +658,68 @@ void SimulcastPublisher::plan() {
     // What each can take, of a share sent at no more than is asked and the
     // pictures have.
     const uint32_t most_lines = fewer_lines(asked_lines, source_lines_);
+    // The codecs not coded in software here: what a viewer takes otherwise.
+    std::vector<Codec> others;
+    for (const Codec codec : codecs) {
+        if (std::ranges::find(encoders.software, codec) == encoders.software.end())
+            others.push_back(codec);
+    }
     std::vector<SimulcastViewer> wants;
+    std::vector<std::optional<Presence>> presences;
+    std::vector<uint32_t> helds;
     if (per_viewer) {
         for (const PeerId& viewer : viewers) {
-            const std::optional<Presence> presence = session_.presence(viewer);
+            const std::optional<Presence>& presence =
+                presences.emplace_back(session_.presence(viewer));
             SimulcastViewer& want = wants.emplace_back();
             want.reach = presence ? reach_of(*presence, codecs, frame_rate, aspect, most_lines)
                                   : ViewerReach{codecs.front(), 0};
-            const uint32_t held = ceilings_.lines(viewer, now);
+            const uint32_t held = helds.emplace_back(ceilings_.lines(viewer, now));
             want.reach.lines = fewer_lines(want.reach.lines, held);
             if (presence) {
                 for (const VideoDecoding& decoding : presence->decodes)
                     want.decodes.push_back(decoding.codec);
             }
-            std::string because = why(presence ? &*presence : nullptr, want.reach, held);
+            if (encoders.software.empty() || others.empty()) continue;
+            if (!presence) {
+                want.otherwise = ViewerReach{others.front(), held};
+            } else if (presence->decodes.empty() || std::ranges::any_of(others, [&](Codec codec) {
+                           return presence->decoding(codec) != nullptr;
+                       })) {
+                want.otherwise = reach_of(*presence, others, frame_rate, aspect, most_lines);
+                want.otherwise->lines = fewer_lines(want.otherwise->lines, held);
+            }
+        }
+    }
+    SimulcastPlan plan =
+        plan_layers(wants, most_layers, asked_lines, source_lines,
+                    following ? codecs.front() : config_.video.encoder.codec, encoders);
+    if (per_viewer) {
+        for (size_t v = 0; v < viewers.size(); ++v) {
+            const SimulcastViewer& want = wants[v];
+            const bool moved = plan.moved[v];
+            const ViewerReach takes = moved && want.otherwise ? *want.otherwise : want.reach;
+            std::string because = why(presences[v] ? &*presences[v] : nullptr, takes, helds[v]);
+            if (moved) {
+                const Codec own = want.reach.codec;
+                const bool software =
+                    std::ranges::find(encoders.software, own) != encoders.software.end();
+                because += std::string(", ") + to_string(own) +
+                           (software ? " coded in software here, in no more layers"
+                                     : " not tried here yet, in one layer");
+            }
+            const PeerId& viewer = viewers[v];
             std::lock_guard lock(mutex_);
             const auto was = reach_.find(viewer);
-            if (was == reach_.end() || was->second != want.reach) {
-                reach_[viewer] = want.reach;
+            if (was == reach_.end() || was->second != takes) {
+                reach_[viewer] = takes;
                 LOG_INFO("client", "share " << share() << ": " << viewer.short_hex() << " takes "
-                                            << to_string(want.reach.codec) << " at "
-                                            << lines_text(want.reach.lines) << ": " << because);
+                                            << to_string(takes.codec) << " at "
+                                            << lines_text(takes.lines) << ": " << because);
             }
             why_[viewer] = std::move(because);
         }
     }
-    SimulcastPlan plan = plan_layers(wants, most_layers, asked_lines, source_lines,
-                                     following ? codecs.front() : config_.video.encoder.codec);
     if (!per_viewer) {
         // Everyone on the one, nobody planned for.
         plan.layer_of.assign(viewers.size(), 0);

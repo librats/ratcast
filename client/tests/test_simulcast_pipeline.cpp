@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -11,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -180,9 +182,20 @@ protected:
             loopback_.connect(sender_id_, viewer->id);
         }
 
+        make_publisher(SimulcastPublisher::kMostLayers);
+    }
+
+    /// The publisher, with so many layers in software at most (as many as
+    /// any but where a test says: whatever this computer codes AV1 with),
+    /// and the GPU's encoders or the CPU's alone.
+    void make_publisher(size_t most_software_layers, bool hardware = true) {
+        publisher_ = nullptr;
+        owned_.reset();
         SimulcastConfig config;
         config.video.encoder.bitrate = 1'000'000;
         config.most_layers = 3;
+        config.most_software_layers = most_software_layers;
+        config.video.encoder.allow_hardware = hardware;
         config.plan_every = 100ms;
         owned_ = std::make_unique<SimulcastPublisher>(*sender_, config);
         publisher_ = owned_.get();
@@ -285,8 +298,9 @@ TEST_F(SimulcastPipelineTest, OneForEveryoneIsTheSameWhateverTheyTakeAndCanGoBac
     ASSERT_TRUE(small_.play());
     // Both the pictures as they come: the small screen holds nobody to less.
     ASSERT_TRUE(showing_until([&] {
-        return small_.last_height() == 800 && large_.last_height() == 800 &&
-               publisher_.load()->stats().size() == 1;
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        return small_.last_height() == 800 && large_.last_height() == 800 && layers.size() == 1 &&
+               layers[0].viewers == 2;
     })) << "small "
         << small_.last_height() << ", large " << large_.last_height();
     std::vector<LayerStats> layers = publisher_.load()->stats();
@@ -309,6 +323,40 @@ TEST_F(SimulcastPipelineTest, OneForEveryoneIsTheSameWhateverTheyTakeAndCanGoBac
     })) << "small "
         << small_.last_height();
     EXPECT_EQ(small_.player->stream(), large_.player->stream());
+}
+
+TEST_F(SimulcastPipelineTest, AV1CodedInSoftwareGoesInOneLayerForViewersOfNothingElse) {
+    make_publisher(1, false);
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(large_.session->set_presence(kAnyScreen));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(showing_until([&] {
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        return !layers.empty() && !layers[0].publisher.encoder.empty();
+    }));
+    if (publisher_.load()->stats()[0].publisher.codec != Codec::AV1)
+        GTEST_SKIP() << "no AV1 encoder in software here";
+    ASSERT_FALSE(publisher_.load()->stats()[0].publisher.hardware);
+    ASSERT_TRUE(large_.play());
+    ASSERT_TRUE(small_.play());
+    // Both decode AV1 alone: one layer, as it comes, not a second encoder in
+    // software for the small screen.
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 800 && large_.last_height() == 800 &&
+               publisher_.load()->stats().size() == 1;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    for (int i = 0; i < 50; ++i) {  // a second, planned ten times over
+        source_.show(shown_++);
+        std::this_thread::sleep_for(20ms);
+        ASSERT_EQ(publisher_.load()->stats().size(), 1u) << "no second layer";
+    }
+    const std::vector<LayerStats> layers = publisher_.load()->stats();
+    EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 0}));
+    const auto small = std::ranges::find(layers[0].told, small_.id, &LayerViewer::viewer);
+    ASSERT_NE(small, layers[0].told.end());
+    EXPECT_NE(small->why.find("AV1 coded in software here"), std::string::npos) << small->why;
 }
 
 TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {

@@ -539,6 +539,7 @@ Result<void> VideoPublisher::open_encoder(const VideoFrame& picture) {
     stats_.encoder = encoder_->info().name;
     stats_.codec = config.codec;
     stats_.gpu_input = encoder_->info().gpu_input;
+    stats_.hardware = encoder_->info().hardware;
     return {};
 }
 

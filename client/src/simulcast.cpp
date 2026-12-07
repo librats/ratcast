@@ -98,7 +98,8 @@ ViewerReach reach_of(const Presence& viewer, std::span<const Codec> codecs, uint
 }
 
 SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_layers,
-                          uint32_t top_lines, uint32_t source_lines, Codec preferred) {
+                          uint32_t top_lines, uint32_t source_lines, Codec preferred,
+                          const EncoderLimits& encoders) {
     most_layers = std::max<size_t>(most_layers, 1);
     // No more than asked; and as many as the pictures have or more is all
     // one: as asked.
@@ -134,6 +135,83 @@ SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_
     const auto all_decode = [&](const Group& group, Codec codec) {
         return std::ranges::all_of(group.members, [&](size_t i) { return decodes(i, codec); });
     };
+    // The layer a viewer that took `takes` lines goes to where its own is not
+    // sent: of those it decodes, the one of the most lines no more than that,
+    // or the fewest it decodes, or the fewest.
+    const auto place = [&](size_t viewer, uint32_t takes) {
+        const auto lines = [&](size_t g) { return as_limit(groups[g].layer.lines); };
+        std::optional<size_t> to;
+        for (size_t g = 0; g < groups.size(); ++g) {
+            if (decodes(viewer, groups[g].layer.codec) && lines(g) <= as_limit(takes) &&
+                (!to || lines(g) > lines(*to)))
+                to = g;
+        }
+        if (!to) {  // none of no more lines: the fewest it decodes
+            for (size_t g = 0; g < groups.size(); ++g) {
+                if (decodes(viewer, groups[g].layer.codec) && (!to || lines(g) < lines(*to)))
+                    to = g;
+            }
+        }
+        if (!to) {  // none it decodes: the fewest
+            for (size_t g = 0; g < groups.size(); ++g) {
+                if (!to || lines(g) < lines(*to)) to = g;
+            }
+        }
+        return *to;
+    };
+
+    // No more layers in software than the encoders allow, nor more than one
+    // of a codec untried: those of the most lines kept, the viewers of the
+    // rest on what they take otherwise.
+    const auto among = [](std::span<const Codec> codecs, Codec codec) {
+        return std::ranges::find(codecs, codec) != codecs.end();
+    };
+    const auto room = [&](Codec codec) {
+        if (among(encoders.software, codec)) {
+            const auto in_software = std::ranges::count_if(groups, [&](const Group& group) {
+                return among(encoders.software, group.layer.codec);
+            });
+            return size_t(in_software) < std::max<size_t>(encoders.most_software, 1);
+        }
+        if (among(encoders.untried, codec))
+            return std::ranges::none_of(
+                groups, [&](const Group& group) { return group.layer.codec == codec; });
+        return true;
+    };
+    plan.moved.assign(viewers.size(), false);
+    if (!encoders.software.empty() || !encoders.untried.empty()) {
+        std::ranges::stable_sort(groups, [](const Group& a, const Group& b) {
+            if (as_limit(a.layer.lines) != as_limit(b.layer.lines))
+                return as_limit(a.layer.lines) > as_limit(b.layer.lines);
+            return a.members.size() > b.members.size();
+        });
+        std::vector<Group> all = std::move(groups);
+        groups.clear();
+        std::vector<std::pair<size_t, uint32_t>> left;  ///< each viewer, and the lines it took
+        for (Group& group : all) {
+            if (room(group.layer.codec)) {
+                groups.push_back(std::move(group));
+            } else {
+                for (const size_t i : group.members) left.emplace_back(i, group.layer.lines);
+            }
+        }
+        for (const auto& [i, took] : left) {
+            plan.moved[i] = true;
+            if (const std::optional<ViewerReach>& otherwise = viewers[i].otherwise) {
+                const LayerPlan wants{otherwise->codec, normal(otherwise->lines)};
+                const auto group = std::ranges::find(groups, wants, &Group::layer);
+                if (group != groups.end()) {
+                    group->members.push_back(i);
+                    continue;
+                }
+                if (room(wants.codec)) {
+                    groups.push_back({wants, {i}});
+                    continue;
+                }
+            }
+            groups[place(i, took)].members.push_back(i);
+        }
+    }
 
     while (groups.size() > most_layers) {
         // The merge that loses the fewest steps: a group into one of no more
@@ -171,25 +249,7 @@ SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_
             groups, {}, [](const Group& group) { return group.members.size(); });
         const Group gone = *smallest;
         groups.erase(smallest);
-        for (const size_t i : gone.members) {
-            const uint32_t takes = as_limit(gone.layer.lines);
-            const auto lines = [](const Group* group) { return as_limit(group->layer.lines); };
-            Group* to = nullptr;
-            for (Group& group : groups) {
-                if (decodes(i, group.layer.codec) && lines(&group) <= takes &&
-                    (!to || lines(&group) > lines(to)))
-                    to = &group;
-            }
-            if (!to) {  // none of no more lines: the fewest it decodes
-                for (Group& group : groups) {
-                    if (decodes(i, group.layer.codec) && (!to || lines(&group) < lines(to)))
-                        to = &group;
-                }
-            }
-            if (!to)
-                to = &*std::ranges::min_element(groups, {}, [&](Group& g) { return lines(&g); });
-            to->members.push_back(i);
-        }
+        for (const size_t i : gone.members) groups[place(i, gone.layer.lines)].members.push_back(i);
     }
 
     std::ranges::stable_sort(groups, std::ranges::greater{},
