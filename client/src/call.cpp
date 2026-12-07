@@ -1272,6 +1272,11 @@ void Call::withdrawn(const PeerId& peer, StreamId stream) {
     bool watched = false;  ///< what ended was the watched pictures or sound
     {
         std::lock_guard lock(playing_);
+        // What it said to play goes with that layer — as its share ends, or
+        // it leaves: a share later of the same ids is another.
+        if (const auto said = suggested_.find(peer);
+            said != suggested_.end() && said->second == stream)
+            suggested_.erase(said);
         if (plays(video_, peer, stream) && video_.description.simulcast != 0) {
             // A layer of the share played, or the one switched to: of those
             // it offers still, the one to play — from its first keyframe, or

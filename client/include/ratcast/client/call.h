@@ -665,7 +665,8 @@ private:
     uint64_t video_players_ = 0;  ///< how many video_ has had: the one now's number
     Playing<AudioPlayer> sound_;
     std::map<PeerId, Member> members_;
-    /// The layer of its share each sender said to play (layer_suggested()).
+    /// The layer of its share each sender said to play (layer_suggested()),
+    /// until that layer is withdrawn. Under playing_.
     std::map<PeerId, StreamId> suggested_;
     std::map<PeerId, float> volumes_;  ///< the voices not at 1
     float share_volume_ = 1.0f;
