@@ -31,7 +31,8 @@
  * lines than asked, or as many as the path and the encoder carry
  * (SizeAdapter). The source is asked for them so where it makes them
  * cheaper (VideoSource::limit_size(): a screen drawn smaller by the GPU);
- * what still comes larger is scaled here, on the CPU (FrameScaler). And the
+ * what still comes larger is scaled here (FrameScaler: on the GPU where it
+ * is in its memory and it can, else on the CPU). And the
  * most the encoder aims at may follow their size (bitrate_by_size).
  */
 
@@ -126,7 +127,7 @@ struct VideoPublisherStats {
     uint32_t width = 0;  ///< of the pictures now
     uint32_t height = 0;
     uint32_t lines = 0;           ///< the most they are sent at now; 0: as they come
-    uint64_t scaled = 0;          ///< pictures made smaller here, on the CPU
+    uint64_t scaled = 0;          ///< pictures made smaller here (FrameScaler)
     uint32_t bitrate = 0;         ///< what the encoder aims at now
     std::string encoder;          ///< the encoder in use, e.g. "libsvtav1"
     Codec codec = Codec::AV1;     ///< what it codes in now

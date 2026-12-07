@@ -61,6 +61,16 @@ DXGI_COLOR_SPACE_TYPE dxgi_color_space(ColorSpace color_space) {
                 : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
 }
 
+/// The colour space of `color_space` for the processor's older API.
+D3D11_VIDEO_PROCESSOR_COLOR_SPACE legacy_color_space(ColorSpace color_space) {
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE legacy{};
+    legacy.YCbCr_Matrix = color_space.matrix == ColorMatrix::BT709 ? 1 : 0;
+    legacy.Nominal_Range = color_space.range == ColorRange::Full
+                               ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
+                               : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+    return legacy;
+}
+
 }  // namespace
 
 struct Nv12Converter::State {
@@ -68,6 +78,8 @@ struct Nv12Converter::State {
     ComPtr<ID3D11VideoDevice> video_device;
     ComPtr<ID3D11VideoContext> video_context;
     ColorSpace color_space;
+    /// What it reads: BGRA, or NV12 in `color_space` (made smaller only).
+    DXGI_FORMAT input_format = DXGI_FORMAT_B8G8R8A8_UNORM;
 
     // For the current sizes, in and out.
     uint32_t width = 0;
@@ -108,10 +120,12 @@ struct Nv12Converter::State {
         texture.Height = new_height;
         texture.MipLevels = 1;
         texture.ArraySize = 1;
-        texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        texture.Format = input_format;
         texture.SampleDesc.Count = 1;
         texture.Usage = D3D11_USAGE_DEFAULT;
-        texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        texture.BindFlags = input_format == DXGI_FORMAT_NV12
+                                ? D3D11_BIND_RENDER_TARGET
+                                : D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         result = device->get()->CreateTexture2D(&texture, nullptr, &input);
         if (FAILED(result)) return result;
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC view{};
@@ -120,21 +134,24 @@ struct Nv12Converter::State {
                                                              &input_view);
         if (FAILED(result)) return result;
 
-        // Colours as asked, nothing done to the picture beyond that.
+        // Colours as asked, nothing done to the picture beyond that: NV12
+        // in the colour space it goes out in, made smaller only.
+        const bool yuv = input_format == DXGI_FORMAT_NV12;
         ComPtr<ID3D11VideoContext1> context1;
         if (SUCCEEDED(video_context.As(&context1))) {
-            context1->VideoProcessorSetStreamColorSpace1(processor.Get(), 0,
-                                                         DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+            context1->VideoProcessorSetStreamColorSpace1(
+                processor.Get(), 0,
+                yuv ? dxgi_color_space(color_space) : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
             context1->VideoProcessorSetOutputColorSpace1(processor.Get(),
                                                          dxgi_color_space(color_space));
         } else {
             D3D11_VIDEO_PROCESSOR_COLOR_SPACE in{};
-            in.RGB_Range = 0;  // full
-            D3D11_VIDEO_PROCESSOR_COLOR_SPACE out{};
-            out.YCbCr_Matrix = color_space.matrix == ColorMatrix::BT709 ? 1 : 0;
-            out.Nominal_Range = color_space.range == ColorRange::Full
-                                    ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255
-                                    : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+            if (yuv) {
+                in = legacy_color_space(color_space);
+            } else {
+                in.RGB_Range = 0;  // full
+            }
+            D3D11_VIDEO_PROCESSOR_COLOR_SPACE out = legacy_color_space(color_space);
             video_context->VideoProcessorSetStreamColorSpace(processor.Get(), 0, &in);
             video_context->VideoProcessorSetOutputColorSpace(processor.Get(), &out);
         }
@@ -194,28 +211,35 @@ struct Nv12Converter::State {
 };
 
 Result<std::unique_ptr<Nv12Converter>> Nv12Converter::create(std::shared_ptr<Device> device,
-                                                             ColorSpace color_space) {
+                                                             ColorSpace color_space,
+                                                             PixelFormat input) {
+    if (input != PixelFormat::BGRA && input != PixelFormat::NV12)
+        return fail(Errc::InvalidArgument);
+    const DXGI_FORMAT input_format =
+        input == PixelFormat::NV12 ? DXGI_FORMAT_NV12 : DXGI_FORMAT_B8G8R8A8_UNORM;
     if (!device->video()) return fail(Errc::Unavailable);
     auto state = std::make_unique<State>();
     if (FAILED(device->get()->QueryInterface(IID_PPV_ARGS(&state->video_device))) ||
         FAILED(device->context()->QueryInterface(IID_PPV_ARGS(&state->video_context)))) {
         return fail(Errc::Unavailable);
     }
-    // Whether this processor takes BGRA in and gives NV12 out at all.
+    // Whether this processor takes the input format in and gives NV12 out at all.
     const D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc = content(64, 64, 64, 64);
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator;
     UINT in = 0;
     UINT out = 0;
     if (FAILED(state->video_device->CreateVideoProcessorEnumerator(&desc, &enumerator)) ||
-        FAILED(enumerator->CheckVideoProcessorFormat(DXGI_FORMAT_B8G8R8A8_UNORM, &in)) ||
+        FAILED(enumerator->CheckVideoProcessorFormat(input_format, &in)) ||
         FAILED(enumerator->CheckVideoProcessorFormat(DXGI_FORMAT_NV12, &out)) ||
         !(in & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
         !(out & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) {
-        LOG_INFO("engine", "the GPU's video processor cannot turn BGRA into NV12");
+        LOG_INFO("engine", "the GPU's video processor cannot turn "
+                               << (input == PixelFormat::NV12 ? "NV12" : "BGRA") << " into NV12");
         return fail(Errc::Unavailable);
     }
     state->device = std::move(device);
     state->color_space = color_space;
+    state->input_format = input_format;
     return std::unique_ptr<Nv12Converter>(new Nv12Converter(std::move(state)));
 }
 
@@ -223,9 +247,9 @@ Nv12Converter::Nv12Converter(std::unique_ptr<State> state) noexcept : state_(std
 
 Nv12Converter::~Nv12Converter() = default;
 
-Result<VideoFrame> Nv12Converter::convert(ID3D11Texture2D& bgra, uint32_t width, uint32_t height,
+Result<VideoFrame> Nv12Converter::convert(ID3D11Texture2D& in, uint32_t width, uint32_t height,
                                           uint32_t out_width, uint32_t out_height,
-                                          Timestamp captured) {
+                                          Timestamp captured, uint32_t slice) {
     State& state = *state_;
     const Lock lock(*state.device);
     if (width != state.width || height != state.height || out_width != state.out_width ||
@@ -243,8 +267,11 @@ Result<VideoFrame> Nv12Converter::convert(ID3D11Texture2D& bgra, uint32_t width,
     if (FAILED(result)) return fail(win::errc_of(result));
     if (!slot) return VideoFrame{};
 
+    D3D11_TEXTURE2D_DESC desc;
+    in.GetDesc(&desc);
     const D3D11_BOX box{0, 0, 0, width, height, 1};
-    state.device->context()->CopySubresourceRegion(state.input.Get(), 0, 0, 0, 0, &bgra, 0, &box);
+    state.device->context()->CopySubresourceRegion(
+        state.input.Get(), 0, 0, 0, 0, &in, D3D11CalcSubresource(0, slice, desc.MipLevels), &box);
     D3D11_VIDEO_PROCESSOR_STREAM stream{};
     stream.Enable = TRUE;
     stream.pInputSurface = state.input_view.Get();

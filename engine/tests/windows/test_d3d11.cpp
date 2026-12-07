@@ -1,17 +1,21 @@
 // Pictures in Direct3D 11's memory: uploaded and read back as they were, made
 // from BGRA by the GPU's video processor in the colours the CPU's conversion
-// gives, from a pool that runs dry while its pictures are held. Skipped where
-// there is no device, or no video processor (WARP).
+// gives, from a pool that runs dry while its pictures are held, and made
+// smaller where they are. Skipped where there is no device, or no video
+// processor (WARP).
 
 #include "windows/d3d11.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <vector>
 
 #include "ratcast/engine/pattern_source.h"
 #include "ratcast/engine/video_convert.h"
+#include "video/gpu_scaler.h"
 #include "windows/nv12_converter.h"
 
 using namespace ratcast;
@@ -79,6 +83,42 @@ protected:
         const D3D11_SUBRESOURCE_DATA data{picture.plane(0).data, UINT(picture.plane(0).stride), 0};
         win::ComPtr<ID3D11Texture2D> texture;
         EXPECT_HRESULT_SUCCEEDED(device_->get()->CreateTexture2D(&desc, &data, &texture));
+        return texture;
+    }
+
+    /// `pictures`, NV12 in memory, each of the same size, as the slices of
+    /// one texture array of the device's.
+    win::ComPtr<ID3D11Texture2D> slices_of(const std::vector<VideoFrame>& pictures) {
+        const uint32_t width = pictures.front().width();
+        const uint32_t height = pictures.front().height();
+        // Each slice's contents as D3D11 takes NV12's: the luma rows, then
+        // the chroma rows, one pitch apart.
+        const size_t pitch = width;
+        std::vector<std::vector<uint8_t>> contents;
+        std::vector<D3D11_SUBRESOURCE_DATA> data;
+        for (const VideoFrame& picture : pictures) {
+            std::vector<uint8_t>& bytes = contents.emplace_back(pitch * height * 3 / 2);
+            for (uint32_t y = 0; y < height; ++y) {
+                std::copy_n(picture.plane(0).data + y * picture.plane(0).stride, width,
+                            bytes.data() + y * pitch);
+            }
+            for (uint32_t y = 0; y < height / 2; ++y) {
+                std::copy_n(picture.plane(1).data + y * picture.plane(1).stride, width,
+                            bytes.data() + (height + y) * pitch);
+            }
+        }
+        for (const std::vector<uint8_t>& bytes : contents)
+            data.push_back({bytes.data(), UINT(pitch), 0});
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = width;
+        desc.Height = height;
+        desc.MipLevels = 1;
+        desc.ArraySize = UINT(pictures.size());
+        desc.Format = DXGI_FORMAT_NV12;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        win::ComPtr<ID3D11Texture2D> texture;
+        EXPECT_HRESULT_SUCCEEDED(device_->get()->CreateTexture2D(&desc, data.data(), &texture));
         return texture;
     }
 
@@ -218,4 +258,133 @@ TEST_F(D3D11Test, NoPictureWhileEveryOneIsHeld) {
     ASSERT_TRUE(smaller);
     EXPECT_FALSE(smaller->empty());
     held.clear();  // given back to a pool given up: let go
+}
+
+namespace {
+
+/// Whether `got`, made from a picture of 16 x 16 blocks half as large, has
+/// each block's middle as `wanted` has it — luma, and chroma — whatever a
+/// filter does at the blocks' edges.
+::testing::AssertionResult same_blocks(const VideoFrame& got, const VideoFrame& wanted) {
+    if (got.width() != wanted.width() || got.height() != wanted.height())
+        return ::testing::AssertionFailure() << "of another size";
+    // A block is 8 x 8 luma samples now, and 4 x 4 chroma pairs (U and V side
+    // by side, 8 bytes): the middle of each.
+    struct Look {
+        size_t plane;
+        uint32_t x;
+        uint32_t y;
+    };
+    std::vector<Look> looks;
+    for (uint32_t y = 4; y < got.height(); y += 8) {
+        for (uint32_t x = 4; x < got.width(); x += 8) looks.push_back({0, x, y});
+    }
+    for (uint32_t y = 2; y < got.height() / 2; y += 4) {
+        for (uint32_t x = 4; x < got.width(); x += 8) {
+            looks.push_back({1, x, y});
+            looks.push_back({1, x + 1, y});
+        }
+    }
+    for (const Look& look : looks) {
+        const int a = got.plane(look.plane).data[look.y * got.plane(look.plane).stride + look.x];
+        const int b =
+            wanted.plane(look.plane).data[look.y * wanted.plane(look.plane).stride + look.x];
+        if (std::abs(a - b) > 3) {
+            return ::testing::AssertionFailure() << "plane " << look.plane << " at " << look.x
+                                                 << "," << look.y << ": " << a << " against " << b;
+        }
+    }
+    return ::testing::AssertionSuccess();
+}
+
+}  // namespace
+
+TEST_F(D3D11Test, TheGpuMakesAnNv12PictureSmallerWhereItIs) {
+    for (const ColorSpace color_space : {ColorSpace{ColorMatrix::BT709, ColorRange::Limited},
+                                         ColorSpace{ColorMatrix::BT601, ColorRange::Full}}) {
+        Result<VideoFrame> nv12 = convert_frame(blocks(224, 128), PixelFormat::NV12, color_space);
+        ASSERT_TRUE(nv12);
+        Result<VideoFrame> uploaded = d3d11::upload(device_, *nv12);
+        ASSERT_TRUE(uploaded);
+        GpuScaler scaler;
+        Result<VideoFrame> scaled = scaler.scale(*uploaded, 112, 64);
+        if (!scaled && scaled.error() == Errc::Unsupported)
+            GTEST_SKIP() << "no video processor here";
+        ASSERT_TRUE(scaled);
+        ASSERT_TRUE(scaled->gpu()) << "left where it was";
+        EXPECT_EQ(scaled->gpu()->device(), uploaded->gpu()->device());
+        EXPECT_EQ(scaled->format(), PixelFormat::NV12);
+        EXPECT_EQ(scaled->width(), 112u);
+        EXPECT_EQ(scaled->height(), 64u);
+        EXPECT_EQ(scaled->capture_time(), Timestamp{1s});
+        EXPECT_EQ(scaled->color_space(), color_space);
+        Result<VideoFrame> gpu = download_frame(*scaled);
+        ASSERT_TRUE(gpu);
+        Result<VideoFrame> cpu = shrink_frame(*nv12, 2);
+        ASSERT_TRUE(cpu);
+        // Its colours as they were: the values only made fewer.
+        EXPECT_TRUE(same_blocks(*gpu, *cpu))
+            << "matrix " << int(color_space.matrix) << ", range " << int(color_space.range);
+    }
+}
+
+TEST_F(D3D11Test, TheGpuMakesSmallerTheSliceAPictureIs) {
+    Result<VideoFrame> first = convert_frame(blocks(224, 128), PixelFormat::NV12);
+    ASSERT_TRUE(first);
+    // Another picture in the second slice: the first's blocks, other colours.
+    MutableVideoFrame other = MutableVideoFrame::allocate(PixelFormat::NV12, 224, 128);
+    for (size_t plane = 0; plane < 2; ++plane) {
+        for (uint32_t y = 0; y < (plane == 0 ? 128u : 64u); ++y) {
+            for (uint32_t x = 0; x < 224; ++x) {
+                other.plane(plane).data[y * other.plane(plane).stride + x] =
+                    uint8_t(255 - first->plane(plane).data[y * first->plane(plane).stride + x]);
+            }
+        }
+    }
+    const VideoFrame second = std::move(other).freeze(Timestamp{2s});
+    const win::ComPtr<ID3D11Texture2D> texture = slices_of({*first, second});
+    const VideoFrame picture(PixelFormat::NV12, 224, 128,
+                             std::make_shared<d3d11::Picture>(device_, texture, 1), Timestamp{2s},
+                             second.color_space());
+    GpuScaler scaler;
+    Result<VideoFrame> scaled = scaler.scale(picture, 112, 64);
+    if (!scaled && scaled.error() == Errc::Unsupported) GTEST_SKIP() << "no video processor here";
+    ASSERT_TRUE(scaled);
+    Result<VideoFrame> gpu = download_frame(*scaled);
+    ASSERT_TRUE(gpu);
+    Result<VideoFrame> cpu = shrink_frame(second, 2);
+    ASSERT_TRUE(cpu);
+    EXPECT_TRUE(same_blocks(*gpu, *cpu));
+}
+
+TEST_F(D3D11Test, TheGpuScalerLeavesWhatItCannotDoToTheCpu) {
+    GpuScaler scaler;
+    const VideoFrame in_memory = draw_pattern({PixelFormat::NV12, 64, 64}, 0, Timestamp{});
+    EXPECT_EQ(scaler.scale(in_memory, 32, 32).error(), Errc::Unsupported) << "not in GPU memory";
+    Result<VideoFrame> uploaded = d3d11::upload(device_, in_memory);
+    ASSERT_TRUE(uploaded);
+    EXPECT_EQ(scaler.scale(*uploaded, 31, 32).error(), Errc::InvalidArgument) << "odd";
+}
+
+TEST_F(D3D11Test, TheFrameScalerMakesAGpuPictureSmallerWhereItIs) {
+    Result<VideoFrame> nv12 = convert_frame(blocks(224, 128), PixelFormat::NV12);
+    ASSERT_TRUE(nv12);
+    Result<VideoFrame> uploaded = d3d11::upload(device_, *nv12);
+    ASSERT_TRUE(uploaded);
+    FrameScaler scaler;
+    Result<VideoFrame> scaled = scaler.scale(*uploaded, 112, 64);
+    if (!scaled && scaled.error() == Errc::Unavailable) GTEST_SKIP() << "no FFmpeg here";
+    ASSERT_TRUE(scaled);
+    EXPECT_EQ(scaled->width(), 112u);
+    EXPECT_EQ(scaled->height(), 64u);
+    if (!converter()) {
+        EXPECT_FALSE(scaled->gpu()) << "read into memory, with no video processor";
+        return;
+    }
+    EXPECT_TRUE(scaled->gpu()) << "never read into memory";
+    Result<VideoFrame> gpu = download_frame(*scaled);
+    ASSERT_TRUE(gpu);
+    Result<VideoFrame> cpu = shrink_frame(*nv12, 2);
+    ASSERT_TRUE(cpu);
+    EXPECT_TRUE(same_blocks(*gpu, *cpu));
 }

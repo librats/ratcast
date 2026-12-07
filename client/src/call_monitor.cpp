@@ -425,7 +425,7 @@ ReportSection sent_section(const SentStreamReport& s) {
         case MediaKind::Video:
             rows = {{"Size", size(s.width, s.height) +
                                  (s.lines > 0 ? format(" (at most %u lines%s)", s.lines,
-                                                       s.scaled_here ? ", scaled by the CPU" : "")
+                                                       s.scaled_here ? ", scaled here" : "")
                                               : std::string())},
                     {"Encoder", s.encoder + (s.gpu_input ? " (GPU)" : "")},
                     {"Frame rate", format("%.0f fps (source %.0f)", s.fps, s.source_fps)},

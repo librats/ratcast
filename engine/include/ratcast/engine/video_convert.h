@@ -76,7 +76,10 @@ public:
     FrameScaler& operator=(const FrameScaler&) = delete;
 
     /// `picture` made `width` x `height`, both even, with its capture time.
-    /// A picture in GPU memory is downloaded first. Fails with Unsupported for
+    /// A picture in GPU memory is made smaller where it is where the GPU can
+    /// (Direct3D 11's NV12, by its video processor: the result in the same
+    /// GPU's memory, or an empty frame while every one made is still held),
+    /// else downloaded first. Fails with Unsupported for
     /// a format other than NV12 or I420, InvalidArgument for an odd or empty
     /// size, Unavailable without FFmpeg.
     Result<VideoFrame> scale(const VideoFrame& picture, uint32_t width, uint32_t height);

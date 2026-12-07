@@ -25,8 +25,10 @@
  *
  * The pictures each layer is sent at are made smaller where the source
  * makes them for the largest (VideoSource::limit_size(): a screen drawn
- * smaller by the GPU), the others on the CPU (FrameScaler). The last picture
- * is kept for a layer that starts while the screen is still.
+ * smaller by the GPU), the others by FrameScaler — on the GPU where they
+ * are in its memory and it can (Direct3D 11's), left there for an encoder of
+ * that GPU's, else on the CPU. The last picture is kept for a layer that
+ * starts while the screen is still.
  *
  * The log ("client") hears of each plan as it changes, and why: what each
  * viewer can take and where it plays, a path held to fewer lines.

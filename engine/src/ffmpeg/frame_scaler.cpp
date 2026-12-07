@@ -1,6 +1,7 @@
 // FrameScaler through libswscale: one 4:2:0 picture into another of a
 // different size, its format and values as they are (no colour conversion:
-// the same matrix and range on both sides).
+// the same matrix and range on both sides). One in GPU memory is made smaller
+// where it is if the GPU can (GpuScaler), else read into memory first.
 
 #include <memory>
 #include <utility>
@@ -11,6 +12,7 @@ extern "C" {
 
 #include "ffmpeg/av.h"
 #include "ratcast/engine/video_convert.h"
+#include "video/gpu_scaler.h"
 
 namespace ratcast {
 
@@ -19,6 +21,7 @@ struct FrameScaler::State {
         void operator()(SwsContext* context) const noexcept { sws_freeContext(context); }
     };
     std::unique_ptr<SwsContext, ContextDeleter> context;
+    GpuScaler gpu;
 };
 
 FrameScaler::FrameScaler() : state_(std::make_unique<State>()) {}
@@ -30,6 +33,10 @@ Result<VideoFrame> FrameScaler::scale(const VideoFrame& picture, uint32_t width,
         return fail(Errc::InvalidArgument);
     if (picture.format() != PixelFormat::NV12 && picture.format() != PixelFormat::I420)
         return fail(Errc::Unsupported);
+    if (picture.gpu()) {
+        Result<VideoFrame> scaled = state_->gpu.scale(picture, width, height);
+        if (scaled || scaled.error() != Errc::Unsupported) return scaled;
+    }
     Result<VideoFrame> in_memory = download_frame(picture, BufferPool::shared());
     if (!in_memory) return fail(in_memory.error());
     const VideoFrame& source = *in_memory;

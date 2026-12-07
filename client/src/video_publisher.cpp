@@ -22,8 +22,9 @@ constexpr auto kViewersEvery = std::chrono::seconds(1);
 /// before they are made smaller here: the source that draws them smaller
 /// itself (a screen's; VideoSource::follows_limit()) does so within a few
 /// pictures — one that does not is not waited for — and one made smaller
-/// on the CPU in between would start the encoder over for memory, and again
-/// for the GPU's. Those that come meanwhile are dropped.
+/// on the CPU in between (where the GPU cannot make it smaller where it is)
+/// would start the encoder over for memory, and again for the GPU's. Those
+/// that come meanwhile are dropped.
 constexpr auto kSourceFollows = std::chrono::milliseconds(500);
 
 /// Frames a second the encoder is set to.
