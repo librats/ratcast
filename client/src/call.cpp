@@ -1091,6 +1091,12 @@ void Call::announced(const PeerId& peer, const StreamDescription& description) {
             if (!slot || !plays(*slot, peer, description.id)) continue;
             slot->player->update(description);
             if (slot->player->stream() == description.id) slot->description = description;
+            // A layer of the share played now in a codec this side does not
+            // decode: another in its place, of those it does.
+            if (slot == &video_ && description.simulcast != 0) {
+                const Presence own = own_presence();
+                if (!own.decodes.empty() && !own.decoding(description.codec)) follow_layer();
+            }
             return;
         }
         // Another layer of the share played: maybe the one to play now.

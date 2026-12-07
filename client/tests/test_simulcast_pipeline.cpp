@@ -82,6 +82,10 @@ struct Viewer {
     std::atomic<VideoPlayer*> playing{nullptr};
     uint32_t height = 0;  ///< of the last picture
     uint64_t pictures = 0;
+    /// What it says it decodes (its presence's); empty: anything.
+    std::vector<Codec> decodes;
+    /// The layer it played was announced in a codec it does not decode.
+    std::atomic<bool> sent_undecodable{false};
 
     SessionHandlers handlers() {
         return SessionHandlers{
@@ -91,7 +95,12 @@ struct Viewer {
                         std::lock_guard lock(mutex);
                         layers[d.id] = d;
                     }
-                    if (VideoPlayer* p = playing.load()) p->update(d);
+                    if (VideoPlayer* p = playing.load()) {
+                        if (p->stream() == d.id && !decodes.empty() &&
+                            std::ranges::find(decodes, d.codec) == decodes.end())
+                            sent_undecodable = true;
+                        p->update(d);
+                    }
                 },
             .stream_withdrawn =
                 [this](const PeerId&, StreamId s) {
@@ -357,6 +366,49 @@ TEST_F(SimulcastPipelineTest, AV1CodedInSoftwareGoesInOneLayerForViewersOfNothin
     const auto small = std::ranges::find(layers[0].told, small_.id, &LayerViewer::viewer);
     ASSERT_NE(small, layers[0].told.end());
     EXPECT_NE(small->why.find("AV1 coded in software here"), std::string::npos) << small->why;
+}
+
+TEST_F(SimulcastPipelineTest, ALayerKeepsItsCodecWhileAViewerOfNoOtherPlaysIt) {
+    VideoEncoderConfig h264;
+    h264.codec = Codec::H264;
+    h264.width = 320;
+    h264.height = 240;
+    if (!open_video_encoder(h264)) GTEST_SKIP() << "no H.264 encoder here";
+    // A phone that decodes H.264 alone, on a small screen; a computer that
+    // decodes AV1 too, on any.
+    const Presence phone{.decodes = {{Codec::H264}}, .screen_lines = 720};
+    const Presence computer{.decodes = {{Codec::AV1}, {Codec::H264}}};
+    small_.decodes = {Codec::H264};
+    large_.decodes = {Codec::AV1, Codec::H264};
+    ASSERT_TRUE(small_.session->set_presence(phone));
+    ASSERT_TRUE(large_.session->set_presence(computer));
+
+    // One for everyone first: H.264, which both decode.
+    publisher_.load()->set_most_layers(1);
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(large_.play());
+    ASSERT_TRUE(small_.play());
+    ASSERT_TRUE(showing_until([&] {
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        return layers.size() == 1 && layers[0].publisher.codec == Codec::H264 &&
+               small_.player->description().codec == Codec::H264 &&
+               large_.player->description().codec == Codec::H264 && small_.last_height() == 800 &&
+               large_.last_height() == 800;
+    }));
+    small_.sent_undecodable = false;  // the first layer as asked, before it had viewers
+
+    // In layers: the computer's AV1 on a layer of its own, never on the one
+    // the phone plays while it plays it.
+    publisher_.load()->set_most_layers(3);
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 720 && large_.last_height() == 800 &&
+               large_.player->description().codec == Codec::AV1;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    EXPECT_FALSE(small_.sent_undecodable) << "the phone's layer went AV1 under it";
+    EXPECT_EQ(small_.player->stream(), 1u) << "its layer made smaller under it";
+    EXPECT_EQ(small_.player->description().codec, Codec::H264);
 }
 
 TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {

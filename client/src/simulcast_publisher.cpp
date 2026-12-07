@@ -741,7 +741,21 @@ void SimulcastPublisher::plan() {
     }
 
     // Each planned layer in a slot: where it is already, else where most of
-    // its viewers play now (it changes under them), else a new one.
+    // its viewers play now (it changes under them), else a new one. Not a
+    // slot whose codec it changes while a viewer that goes elsewhere plays
+    // it and decodes no such thing: that one plays it on until its own
+    // layer is offered and it is told, and would be sent what it cannot
+    // decode meanwhile.
+    const auto strands = [&](size_t i, size_t p) {
+        const Codec codec = plan.layers[p].codec;
+        if (current[i].plan.codec == codec) return false;
+        for (size_t v = 0; v < viewers.size() && v < presences.size(); ++v) {
+            if (on[viewers[v]] != i || plan.layer_of[v] == p) continue;
+            const std::optional<Presence>& presence = presences[v];
+            if (presence && !presence->decodes.empty() && !presence->decoding(codec)) return true;
+        }
+        return false;
+    };
     std::vector<std::optional<size_t>> slot_of(plan.layers.size());
     std::set<size_t> taken;
     for (size_t p = 0; p < plan.layers.size(); ++p) {
@@ -758,7 +772,7 @@ void SimulcastPublisher::plan() {
         std::optional<size_t> best;
         size_t best_count = 0;
         for (size_t i = 0; i < current.size(); ++i) {
-            if (taken.contains(current[i].slot)) continue;
+            if (taken.contains(current[i].slot) || strands(i, p)) continue;
             size_t count = 0;
             for (size_t v = 0; v < viewers.size(); ++v) {
                 if (plan.layer_of.size() > v && plan.layer_of[v] == p && on[viewers[v]] == i)
