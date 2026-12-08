@@ -349,6 +349,37 @@ TEST(Simulcast, OneLayerOfTheEncodersIsWhatEveryViewerTakes) {
         (std::vector<LayerPlan>{{Codec::H264, 720}}));
 }
 
+TEST(Simulcast, OneLayerOfTheEncodersIsForTheLargestScreenAndTheSlowestDecoder) {
+    const Presence laptop{.decodes = {{Codec::AV1, true, 0}}, .screen_lines = 768};
+    const Presence desktop{.decodes = {{Codec::AV1, true, 0}}, .screen_lines = 1440};
+    const Presence tool{.decodes = {{Codec::AV1}}};
+    EXPECT_EQ(screen_for_all(std::vector<std::optional<Presence>>{laptop, desktop}), 1440u);
+    EXPECT_EQ(screen_for_all(std::vector<std::optional<Presence>>{laptop, tool}), 0u)
+        << "a screen not said: as the pictures come";
+    EXPECT_EQ(screen_for_all(std::vector<std::optional<Presence>>{laptop, std::nullopt}), 0u)
+        << "a viewer not known alike";
+    EXPECT_EQ(screen_for_all(std::vector<std::optional<Presence>>{}), 0u);
+
+    // What the publisher plans in one layer of the encoders: each viewer as
+    // if its screen were the largest of them.
+    const auto one_layer = [](std::vector<std::optional<Presence>> presences) {
+        const uint32_t screen = screen_for_all(presences);
+        std::vector<SimulcastViewer> viewers;
+        for (std::optional<Presence>& presence : presences) {
+            presence->screen_lines = screen;
+            viewers.push_back(
+                viewer(Codec::AV1, reach_of(*presence, kCodecs, 60, kWide).lines, {Codec::AV1}));
+        }
+        return plan_layers(viewers, 1, 0, 2160, Codec::AV1, {.software = {Codec::AV1}}).layers;
+    };
+    // The small screen holds the large one to nothing.
+    EXPECT_EQ(one_layer({laptop, desktop}), (std::vector<LayerPlan>{{Codec::AV1, 1440}}));
+    // A decoder that keeps up with 720 lines does: it would fall behind.
+    const Presence slow{.decodes = {{Codec::AV1, false, guessed_mpixels(Codec::AV1, 4)}},
+                        .screen_lines = 2160};
+    EXPECT_EQ(one_layer({laptop, desktop, slow}), (std::vector<LayerPlan>{{Codec::AV1, 720}}));
+}
+
 TEST(Simulcast, ACodecNotTriedYetGoesInOneLayerFirst) {
     // H.265 has not been coded in here: one layer to find out what codes it.
     const std::vector viewers = {

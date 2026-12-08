@@ -111,6 +111,13 @@ struct ViewerReach {
 ViewerReach reach_of(const Presence& viewer, std::span<const Codec> codecs, uint32_t frame_rate,
                      double aspect, uint32_t most_lines = 0);
 
+/// The screen (Presence::screen_lines) each of `viewers` is taken to have
+/// where one layer is all their sender's encoders allow: the largest of
+/// theirs — 0, as the pictures come, where a viewer is not known or does not
+/// say. A screen of fewer lines shows a layer of more as well, only smaller:
+/// it holds nobody else down, as a slow decoder must.
+uint32_t screen_for_all(std::span<const std::optional<Presence>> viewers) noexcept;
+
 /// A viewer as the planner sees it.
 struct SimulcastViewer {
     ViewerReach reach;

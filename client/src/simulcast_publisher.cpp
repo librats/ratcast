@@ -614,8 +614,11 @@ void SimulcastPublisher::plan() {
     // — what each can take holds it to nothing — in a codec they all decode,
     // as one VideoPublisher codes it. One layer come of the encoders or of
     // those that failed is still planned for the viewers: the one all of
-    // them take.
+    // them take, each taken to have the largest screen of them
+    // (screen_for_all()) and held to nothing for its path — a small screen
+    // or a narrow path would hold everyone down; a slow decoder still does.
     const bool per_viewer = following && allowed > 1;
+    const bool one_for_all = per_viewer && most_layers == 1;
 
     // The viewers, each where it plays now: the layer it was told, if it
     // plays it among others (moving), else the first.
@@ -680,13 +683,17 @@ void SimulcastPublisher::plan() {
     std::vector<std::optional<Presence>> presences;
     std::vector<uint32_t> helds;
     if (per_viewer) {
-        for (const PeerId& viewer : viewers) {
-            const std::optional<Presence>& presence =
-                presences.emplace_back(session_.presence(viewer));
+        for (const PeerId& viewer : viewers) presences.push_back(session_.presence(viewer));
+        const uint32_t screen = one_for_all ? screen_for_all(presences) : 0;
+        for (size_t v = 0; v < viewers.size(); ++v) {
+            const PeerId& viewer = viewers[v];
+            std::optional<Presence> presence = presences[v];
+            if (presence && one_for_all) presence->screen_lines = screen;
             SimulcastViewer& want = wants.emplace_back();
             want.reach = presence ? reach_of(*presence, codecs, frame_rate, aspect, most_lines)
                                   : ViewerReach{codecs.front(), 0};
-            const uint32_t held = helds.emplace_back(ceilings_.lines(viewer, now));
+            const uint32_t held =
+                helds.emplace_back(one_for_all ? 0 : ceilings_.lines(viewer, now));
             want.reach.lines = fewer_lines(want.reach.lines, held);
             if (presence) {
                 for (const VideoDecoding& decoding : presence->decodes)
@@ -712,6 +719,7 @@ void SimulcastPublisher::plan() {
             const bool moved = plan.moved[v];
             const ViewerReach takes = moved && want.otherwise ? *want.otherwise : want.reach;
             std::string because = why(presences[v] ? &*presences[v] : nullptr, takes, helds[v]);
+            if (one_for_all) because += ", one layer for all: the largest screen of them";
             if (moved) {
                 const Codec own = want.reach.codec;
                 const bool software =

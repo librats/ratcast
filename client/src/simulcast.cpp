@@ -114,6 +114,15 @@ ViewerReach reach_of(const Presence& viewer, std::span<const Codec> codecs, uint
     return best.value_or(ViewerReach{first, screen});
 }
 
+uint32_t screen_for_all(std::span<const std::optional<Presence>> viewers) noexcept {
+    uint32_t largest = 0;
+    for (const std::optional<Presence>& viewer : viewers) {
+        if (!viewer || viewer->screen_lines == 0) return 0;
+        largest = std::max(largest, viewer->screen_lines);
+    }
+    return largest;
+}
+
 SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_layers,
                           uint32_t top_lines, uint32_t source_lines, Codec preferred,
                           const EncoderLimits& encoders) {
