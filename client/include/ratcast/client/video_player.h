@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -137,6 +138,12 @@ public:
     std::optional<StreamDescription> layer(StreamId stream) const;
     /// The layer played's, as last announced.
     StreamDescription description() const;
+    /// The session's counts of `layer` (MediaSession::incoming_stats()) since
+    /// this player last subscribed to it: a layer played again counts from
+    /// then, not from the first time. Ask with the stats' layer
+    /// (VideoPlayerStats::layer) for counts of the same layer as theirs. None
+    /// for a stream not offered.
+    std::optional<IncomingStreamStats> stream_stats(StreamId layer) const;
 
     const PeerId& peer() const noexcept { return peer_; }
     /// The stream played: of a share's layers, the one now.
@@ -183,6 +190,9 @@ private:
     /// go — more than one where it switched again before taking the last.
     std::optional<StreamDescription> switched_;
     std::vector<StreamId> let_go_;
+    /// Each layer's counts in the session as this player subscribed to it
+    /// last: what stream_stats() counts from.
+    std::map<StreamId, IncomingStreamStats> counted_from_;
 
     // The decoder thread's own (and start()'s, before the thread runs).
     StreamDescription description_;

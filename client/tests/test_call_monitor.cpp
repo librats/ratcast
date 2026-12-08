@@ -467,7 +467,8 @@ TEST(CallMonitor, AnotherLayerPlayedCountsItsStreamFromZero) {
     s.earlier.video->stream.bytes = 50'000'000;
     s.earlier.video->stream.frames.lost = 3;
     s.now.video = pictures(360, Timestamp{} + 10s, 16ms);
-    s.now.video->player.layer = 257;  // switched to: its stream's counts start over
+    // Switched to: its stream's counts from then (VideoPlayer::stream_stats()).
+    s.now.video->player.layer = 257;
     s.now.video->stream.bytes = 250'000;
 
     const CallReport report = compare(s.earlier, s.now);

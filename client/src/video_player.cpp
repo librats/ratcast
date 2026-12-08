@@ -9,6 +9,31 @@
 #include "ratcast/engine/real_time.h"
 
 namespace ratcast {
+namespace {
+
+/// `now`'s counts since `then`; a count below what it was there counts afresh
+/// (the stream withdrawn and offered again since).
+IncomingStreamStats counted_since(const IncomingStreamStats& now, const IncomingStreamStats& then) {
+    const auto since = [](uint64_t a, uint64_t b) { return a >= b ? a - b : a; };
+    IncomingStreamStats counted = now;
+    counted.bytes = since(now.bytes, then.bytes);
+    counted.frames.received = since(now.frames.received, then.frames.received);
+    counted.frames.delivered = since(now.frames.delivered, then.frames.delivered);
+    counted.frames.late = since(now.frames.late, then.frames.late);
+    counted.frames.superseded = since(now.frames.superseded, then.frames.superseded);
+    counted.frames.undecodable = since(now.frames.undecodable, then.frames.undecodable);
+    counted.frames.lost = since(now.frames.lost, then.frames.lost);
+    counted.frames.keyframe_requests =
+        since(now.frames.keyframe_requests, then.frames.keyframe_requests);
+    counted.relayed_messages = since(now.relayed_messages, then.relayed_messages);
+    counted.relayed_bytes = since(now.relayed_bytes, then.relayed_bytes);
+    counted.relay_held_back = since(now.relay_held_back, then.relay_held_back);
+    counted.opened = since(now.opened, then.opened);
+    counted.unopened = since(now.unopened, then.unopened);
+    return counted;
+}
+
+}  // namespace
 
 VideoPlayer::VideoPlayer(MediaSession& session, PeerId peer, StreamDescription description,
                          Sink sink, VideoPlayerConfig config)
@@ -29,11 +54,14 @@ Result<void> VideoPlayer::start() {
     std::lock_guard lifecycle(lifecycle_);
     if (thread_.joinable()) return fail(Errc::InvalidArgument);
     if (Result<void> opened = open_decoder(description_); !opened) return opened;
+    // Counted from here: what the stream had before is another player's.
+    const std::optional<IncomingStreamStats> counted = session_.incoming_stats(peer_, stream());
     {
         std::lock_guard lock(mutex_);
         running_ = true;
         awaiting_keyframe_ = false;
         queue_.clear();
+        counted_from_[stream()] = counted.value_or(IncomingStreamStats{});
     }
     schedule_.reset();
     held_.clear();
@@ -150,6 +178,8 @@ void VideoPlayer::switch_to(const StreamDescription& layer) {
     std::optional<StreamId> called_off;
     bool subscribe = false;
     bool still = false;  ///< let go a moment ago, not yet unsubscribed
+    // Counted from here, played before or not: what it had is of then.
+    const std::optional<IncomingStreamStats> counted = session_.incoming_stats(peer_, layer.id);
     {
         std::lock_guard lock(mutex_);
         if (!running_ || (next_ && next_->id == layer.id)) return;
@@ -161,6 +191,7 @@ void VideoPlayer::switch_to(const StreamDescription& layer) {
             switch_asked_at_ = SteadyClock::instance().now();
             subscribe = true;
             still = std::erase(let_go_, layer.id) > 0;
+            counted_from_[layer.id] = counted.value_or(IncomingStreamStats{});
         }
     }
     if (called_off) session_.unsubscribe(peer_, *called_off);
@@ -190,6 +221,17 @@ std::optional<StreamDescription> VideoPlayer::layer(StreamId stream) const {
 StreamDescription VideoPlayer::description() const {
     std::lock_guard lock(mutex_);
     return layer_;
+}
+
+std::optional<IncomingStreamStats> VideoPlayer::stream_stats(StreamId layer) const {
+    std::optional<IncomingStreamStats> from;
+    {
+        std::lock_guard lock(mutex_);
+        if (const auto it = counted_from_.find(layer); it != counted_from_.end()) from = it->second;
+    }
+    std::optional<IncomingStreamStats> now = session_.incoming_stats(peer_, layer);
+    if (now && from) *now = counted_since(*now, *from);
+    return now;
 }
 
 VideoPlayerStats VideoPlayer::stats() const {

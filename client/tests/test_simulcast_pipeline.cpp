@@ -434,6 +434,8 @@ TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {
     // moment ago, maybe subscribed still.
     large_.player->switch_to(other_layer);
     ASSERT_TRUE(showing_until([&] { return large_.player->stream() == other; }));
+    const IncomingStreamStats at_back = *large_.session->incoming_stats(sender_id_, own);
+    ASSERT_GT(at_back.bytes, 0u) << "played before";
     large_.player->switch_to(own_layer);
     ASSERT_TRUE(showing_until([&] { return large_.player->stream() == own; }));
     const uint64_t before = large_.pictures;
@@ -441,6 +443,13 @@ TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {
         std::lock_guard lock(large_.mutex);
         return large_.pictures > before + 5 && large_.height == 800;
     }));
+    // Its stream counted from the switch back, not from the first time.
+    const std::optional<IncomingStreamStats> counted = large_.player->stream_stats(own);
+    const IncomingStreamStats total = *large_.session->incoming_stats(sender_id_, own);
+    ASSERT_TRUE(counted);
+    EXPECT_GT(counted->bytes, 0u);
+    EXPECT_LE(counted->bytes, total.bytes - at_back.bytes);
+    EXPECT_LE(counted->frames.received, total.frames.received - at_back.frames.received);
     // And the other let go of in the end.
     ASSERT_TRUE(showing_until([&] {
         const std::vector<PeerId> viewers = sender_->viewers(other);

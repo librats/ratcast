@@ -326,7 +326,9 @@ struct PlayedLayer {
 struct ReceivedVideoStats {
     PeerId peer;  ///< whose
     VideoPlayerStats player;
-    IncomingStreamStats stream;                       ///< of the layer played, of a share in layers
+    /// Of the layer `player` says it plays (of a share in layers), counted
+    /// from when the player took it: a layer played again counts afresh.
+    IncomingStreamStats stream;
     std::optional<PlayedLayer> layer = std::nullopt;  ///< of a share in layers
 };
 

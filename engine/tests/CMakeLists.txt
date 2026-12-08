@@ -14,7 +14,7 @@ ratcast_add_test(engine_tests
     LIBS
         ratcast::engine
     # A GPU's encoder sessions, the sound devices, the desktop, the cameras.
-    EXCLUSIVE "Encoders/*:MediaWriterTest.PicturesAndSoundIntoMatroska:CursorSource*:DesktopDuplication*:Wasapi*:GraphicsCapture*:CameraTest.*:CoreAudio*:MacScreenCapture*:MacCamera*:AAudio*:AndroidCamera*"
+    EXCLUSIVE "Encoders/*:MediaWriterTest.PicturesAndSoundIntoMatroska:CursorSource*:DesktopDuplication*:Wasapi*:GraphicsCapture*:CameraTest.*:CoreAudio*:MacScreenCapture*:MacCamera*:AAudio*:AndroidCamera*:GpuScalerTest.AnEncoderDrawsAPictureMadeSmaller:MacGpuScalerTest.VideoToolboxTakesAPictureMadeSmallerAsItIs"
 )
 # Private headers, for the parts tested on their own, and the tests' own.
 target_include_directories(engine_tests PRIVATE

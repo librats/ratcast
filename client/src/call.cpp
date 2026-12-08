@@ -1548,10 +1548,12 @@ std::map<PeerId, ReceivedVideoStats> Call::camera_stats() const {
 
 std::optional<ReceivedVideoStats> Call::stats_of(const Playing<VideoPlayer>& slot) const {
     if (!slot) return std::nullopt;
-    const std::optional<IncomingStreamStats> stream =
-        media_->session().incoming_stats(slot.player->peer(), slot.player->stream());
+    // The stream's counts of the layer the player's say: switched between
+    // the two, they would be of two layers. Counted from when it took it.
+    VideoPlayerStats player = slot.player->stats();
+    const std::optional<IncomingStreamStats> stream = slot.player->stream_stats(player.layer);
     if (!stream) return std::nullopt;
-    return ReceivedVideoStats{slot.player->peer(), slot.player->stats(), *stream};
+    return ReceivedVideoStats{slot.player->peer(), std::move(player), *stream};
 }
 
 std::optional<AudioPlayerStats> Call::sound_stats() const {
