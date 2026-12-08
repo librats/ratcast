@@ -196,7 +196,9 @@ SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_
         return true;
     };
     plan.moved.assign(viewers.size(), false);
-    if (!encoders.software.empty() || !encoders.untried.empty()) {
+    // One layer is within them whatever it is: merged below into one that
+    // all take, not the largest kept for those who take less.
+    if (most_layers > 1 && (!encoders.software.empty() || !encoders.untried.empty())) {
         std::ranges::stable_sort(groups, [](const Group& a, const Group& b) {
             if (as_limit(a.layer.lines) != as_limit(b.layer.lines))
                 return as_limit(a.layer.lines) > as_limit(b.layer.lines);

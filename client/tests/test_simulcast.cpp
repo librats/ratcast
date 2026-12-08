@@ -326,6 +326,29 @@ TEST(Simulcast, AsManyLayersInSoftwareAsAllowed) {
               (std::vector<LayerPlan>{{Codec::AV1, 0}, {Codec::AV1, 1080}, {Codec::H264, 720}}));
 }
 
+TEST(Simulcast, OneLayerOfTheEncodersIsWhatEveryViewerTakes) {
+    // Every codec the CPU's: one layer, which a weak viewer takes too — not
+    // the largest kept, which it cannot decode.
+    const std::vector viewers = {
+        viewer(Codec::AV1, 0, {Codec::AV1}),
+        viewer(Codec::AV1, 720, {Codec::AV1}),
+    };
+    const SimulcastPlan plan =
+        plan_layers(viewers, 1, 0, 2160, Codec::AV1, {.software = {Codec::AV1}});
+    EXPECT_EQ(plan.layers, (std::vector<LayerPlan>{{Codec::AV1, 720}}));
+    EXPECT_EQ(plan.layer_of, (std::vector<size_t>{0, 0}));
+    EXPECT_EQ(plan.moved, (std::vector<bool>{false, false}));
+
+    // A codec not tried yet alike: one layer is one of it at most.
+    const std::vector apart = {
+        viewer(Codec::H265, 1080, {Codec::H265, Codec::H264}),
+        viewer(Codec::H264, 720, {Codec::H264}),
+    };
+    EXPECT_EQ(
+        plan_layers(apart, 1, 0, 2160, Codec::H265, {.untried = {Codec::H265, Codec::H264}}).layers,
+        (std::vector<LayerPlan>{{Codec::H264, 720}}));
+}
+
 TEST(Simulcast, ACodecNotTriedYetGoesInOneLayerFirst) {
     // H.265 has not been coded in here: one layer to find out what codes it.
     const std::vector viewers = {

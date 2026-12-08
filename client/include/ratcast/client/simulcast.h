@@ -161,11 +161,13 @@ struct SimulcastPlan {
 /// untried: of those, the layers of the most lines kept, the viewers of the
 /// others each on what it takes otherwise (SimulcastViewer::otherwise) where
 /// that is allowed, else on the layer of the most lines no more than it
-/// takes that it decodes, or the fewest it decodes, or the fewest.
+/// takes that it decodes, or the fewest it decodes, or the fewest. Not with
+/// one layer at most, which is within them whatever it is.
 ///
 /// Then merged where there are more than `most_layers`: the merge that loses
 /// its viewers the fewest steps (a step down for each, half a step more for
-/// another codec), into a layer of no more lines in a codec they all decode.
+/// another codec), into a layer of no more lines in a codec they all decode —
+/// with one layer, the one every viewer takes: the fewest lines of them.
 /// With no viewers, one layer of `preferred` at `top_lines`.
 SimulcastPlan plan_layers(std::span<const SimulcastViewer> viewers, size_t most_layers,
                           uint32_t top_lines, uint32_t source_lines, Codec preferred,

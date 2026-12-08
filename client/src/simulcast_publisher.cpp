@@ -601,10 +601,12 @@ void SimulcastPublisher::plan() {
     // Every codec in software: no more layers than are coded so.
     if (encoders.software.size() == codecs.size())
         most_layers = std::min(most_layers, encoders.most_software);
-    // One layer: one stream for everyone, as asked — what each can take
-    // holds it to nothing — in a codec they all decode, as one VideoPublisher
-    // codes it.
-    const bool per_viewer = following && most_layers > 1;
+    // One layer asked (set_most_layers()): one stream for everyone, as asked
+    // — what each can take holds it to nothing — in a codec they all decode,
+    // as one VideoPublisher codes it. One layer come of the encoders or of
+    // those that failed is still planned for the viewers: the one all of
+    // them take.
+    const bool per_viewer = following && allowed > 1;
 
     // The viewers, each where it plays now: the layer it was told, if it
     // plays it among others (moving), else the first.
@@ -625,7 +627,8 @@ void SimulcastPublisher::plan() {
 
     // A viewer whose path is far narrower than another's on its layer is
     // held to fewer lines: a layer of its own, which its path steers alone.
-    if (per_viewer) {
+    // Not in one layer, where it would hold everyone to its path.
+    if (per_viewer && most_layers > 1) {
         // Judged at the lines each layer is planned at: those it is sent at
         // now are what the narrow path brought it down to.
         const uint32_t full_lines = source_lines_ != 0 ? source_lines_ : sent_lines;

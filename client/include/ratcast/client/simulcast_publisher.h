@@ -17,16 +17,18 @@
  * whether its path is far narrower than the others' on its layer
  * (PathCeilings) — and what its encoders are: a codec found coded by the CPU
  * here goes in one layer (SimulcastConfig::most_software_layers), the
- * viewers of the rest in one the GPU codes; with every codec coded so, it is
- * one stream for everyone, as below. From that it plans the layers (plan_layers()), keeping
+ * viewers of the rest in one the GPU codes; with every codec coded so, or
+ * layers' encoders failed till one is left, it is one layer still planned for
+ * the viewers: the one all of them take, no more than asked. From that it
+ * plans the layers (plan_layers()), keeping
  * each where it was if it can (a change of lines or codec starts its encoder
  * over), and tells each viewer which to play (MediaSession::suggest_layer()).
  * A layer nobody is to play is let go once nobody plays it, or after a while
  * all the same; with nobody watching, one layer is sent as asked. With one
- * layer at most (set_most_layers()) it is one stream for everyone, as one
- * VideoPublisher sends it: at the lines asked, in a codec they all decode,
- * whatever their screens, computers and paths — the same pictures for all;
- * with `follow_viewers` off, in the config's codec as well.
+ * layer asked (set_most_layers(): the share held to it) it is one stream for
+ * everyone, as one VideoPublisher sends it: at the lines asked, in a codec
+ * they all decode, whatever their screens, computers and paths — the same
+ * pictures for all; with `follow_viewers` off, in the config's codec as well.
  *
  * The pictures each layer is sent at are made smaller where the source
  * makes them for the largest (VideoSource::limit_size(): a screen drawn
@@ -67,7 +69,9 @@ struct SimulcastConfig {
     /// layer's as it is, but for its id, lines and codec.
     VideoPublisherConfig video;
     /// The most layers sent at once (set_most_layers() changes it): 1, one
-    /// stream for everyone, as asked whatever they can take.
+    /// stream for everyone, as asked whatever they can take — held so. More,
+    /// what the viewers take, in one layer too where the encoders allow no
+    /// more.
     size_t most_layers = 3;
     /// Of those, the most in codecs the CPU codes here (an encoder in
     /// software, as found when a layer's opens): each costs as much again.
