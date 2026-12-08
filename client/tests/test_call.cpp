@@ -440,13 +440,19 @@ TEST_F(CallTest, AScreenShareGoesInLayersEachViewerPlayingWhatItShows) {
 
     Side host;
     host.start(config());
-    ScreenShareConfig share;
-    share.video.bitrate = 1'000'000;
+    // A screen share as publish_screen_share() sends it, but with a layer
+    // each in software: AV1 may be all this computer codes, by its CPU.
+    SimulcastConfig share;
+    share.most_software_layers = SimulcastPublisher::kMostLayers;
+    share.video.stream = kScreenStream;
+    share.video.label = "screen";
+    share.video.encoder.bitrate = 1'000'000;
+    share.video.start_bitrate = 1'000'000;
+    share.video.bitrate_by_size = true;
     // Of more lines than the least step: room for a layer below.
-    ASSERT_TRUE(publish_screen_share(*host,
-                                     {.pictures = std::make_unique<PatternSource>(
-                                          PatternConfig{PixelFormat::NV12, 960, 800, 30, 1})},
-                                     share));
+    ASSERT_TRUE(host->publish(
+        std::make_unique<PatternSource>(PatternConfig{PixelFormat::NV12, 960, 800, 30, 1}),
+        std::move(share)));
     Side small;
     CallConfig small_config = config(RatsUrl{host.address()});
     small_config.playback.screen_lines = 720;

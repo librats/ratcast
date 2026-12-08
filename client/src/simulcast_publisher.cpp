@@ -781,8 +781,14 @@ void SimulcastPublisher::plan() {
                 if (plan.layer_of.size() > v && plan.layer_of[v] == p && on[viewers[v]] == i)
                     ++count;
             }
-            // Where its viewers are, or one nobody plays.
-            if ((count > best_count) || (!best && current[i].paths.empty())) {
+            // Only its own viewers play it: nobody, or one that took it of
+            // itself before it was told (counted where it was before).
+            const bool theirs = std::ranges::all_of(current[i].paths, [&](const ViewerPath& path) {
+                const size_t v = size_t(std::ranges::find(viewers, path.viewer) - viewers.begin());
+                return v < plan.layer_of.size() && plan.layer_of[v] == p;
+            });
+            // Where its viewers are, or one only they play.
+            if ((count > best_count) || (!best && theirs)) {
                 best = current[i].slot;
                 best_count = count;
             }

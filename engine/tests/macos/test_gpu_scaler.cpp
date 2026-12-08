@@ -171,12 +171,12 @@ TEST(MacGpuScalerTest, EachSampleIsTheMeanOfWhatItCovers) {
 }
 
 TEST(MacGpuScalerTest, NoPictureWhileEveryOneIsHeld) {
-    const VideoFrame nv12 = blocks(320, 240, 16, {});
+    const VideoFrame nv12 = blocks(640, 480, 32, {});
     const VideoFrame picture = on_surface(nv12);
     GpuScaler scaler;
     std::vector<VideoFrame> held;
     for (int i = 0;; ++i) {
-        Result<VideoFrame> scaled = scaler.scale(picture, 160, 120);
+        Result<VideoFrame> scaled = scaler.scale(picture, 320, 240);
         ASSERT_TRUE(scaled) << to_string(scaled.error());
         if (scaled->empty()) break;
         held.push_back(std::move(*scaled));
@@ -184,19 +184,21 @@ TEST(MacGpuScalerTest, NoPictureWhileEveryOneIsHeld) {
     }
     EXPECT_GE(held.size(), 3u);
     held.pop_back();  // its surface goes back to the pool
-    Result<VideoFrame> again = scaler.scale(picture, 160, 120);
+    Result<VideoFrame> again = scaler.scale(picture, 320, 240);
     ASSERT_TRUE(again);
     EXPECT_FALSE(again->empty());
 
-    // Another size: a new pool, whatever the old one's pictures do.
-    Result<VideoFrame> smaller = scaler.scale(picture, 80, 60);
+    // Another size: a new pool, whatever the old one's pictures do. A
+    // quarter each way, its blocks still of 4 x 4 chroma samples: their
+    // middles apart from what a filter does at their edges.
+    Result<VideoFrame> smaller = scaler.scale(picture, 160, 120);
     ASSERT_TRUE(smaller);
     ASSERT_FALSE(smaller->empty());
     Result<VideoFrame> read = download_frame(*smaller);
     ASSERT_TRUE(read);
     Result<VideoFrame> wanted = shrink_frame(nv12, 4);
     ASSERT_TRUE(wanted);
-    EXPECT_TRUE(same_blocks(*read, *wanted, 4));
+    EXPECT_TRUE(same_blocks(*read, *wanted, 8));
     held.clear();
 }
 

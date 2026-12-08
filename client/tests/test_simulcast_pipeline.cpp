@@ -155,6 +155,11 @@ struct Viewer {
         std::lock_guard lock(mutex);
         return height;
     }
+
+    uint64_t shown() {
+        std::lock_guard lock(mutex);
+        return pictures;
+    }
 };
 
 class SimulcastPipelineTest : public ::testing::Test {
@@ -279,8 +284,8 @@ TEST_F(SimulcastPipelineTest, EachViewerPlaysTheLayerItTakes) {
     EXPECT_EQ(source_.limit, 0u) << "the source sends the largest layer's";
 
     // Pictures go on on both.
-    const uint64_t small_before = small_.pictures;
-    const uint64_t large_before = large_.pictures;
+    const uint64_t small_before = small_.shown();
+    const uint64_t large_before = large_.shown();
     ASSERT_TRUE(showing_until([&] {
         std::scoped_lock lock(small_.mutex, large_.mutex);
         return small_.pictures > small_before + 5 && large_.pictures > large_before + 5;
@@ -290,7 +295,7 @@ TEST_F(SimulcastPipelineTest, EachViewerPlaysTheLayerItTakes) {
     small_.stop();
     ASSERT_TRUE(showing_until([&] { return publisher_.load()->stats().size() == 1; }));
     EXPECT_EQ(large_.player->stream(), publisher_.load()->stats()[0].stream);
-    const uint64_t before = large_.pictures;
+    const uint64_t before = large_.shown();
     ASSERT_TRUE(showing_until([&] {
         std::lock_guard lock(large_.mutex);
         return large_.pictures > before + 5;
@@ -438,7 +443,7 @@ TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {
     ASSERT_GT(at_back.bytes, 0u) << "played before";
     large_.player->switch_to(own_layer);
     ASSERT_TRUE(showing_until([&] { return large_.player->stream() == own; }));
-    const uint64_t before = large_.pictures;
+    const uint64_t before = large_.shown();
     ASSERT_TRUE(showing_until([&] {
         std::lock_guard lock(large_.mutex);
         return large_.pictures > before + 5 && large_.height == 800;
