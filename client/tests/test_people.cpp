@@ -493,7 +493,8 @@ TEST_F(PeopleTest, FriendsSeeEachOtherOnlineAndInARoom) {
     const int changes = ann->changes.load();
     bob->people->set_in_room(true);
     EXPECT_TRUE(wait_for([&] { return ann->friend_of(*bob->people)->in_room; }));
-    EXPECT_GT(ann->changes.load(), changes) << "not told";
+    // Told once the count is seen: in_room reads it before the handler runs.
+    EXPECT_TRUE(wait_for([&] { return ann->changes.load() > changes; })) << "not told";
     bob->people->set_in_room(false);
     EXPECT_TRUE(wait_for([&] { return !ann->friend_of(*bob->people)->in_room; }));
     EXPECT_TRUE(ann->friend_of(*bob->people)->online);
