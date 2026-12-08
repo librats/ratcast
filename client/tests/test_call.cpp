@@ -702,6 +702,8 @@ TEST_F(CallTest, EveryonesVoiceAndCameraPlay) {
         [&] { return host->voice_stats().size() == 1 && host->camera_stats().size() == 1; }));
     EXPECT_TRUE(host->voice_stats().contains(ann->id()));
     EXPECT_TRUE(host->camera_stats().contains(ann->id()));
+    // Told once its players have stopped, after they are let go of.
+    EXPECT_TRUE(wait_for([&] { return host.told_times("ended voice") >= 1; }));
     EXPECT_EQ(host.told_times("ended voice"), 1u);
     EXPECT_EQ(host->speaking(), std::vector{ann->id()});
 }
