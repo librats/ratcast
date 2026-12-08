@@ -463,8 +463,16 @@ TEST_F(CallTest, AScreenShareGoesInLayersEachViewerPlayingWhatItShows) {
         const std::optional<ReceivedVideoStats> video = side->video_stats();
         return video ? video->player.height : 0;
     };
-    ASSERT_TRUE(wait_for([&] { return height(small) == 720 && height(large) == 800; }))
-        << height(small) << " and " << height(large);
+    // Each on a layer of its own: the one layer there was at first may be
+    // made smaller for the first while the other still shows its pictures.
+    const auto layer = [](Side& side) -> StreamId {
+        const std::optional<ReceivedVideoStats> video = side->video_stats();
+        return video ? video->player.layer : 0;
+    };
+    const bool apart = wait_for([&] {
+        return height(small) == 720 && height(large) == 800 && layer(small) != layer(large);
+    });
+    ASSERT_TRUE(apart) << height(small) << " and " << height(large);
     std::vector<StreamId> layers;
     for (const SentStreamStats& sent : host->sent_stats()) layers.push_back(sent.stream);
     EXPECT_EQ(layers, (std::vector<StreamId>{kScreenStream,
