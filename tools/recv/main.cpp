@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "common/arguments.h"
 #include "common/tool.h"
@@ -61,6 +62,12 @@ constexpr const char* kUsage = R"(usage: ratcast-recv rats://HOST:PORT | rats://
                        a feed, this long past its fastest (default: its lifetime)
   --frames N           exit once N pictures are decoded
   --duration S         exit after S seconds
+  --screen-lines N     say the pictures are shown on a screen of N lines, as the app
+                       says its own: a sender in layers sends no more (default: not said)
+  --decodes LIST       say this is what it decodes, best first, in place of what it
+                       does: av1:hw,h264:sw:300 — each a codec, hw or sw, and for sw the
+                       million pixels a second (this computer's guess without); a sender
+                       in layers plans for it, as for a phone or a slow laptop
   --server HOST[:PORT] meet the sender (rats://PEER-ID) at a ratcast-server too,
                        through NATs (port 7700 by default)
   --no-dht             at the server alone, not through the DHT
@@ -91,6 +98,8 @@ struct Options {
     Duration lost_after{};  ///< zero: librats' own
     std::string data_dir;
     bool verbose = false;
+    uint32_t screen_lines = 0;                          ///< told senders; 0: not said
+    std::optional<std::vector<VideoDecoding>> decodes;  ///< told senders; none: this device's
 };
 
 std::optional<Options> parse(int argc, char** argv) {
@@ -129,6 +138,14 @@ std::optional<Options> parse(int argc, char** argv) {
     }
     o.frames = args.number("frames", 1, 1'000'000'000).value_or(0);
     o.duration = args.number("duration", 1, 1'000'000).value_or(0);
+    o.screen_lines = args.number("screen-lines", 1, 100'000).value_or(0);
+    if (const auto decodes = args.text("decodes")) {
+        o.decodes = parse_decodes(*decodes);
+        if (!o.decodes) {
+            std::cerr << "ratcast-recv: --decodes wants a list like av1:hw,h264:sw:300\n";
+            ok = false;
+        }
+    }
     if (const auto server = args.text("server")) {
         if (std::optional<librats::HostEndpoint> parsed = parse_server(*server)) {
             o.servers.push_back(std::move(*parsed));
@@ -427,6 +444,8 @@ int main(int argc, char** argv) {
 #endif
             },
         .video = {.max_delay = o.buffer},
+        .decodes = o.decodes,
+        .screen_lines = o.screen_lines,
         .sound = output.get(),
         .heard =
             [&](const PeerId&, Timestamp capture_time, Timestamp play_time) {

@@ -10,9 +10,11 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "ratcast/core/time.h"
 #include "ratcast/engine/video_frame.h"
+#include "ratcast/session/presence.h"
 #include "ratcast/stream/stream_description.h"
 
 namespace ratcast::tools {
@@ -22,6 +24,13 @@ std::optional<Codec> parse_codec(std::string_view name);
 
 /// "1280x720".
 std::optional<std::pair<uint32_t, uint32_t>> parse_size(std::string_view text);
+
+/// What a viewer says it decodes (Presence::decodes), best first:
+/// "av1:hw,h264:sw:300" — each a codec, "hw" for its hardware (any speed) or
+/// "sw" for software at so many million pixels a second, or as fast as this
+/// computer is guessed to be (guessed_mpixels()) without; a codec alone is
+/// "hw". None for anything else, or a codec said twice.
+std::optional<std::vector<VideoDecoding>> parse_decodes(std::string_view text);
 
 /// From now on Ctrl-C (or SIGTERM) sets interrupted() instead of killing, and
 /// a pipe whose reader went fails a write instead of killing.

@@ -57,6 +57,26 @@ TEST(Tool, ParsesSizesAndCodecs) {
     EXPECT_EQ(parse_codec("vp9"), std::nullopt);
 }
 
+TEST(Tool, ParsesWhatAViewerSaysItDecodes) {
+    const std::optional<std::vector<VideoDecoding>> said = parse_decodes("av1:hw,h264:sw:300,hevc");
+    ASSERT_TRUE(said);
+    EXPECT_EQ(*said,
+              (std::vector<VideoDecoding>{
+                  {Codec::AV1, true, 0}, {Codec::H264, false, 300}, {Codec::H265, true, 0}}));
+    // Software at no speed said: as fast as this computer is guessed to be.
+    const std::optional<std::vector<VideoDecoding>> guessed = parse_decodes("av1:sw");
+    ASSERT_TRUE(guessed);
+    EXPECT_FALSE(guessed->front().hardware);
+    EXPECT_GT(guessed->front().mpixels, 0u);
+
+    EXPECT_EQ(parse_decodes(""), std::nullopt);
+    EXPECT_EQ(parse_decodes("vp9"), std::nullopt);
+    EXPECT_EQ(parse_decodes("av1:gpu"), std::nullopt);
+    EXPECT_EQ(parse_decodes("av1:hw:300"), std::nullopt) << "a speed is software's";
+    EXPECT_EQ(parse_decodes("av1:sw:0"), std::nullopt);
+    EXPECT_EQ(parse_decodes("av1,av1:sw"), std::nullopt) << "a codec said twice";
+}
+
 TEST(Tool, WallClockIsTheTimeOfDay) {
     const auto system =
         std::chrono::duration_cast<Duration>(std::chrono::system_clock::now().time_since_epoch());

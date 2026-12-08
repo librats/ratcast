@@ -1,9 +1,12 @@
 #include "common/tool.h"
 
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <csignal>
+#include <thread>
 
+#include "ratcast/client/simulcast.h"
 #include "ratcast/engine/pattern_source.h"
 #include "ratcast/engine/video_codec.h"
 
@@ -39,6 +42,39 @@ std::optional<std::pair<uint32_t, uint32_t>> parse_size(std::string_view text) {
     const std::optional<uint32_t> height = parse_number(text.substr(x + 1));
     if (!width || !height || *width == 0 || *height == 0) return std::nullopt;
     return std::pair{*width, *height};
+}
+
+std::optional<std::vector<VideoDecoding>> parse_decodes(std::string_view text) {
+    std::vector<VideoDecoding> decodes;
+    // The next of `rest` up to `separator`, taken off it.
+    const auto take = [](std::string_view& rest, char separator) {
+        const size_t at = rest.find(separator);
+        const std::string_view part = rest.substr(0, at);
+        rest = at == std::string_view::npos ? std::string_view{} : rest.substr(at + 1);
+        return part;
+    };
+    while (!text.empty()) {
+        std::string_view item = take(text, ',');
+        const std::optional<Codec> codec = parse_codec(take(item, ':'));
+        if (!codec || std::ranges::find(decodes, *codec, &VideoDecoding::codec) != decodes.end())
+            return std::nullopt;
+        VideoDecoding decoding{.codec = *codec, .hardware = true};
+        if (!item.empty()) {
+            const std::string_view by = take(item, ':');
+            if (by != "hw" && by != "sw") return std::nullopt;
+            decoding.hardware = by == "hw";
+            if (!item.empty()) {  // its speed: software's only
+                const std::optional<uint32_t> mpixels = parse_number(item);
+                if (decoding.hardware || !mpixels || *mpixels == 0) return std::nullopt;
+                decoding.mpixels = *mpixels;
+            } else if (!decoding.hardware) {
+                decoding.mpixels = guessed_mpixels(*codec, std::thread::hardware_concurrency());
+            }
+        }
+        decodes.push_back(decoding);
+    }
+    if (decodes.empty()) return std::nullopt;
+    return decodes;
 }
 
 void catch_interrupts() {

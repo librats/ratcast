@@ -41,6 +41,17 @@ ratcast_add_bench(bench_codec
 )
 target_include_directories(bench_codec PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
+# Android's share paths on the device: the screen made smaller on the GPU (and
+# on the CPU where it cannot), MediaCodec from the GPU's memory and from memory,
+# decoding by size, a share in two layers at once (its engine's android/ headers).
+if(ANDROID)
+    ratcast_add_bench(bench_android
+        SOURCES bench_android.cpp
+        LIBS    ratcast::engine
+    )
+    target_include_directories(bench_android PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
+endif()
+
 # Capture's pixel conversion (BGRA into NV12 / I420) per screen size, with
 # libswscale alongside for scale when FFmpeg is there.
 ratcast_add_bench(bench_convert

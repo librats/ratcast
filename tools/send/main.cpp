@@ -67,7 +67,9 @@ How:
                        when asked); bursts to measure what else waits behind them
   --layers N           the pictures in up to N layers (1 to 4), each viewer sent what
                        its screen, its decoder and its path take, their size adapted
-                       (simulcast, as the app shares); default: one stream for all
+                       and each one's bitrate by its size, --bitrate what 1080 lines at
+                       60 fps take (simulcast, as the app shares); default: one stream
+                       for all
 
 Sound:
   --audio tone|mic|system|apps   send sound too: a tone (stamped like the pattern),
@@ -462,8 +464,10 @@ int main(int argc, char** argv) {
         config.rate_control = o.rate_control;
         config.start_bitrate = o.start_bitrate;
         if (o.layers > 0) {
-            // As the app shares: the size adapted to the path and the encoder.
+            // As the app shares: the size adapted to the path and the encoder,
+            // and each layer's bitrate its size's (--bitrate is 1080 lines').
             config.adapt_size = true;
+            config.bitrate_by_size = true;
             SimulcastConfig share{.video = std::move(config), .most_layers = o.layers};
             const Result<SimulcastPublisher*> layered = call.publish(std::move(source), share);
             if (!check(layered, "source")) return 1;

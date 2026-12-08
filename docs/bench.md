@@ -17,6 +17,12 @@ cmake --preset release -DRATCAST_BUILD_BENCH=ON && cmake --build --preset releas
                                     # NV12 shrunk for a sharer's preview
 ```
 
+On Android (a release build of the `android` preset, `-DCMAKE_BUILD_TYPE=Release`: the preset
+is a debug one), `bench_android` times a share's paths on the device: the screen made smaller on
+the GPU for a smaller layer, and on the CPU where the GPU cannot; MediaCodec encoding from the
+GPU's memory and from memory, and decoding by size; a share in two layers at once. Pushed and run
+as in its header; "Android's share paths (13, layers)" below.
+
 **The whole pipeline over an emulated network** (`bench/netem.py`): `ratcast-send --source
 pattern` in one network namespace, `ratcast-recv --headless` in another, the veth pair between
 them shaped in each direction by `tc netem`. No root: the namespaces belong to a user namespace
@@ -1784,3 +1790,34 @@ before (the jitter buffer of 1434e0a) → spikes counted in order:
 
 The lossy paths are back where they were, within the series' spread (one build gave `loss-2`
 139 ms and 168 ms at the median in two series of 3), and `spikes` keeps all of its gain.
+
+## Android's share paths (13, layers)
+
+`bench_android` on a Redmi Note 10 Pro (Snapdragon 732G, Android 13), release build, NDK 30;
+the screen on its side is 2400 x 1080, a layer of 720 lines of it 1600 x 720. The same run twice
+gave the same within 2%; `bench_codec` and the others were within 3% of 1.0.33's on it.
+
+- **A smaller layer on the GPU**: the screen's RGBA made 1600 x 720 in 5.9 ms (OpenGL ES, into
+  a buffer MediaCodec draws), 1200 x 540 in 5.0 ms. Where the GPU cannot, the CPU's way takes
+  **223 ms** a picture: RGBA -> NV12 read straight out of the AHardwareBuffer (memory the CPU
+  does not cache) is 203 ms of it, libswscale 20 ms. NV12 in memory, 1080p into 720p: 16.4 ms.
+- **MediaCodec, a picture at a time** (each call waits for its own frame, as the engine's do):
+  the screen encoded from the GPU in 36–37 ms, a 1600 x 720 layer in 24 ms, 1080p from memory in
+  33–34 ms, 1440p in 43 ms; 4K has no hardware encoder here. Decoded into GPU memory (what the
+  app's view draws): 17 ms at 720 lines, 19–21 ms at 1080p, 25–31 ms at 1440p; into memory
+  more (24–50 ms).
+- **Two layers at once**, each layer's encoder on a thread of its own as each layer's publisher
+  encodes: 37.3–37.6 ms a picture for the screen's layer and the same for the smaller one (7.6 ms
+  made smaller, 29.6 ms encoded), against 36.2–36.5 ms for the screen's alone. A second layer
+  costs a phone sharing next to nothing; the encoder codes both at once.
+
+What it says:
+
+- The waits are MediaCodec's latency, not its work: two encoders side by side each take what
+  one does. A picture at a time, the screen goes at some 27 a second from this phone and 1080p
+  decodes at some 50; with pictures in flight while the ones before come out, both would go
+  faster. Not done yet.
+- A phone watching is sent no more lines than its screen shows (1080), where before layers it
+  was sent the share as it came: 1440p decoded in 25–31 ms against 19–21 at 1080p.
+- `FrameScaler`'s way round a GPU that fails is ruinous here: 223 ms a picture, and for good after
+  a few failures in a row. On Android a layer would be better dropped than made so.
