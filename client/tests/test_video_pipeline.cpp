@@ -421,7 +421,8 @@ TEST_F(VideoPipelineTest, ADamagedFrameAsksForAKeyframe) {
     garbage.payload = Buffer::copy_of(std::vector<uint8_t>(64, 0xFF));
     player_->push(garbage);
     ASSERT_TRUE(eventually([&] { return player_->stats().decode_errors >= 1; }));
-    EXPECT_GE(player_->stats().keyframe_requests, 1u);
+    // Asked for once the error is counted, a moment after.
+    EXPECT_TRUE(eventually([&] { return player_->stats().keyframe_requests >= 1; }));
 
     const size_t before = picture_count();
     EXPECT_TRUE(eventually([&] { return picture_count() > before + 5; }));  // and it goes on
