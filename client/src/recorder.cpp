@@ -68,10 +68,13 @@ struct Part {
     std::string path;
     Timestamp start;                 ///< its sound from here on
     std::optional<Timestamp> until;  ///< ending: its sound up to here
-    // A part of pictures: whose, which stream, in which codec.
+    // A part of pictures: whose, which stream — a share's, whichever of its
+    // layers (StreamDescription::simulcast) — in which codec, and the layer
+    // written now.
     std::optional<PeerId> peer;
     StreamId stream = 0;
     Codec codec = Codec::H264;
+    StreamId layer = 0;
 };
 
 }  // namespace
@@ -268,14 +271,24 @@ void Recorder::Impl::write_picture(Picture& picture) {
     const StreamDescription& description = picture.description;
     const FrameInfo& info = picture.info;
 
-    // Another sender, stream or codec: the part ends where these begin.
+    // Another sender, stream or codec: the part ends where these begin. A
+    // share's layers are one stream: another of them in the same codec goes
+    // on in the part, as a size the sender changed to does.
+    const StreamId stream = description.simulcast != 0 ? description.simulcast : description.id;
     if (part && part->peer &&
-        (*part->peer != picture.peer || part->stream != description.id ||
+        (*part->peer != picture.peer || part->stream != stream ||
          part->codec != description.codec)) {
         end(ending);
         part->until = picture.at;
         ending = std::move(part);
         part.reset();
+    }
+    // Another layer: its frames numbered apart from the one before's, so
+    // nothing written follows on to them — from its keyframe on.
+    if (part && part->peer && part->layer != description.id) {
+        part->layer = description.id;
+        written.clear();
+        last_written.reset();
     }
 
     // When it is shown, followed smoothly.
@@ -310,7 +323,8 @@ void Recorder::Impl::write_picture(Picture& picture) {
         next.path = recording_part_path(config.path, number);
         next.start = at;
         next.peer = picture.peer;
-        next.stream = description.id;
+        next.stream = stream;
+        next.layer = description.id;
         next.codec = description.codec;
         Result<std::unique_ptr<MediaWriter>> opened = open_media_writer(
             {.path = next.path,

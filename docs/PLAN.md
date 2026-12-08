@@ -1047,7 +1047,9 @@ anyone's.
   first frame — a keyframe — and then let go, the pictures unbroken (both are the source's
   capture times); a layer withdrawn, another in its place, the share ended only with the last.
   A recording takes the largest of this side's layers, and a part goes on across the layers
-  watched. The path (`PathCeilings`): a viewer whose path is known to carry less than half what
+  watched in one codec (the share's id for the stream, `StreamDescription::simulcast`; another
+  layer from its keyframe, its frames numbered apart), as across a size the sender changed to; a
+  layer in another codec begins the next part. The path (`PathCeilings`): a viewer whose path is known to carry less than half what
   its layer needs while another on it is not known to carry less than twice as much — the
   layer's rate follows its slowest, so the one pulls the rest down — is held to the lines its
   path takes (`lines_for_path()`), a layer of its own its rate control steers alone, for a

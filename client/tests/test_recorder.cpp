@@ -281,6 +281,60 @@ TEST_F(RecorderTest, PicturesGoInAsTheyCameEachSendersIntoAPartOfItsOwn) {
     EXPECT_FALSE(two[1].packets.empty()) << "the sound goes on into it";
 }
 
+TEST_F(RecorderTest, AnotherLayerOfAShareGoesOnInThePartFromItsKeyframe) {
+    const std::optional<Codec> codec = any_codec();
+    if (!codec) GTEST_SKIP() << "no video encoder opens here";
+    std::unique_ptr<Recorder> recorder = start(RecordingKind::Video);
+    if (!recorder) GTEST_SKIP() << "no Opus encoder in this build";
+    // Two layers of Ann's share 1, each its own encoder.
+    std::optional<Sender> first = sender(*codec, 1);
+    std::optional<Sender> second = sender(*codec, 257);
+    ASSERT_TRUE(first && second);
+    first->description.simulcast = 1;
+    second->description.simulcast = 1;
+
+    const std::vector<EncodedVideo> before = pictures(*first->encoder, 0, 20);
+    for (const EncodedVideo& frame : before) {
+        recorder->picture(kAnn, first->description, frame.info,
+                          Buffer::copy_of(frame.payload.bytes()), frame.info.capture_time);
+    }
+    // The other layer's frames, numbered on from where the first's ended as
+    // they might be: the first of them no keyframe, which would seem to
+    // follow on from what was written of the other layer.
+    const FrameNumber apart = before.back().info.number;
+    const auto renumbered = [&](FrameInfo info) {
+        info.number += apart;
+        FrameReferences references;
+        for (const FrameNumber reference : info.references) references.push_back(reference + apart);
+        info.references = references;
+        return info;
+    };
+    const std::vector<EncodedVideo> unkeyed = pictures(*second->encoder, 20, 10);
+    for (size_t i = 1; i < unkeyed.size(); ++i) {  // its keyframe lost on the way
+        recorder->picture(kAnn, second->description, renumbered(unkeyed[i].info),
+                          Buffer::copy_of(unkeyed[i].payload.bytes()),
+                          unkeyed[i].info.capture_time);
+    }
+    const std::vector<EncodedVideo> after = pictures(*second->encoder, 30, 10);  // from a keyframe
+    for (const EncodedVideo& frame : after) {
+        recorder->picture(kAnn, second->description, renumbered(frame.info),
+                          Buffer::copy_of(frame.payload.bytes()), frame.info.capture_time);
+    }
+
+    ASSERT_TRUE(recorder->stop());
+    const RecorderStats stats = recorder->stats();
+    EXPECT_EQ(stats.parts, 1u) << "one share, whichever of its layers";
+    EXPECT_EQ(stats.pictures, before.size() + after.size());
+    EXPECT_EQ(stats.dropped, unkeyed.size() - 1) << "the other layer's before its keyframe";
+    EXPECT_GE(keyframes_asked_.load(), 1);
+
+    const std::vector<Track> tracks = read_back(base_ + ".mkv");
+    ASSERT_FALSE(tracks.empty());
+    EXPECT_EQ(tracks[0].packets.size(), stats.pictures);
+    EXPECT_EQ(tracks[0].keyframes, 2);
+    EXPECT_FALSE(std::filesystem::exists(recording_part_path(base_ + ".mkv", 2)));
+}
+
 TEST_F(RecorderTest, WhatComesAfterALossWaitsForAKeyframe) {
     const std::optional<Codec> codec = any_codec();
     if (!codec) GTEST_SKIP() << "no video encoder opens here";

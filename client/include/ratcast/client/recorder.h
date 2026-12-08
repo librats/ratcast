@@ -28,7 +28,10 @@
  * share started, someone else watched) or in another codec end it and begin
  * the next part, the same name with " (2)", " (3)" before its extension, at
  * their first keyframe; until then only the sound goes on, into the part
- * before. A recording of pictures begins with its first keyframe.
+ * before. Another layer of the same share (StreamDescription::simulcast) in
+ * the same codec goes on in the part from its first keyframe, as a size the
+ * sender changed to does. A recording of pictures begins with its first
+ * keyframe.
  *
  * Every input is from any thread and never waits for the files: a thread of
  * the recorder's own writes them.
