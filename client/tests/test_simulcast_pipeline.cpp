@@ -21,6 +21,7 @@
 #include "ratcast/client/simulcast_publisher.h"
 #include "ratcast/client/video_player.h"
 #include "ratcast/engine/pattern_source.h"
+#include "ratcast/engine/video_convert.h"
 
 using namespace ratcast;
 using namespace std::chrono_literals;
@@ -57,14 +58,20 @@ public:
     }
     void limit_size(uint32_t lines) override { limit = lines; }
     void show(uint64_t i) {
-        // Of more lines than the least step: room for a layer below.
-        VideoFrame picture = draw_pattern({PixelFormat::NV12, 960, 800}, i,
+        // Of more lines than the least step: room for a layer below. Drawn
+        // smaller where told, as a screen is, if it follows.
+        const uint32_t lines = limit.load();
+        const PictureSize size = follows && lines != 0 && lines < 800 ? fit_lines(960, 800, lines)
+                                                                      : PictureSize{960, 800};
+        VideoFrame picture = draw_pattern({PixelFormat::NV12, size.width, size.height}, i,
                                           Timestamp{10s + std::chrono::milliseconds(i * 33)});
         std::lock_guard lock(mutex_);
         if (sink_) sink_(std::move(picture));
     }
 
     std::atomic<uint32_t> limit{0};
+    /// Its pictures drawn at no more lines than the limit, as a screen's.
+    std::atomic<bool> follows{false};
 
 private:
     std::mutex mutex_;
@@ -461,4 +468,42 @@ TEST_F(SimulcastPipelineTest, AViewerSwitchedAndStraightBackPlaysOnWhereItWas) {
         return std::ranges::find(viewers, large_.id) == viewers.end();
     }));
     EXPECT_EQ(large_.player->stats().decode_errors, 0u);
+}
+
+TEST_F(SimulcastPipelineTest,
+       MoreLinesThanThePicturesHaveArePlannedAsTheyComeWhileTheSourceDrawsFewer) {
+    // A screen that draws its pictures smaller as it is told, and a viewer
+    // alone on 720 lines: the source told 720, and drawing them.
+    source_.follows = true;
+    const Presence screen_1080{.decodes = {{Codec::AV1}}, .screen_lines = 1080};
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(large_.session->set_presence(screen_1080));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(small_.play());
+    ASSERT_TRUE(showing_until([&] { return small_.last_height() == 720 && source_.limit == 720; }));
+
+    // One whose screen shows more than the pictures have: the pictures as
+    // they come, never a layer of 1080 lines — the 800 known from before the
+    // source drew fewer — which would be another for the same pictures.
+    ASSERT_TRUE(large_.play());
+    std::vector<LayerPlan> planned;
+    ASSERT_TRUE(showing_until([&] {
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        for (const LayerStats& layer : layers) {
+            if (std::ranges::find(planned, layer.plan) == planned.end())
+                planned.push_back(layer.plan);
+        }
+        return layers.size() == 2 && large_.last_height() == 800 && small_.last_height() == 720;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    EXPECT_EQ(std::ranges::find(planned, LayerPlan{Codec::AV1, 1080}), planned.end())
+        << "a layer planned at 1080 lines of pictures of 800";
+    // The small one's layer kept (the first), the large one's of its own.
+    const std::vector<LayerStats> layers = publisher_.load()->stats();
+    ASSERT_EQ(layers.size(), 2u);
+    EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 720}));
+    EXPECT_EQ(layers[1].plan, (LayerPlan{Codec::AV1, 0}));
+    EXPECT_EQ(small_.player->stream(), layers[0].stream);
+    EXPECT_EQ(large_.player->stream(), layers[1].stream);
 }

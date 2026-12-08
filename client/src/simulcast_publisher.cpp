@@ -146,18 +146,25 @@ struct SimulcastPublisher::Branch final : VideoSource {
     ~Branch() override { stop(); }
 
     Result<void> start(Sink next_sink, EndHandler next_ended) override {
-        std::lock_guard lock(hub.mutex);
-        sink = std::move(next_sink);
-        ended = std::move(next_ended);
-        if (std::ranges::find(hub.branches, this) == hub.branches.end())
-            hub.branches.push_back(this);
-        // A still screen sends nothing new: its last picture, as of now on
-        // the clock it came on.
-        if (hub.last) {
-            VideoFrame picture = *hub.last;
-            picture.set_capture_time(picture.capture_time() + (hub.clock.now() - hub.last_at));
-            sink(std::move(picture));
+        std::lock_guard source_lock(hub.source_mutex);
+        {
+            std::lock_guard lock(hub.mutex);
+            sink = std::move(next_sink);
+            ended = std::move(next_ended);
+            if (std::ranges::find(hub.branches, this) == hub.branches.end())
+                hub.branches.push_back(this);
+            // A still screen sends nothing new: its last picture, as of now
+            // on the clock it came on.
+            if (hub.last) {
+                VideoFrame picture = *hub.last;
+                picture.set_capture_time(picture.capture_time() + (hub.clock.now() - hub.last_at));
+                sink(std::move(picture));
+            }
         }
+        // What it asked before it started (VideoPublisher::start() asks
+        // first) counts from now: a layer of more lines than the others has
+        // the source draw them.
+        hub.tell_limit();
         return {};
     }
 
@@ -526,6 +533,8 @@ void SimulcastPublisher::plan() {
             if (hub_->told.value_or(0) == 0 || sent_lines != *hub_->told) source_lines = sent_lines;
         }
     }
+    // Kept while the source draws fewer: a layer planned for more lines than
+    // the pictures have is another of the same pictures.
     if (source_lines != 0) source_lines_ = source_lines;
     struct Current {
         size_t slot;
@@ -695,7 +704,7 @@ void SimulcastPublisher::plan() {
         }
     }
     SimulcastPlan plan =
-        plan_layers(wants, most_layers, asked_lines, source_lines,
+        plan_layers(wants, most_layers, asked_lines, source_lines_,
                     following ? codecs.front() : config_.video.encoder.codec, encoders);
     if (per_viewer) {
         for (size_t v = 0; v < viewers.size(); ++v) {
