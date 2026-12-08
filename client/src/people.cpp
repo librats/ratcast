@@ -367,6 +367,7 @@ struct People::State {
                      .room = channel(link),
                      .made = entry.key.has_value(),
                      .since = entry.since,
+                     .members = entry.members.size(),
                      .present = present(id, entry),
                      .here = here_in(id)};
     }

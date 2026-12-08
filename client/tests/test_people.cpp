@@ -858,11 +858,12 @@ TEST_F(PeopleTest, AGroupsLinkResetKeepsItsMembersAndShutsOutTheOldLink) {
     const Group made = *ann->people->make_group("Films");
     ASSERT_TRUE(bob->people->join_group(made.link));
     ASSERT_TRUE(carl->people->join_group(made.link));
-    // Ann in its room: both met there, members from then on.
+    // Ann in its room: both met there, members from then on — to her too,
+    // not only told the name by each other.
     auto ann_call = std::make_unique<InTheRoom>(server_address(), room_key(made.room));
     ann->people->set_in_room(true, made.id);
     ASSERT_TRUE(wait_for([&] {
-        return group_of(*bob, made.id)->name == "Films" &&
+        return group_of(*ann, made.id)->members == 3 && group_of(*bob, made.id)->name == "Films" &&
                group_of(*carl, made.id)->name == "Films";
     }));
     ann->people->set_in_room(false);
@@ -875,6 +876,7 @@ TEST_F(PeopleTest, AGroupsLinkResetKeepsItsMembersAndShutsOutTheOldLink) {
     EXPECT_NE(reset->link, made.link);
     EXPECT_NE(reset->room, made.room) << "its room another";
     EXPECT_EQ(reset->name, "Films");
+    EXPECT_EQ(reset->members, 3u) << "Bob, off, kept too";
 
     // Carl, met, given the new link; Bob as he comes back, by whoever has it.
     EXPECT_TRUE(wait_for([&] { return group_of(*carl, made.id)->link == reset->link; }));

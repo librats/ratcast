@@ -169,6 +169,9 @@ struct Group {
     /// Made by this person: renamed here.
     bool made = false;
     uint64_t since = 0;  ///< a member since, seconds since the Unix epoch
+    /// How many people this device knows as members, this person too: those
+    /// met for it and those they told of. A reset of its link keeps these.
+    size_t members = 0;
     /// How many are in its room now, as seen at the servers: this device
     /// too, while it is there.
     size_t present = 0;
