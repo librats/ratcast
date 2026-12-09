@@ -1139,12 +1139,28 @@
         <translation>तुरंत लागू होता है, शेयर करते समय भी।</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>सभी दर्शकों के लिए एक जैसा</translation>
+        <source>For the viewers</source>
+        <translation>दर्शकों के लिए</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>हर किसी को अपनी</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>एक स्ट्रीम, सबके अनुसार</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>एक स्ट्रीम, जैसी तय की</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>सभी को इसी रिज़ॉल्यूशन पर एक ही स्ट्रीम मिलती है, भले ही उनका कंप्यूटर साथ न दे पाए; सबसे धीमा कनेक्शन सबके लिए स्पष्टता तय करता है।</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>सभी को एक ही स्ट्रीम मिलती है, इस रिज़ॉल्यूशन तक, पर उनकी सबसे बड़ी स्क्रीन जितना दिखाती है और हर कंप्यूटर जितना संभाल पाता है उससे ज़्यादा नहीं; सबसे धीमा कनेक्शन सबके लिए स्पष्टता तय करता है। इस कंप्यूटर और इसके कनेक्शन पर सबसे हल्का।</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

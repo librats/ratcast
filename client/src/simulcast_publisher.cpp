@@ -272,7 +272,8 @@ SimulcastPublisher::SimulcastPublisher(MediaSession& session, SimulcastConfig co
       slots_(kMostLayers),
       asked_lines_(config_.video.max_lines),
       asked_adapt_(config_.video.adapt_size),
-      most_layers_(std::max<size_t>(config_.most_layers, 1)) {}
+      most_layers_(std::max<size_t>(config_.most_layers, 1)),
+      fit_one_layer_(config_.fit_one_layer) {}
 
 SimulcastPublisher::~SimulcastPublisher() { stop(); }
 
@@ -383,10 +384,11 @@ void SimulcastPublisher::set_size(uint32_t max_lines, bool adapt) {
     viewers_changed();
 }
 
-void SimulcastPublisher::set_most_layers(size_t layers) {
+void SimulcastPublisher::set_most_layers(size_t layers, bool fit) {
     {
         std::lock_guard lock(mutex_);
         most_layers_ = std::clamp<size_t>(layers, 1, kMostLayers);
+        fit_one_layer_ = fit;
     }
     viewers_changed();
 }
@@ -562,11 +564,13 @@ void SimulcastPublisher::plan() {
     uint32_t asked_lines = 0;
     bool asked_adapt = false;
     size_t allowed = 1;
+    bool fit_one = false;
     {
         std::lock_guard lock(mutex_);
         asked_lines = asked_lines_;
         asked_adapt = asked_adapt_;
         allowed = most_layers_;
+        fit_one = fit_one_layer_;
         for (size_t slot = 0; slot < slots_.size(); ++slot) {
             if (!slots_[slot]) continue;
             current.push_back({slot,
@@ -626,12 +630,12 @@ void SimulcastPublisher::plan() {
         most_layers = std::min(most_layers, encoders.most_software);
     // One layer asked (set_most_layers()): one stream for everyone, as asked
     // — what each can take holds it to nothing — in a codec they all decode,
-    // as one VideoPublisher codes it. One layer come of the encoders or of
-    // those that failed is still planned for the viewers: the one all of
-    // them take, each taken to have the largest screen of them
+    // as one VideoPublisher codes it. One layer asked fitted, or come of the
+    // encoders or of those that failed, is still planned for the viewers:
+    // the one all of them take, each taken to have the largest screen of them
     // (screen_for_all()) and held to nothing for its path — a small screen
     // or a narrow path would hold everyone down; a slow decoder still does.
-    const bool per_viewer = following && allowed > 1;
+    const bool per_viewer = following && (allowed > 1 || fit_one);
     const bool one_for_all = per_viewer && most_layers == 1;
 
     // The viewers, each where it plays now: the layer it was told, if it

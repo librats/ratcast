@@ -1281,7 +1281,7 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     ann_.setEnvironment(ann);
     EXPECT_EQ(ann_.shareSize(), "auto") << "as the path and the computer carry, at first";
     EXPECT_EQ(ann_.shareFrameRate(), 60);
-    EXPECT_FALSE(ann_.shareSameForAll()) << "each viewer what it takes, at first";
+    EXPECT_EQ(ann_.shareFor(), "each") << "each viewer what it takes, at first";
 
     make_room();
     ann_.share(false, false);
@@ -1292,9 +1292,10 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     EXPECT_EQ(asked->back().video.frame_rate_num, 60u);
     EXPECT_GT(asked->back().layers, 1u);
 
-    // Set while sharing: the size at once, and the same for all.
-    ann_.setShareSameForAll(true);
-    EXPECT_TRUE(ann_.shareSameForAll());
+    // Set while sharing: the size at once, and one stream fitted to all.
+    ann_.setShareFor("fitted");
+    ann_.setShareFor("everyone");  // none of those offered: as it was
+    EXPECT_EQ(ann_.shareFor(), "fitted");
     ann_.setShareSize("720");
     ann_.setShareFrameRate(30);
     ann_.setShareSize("4K");  // none of those offered: as it was
@@ -1320,7 +1321,8 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     EXPECT_EQ(asked->back().max_lines, 720u);
     EXPECT_FALSE(asked->back().adapt_size);
     EXPECT_EQ(asked->back().video.frame_rate_num, 30u) << "the frame rate with the next share";
-    EXPECT_EQ(asked->back().layers, 1u) << "one stream, the same for all";
+    EXPECT_EQ(asked->back().layers, 1u) << "one stream for all";
+    EXPECT_TRUE(asked->back().fit_one_layer) << "planned for them";
 
     // Kept for another run.
     CallController::Environment bob = environment();
@@ -1328,7 +1330,16 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     bob_.setEnvironment(bob);
     EXPECT_EQ(bob_.shareSize(), "720");
     EXPECT_EQ(bob_.shareFrameRate(), 30);
-    EXPECT_TRUE(bob_.shareSameForAll());
+    EXPECT_EQ(bob_.shareFor(), "fitted");
+
+    // The same for all, whatever they take.
+    ann_.setShareFor("same");
+    ann_.stopSharing();
+    ann_.share(false, false);
+    ASSERT_TRUE(wait_for([&] { return ann_.sharing(); })) << ann_.notice().toStdString();
+    ASSERT_EQ(asked->size(), 3u);
+    EXPECT_EQ(asked->back().layers, 1u);
+    EXPECT_FALSE(asked->back().fit_one_layer);
 }
 
 TEST_F(CallControllerTest, AShareTheDesktopCannotMakeSaysWhy) {

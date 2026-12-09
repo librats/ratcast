@@ -1139,12 +1139,28 @@
         <translation>すぐに反映されます。共有中も同様です。</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>すべての視聴者に同じ画質で</translation>
+        <source>For the viewers</source>
+        <translation>視聴者向け</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>それぞれに合わせて</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>1本のストリーム、全員に合わせて</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>1本のストリーム、設定どおり</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>全員が同じ1本のストリームをこの解像度で受け取ります。コンピューターが追いつかない場合も同様で、最も遅い回線が全員の鮮明さを決めます。</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>全員が同じ1本のストリームを受け取ります。この解像度までですが、視聴者の最も大きい画面が表示できる以上にも、どのコンピューターも追いつける以上にもなりません。最も遅い回線が全員の鮮明さを決めます。このコンピューターと回線に最も軽い方法です。</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

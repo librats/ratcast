@@ -1139,12 +1139,28 @@
         <translation>Hemen geçerli olur, paylaşım sırasında da.</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>Tüm izleyiciler için aynı</translation>
+        <source>For the viewers</source>
+        <translation>İzleyiciler için</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>Herkese kendi yayını</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>Tek yayın, herkese göre ayarlı</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>Tek yayın, ayarlandığı gibi</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>Herkes bu çözünürlükte tek bir yayın alır, bilgisayarı yetişemese bile; en yavaş bağlantı herkes için netliği belirler.</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>Herkes tek bir yayın alır; bu çözünürlüğe kadar, ama ekranlarının en büyüğünün gösterdiğinden ve her bilgisayarın yetişebildiğinden fazla değil; en yavaş bağlantı herkes için netliği belirler. Bu bilgisayar ve bağlantısı için en hafifi.</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

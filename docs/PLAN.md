@@ -1032,9 +1032,12 @@ anyone's.
   half a step more for another codec), into a layer of no more lines in a codec they all
   decode; with one layer, one stream held to the least of them — where the encoders allow no
   more (every codec coded by the CPU here) or the others failed, the viewers still planned for
-  and no path held, as it would hold all; one layer asked (the app's "The same for every
-  viewer", `set_screen_share_layers(1)`) is the share held as asked, whatever the viewers say,
-  in a codec they all decode. Each layer a `VideoPublisher`
+  and no path held, as it would hold all; one layer asked (the app's "One stream, as set",
+  `set_screen_share_layers(1)`) is the share held as asked, whatever the viewers say,
+  in a codec they all decode, or asked fitted (the app's "One stream, fitted to them",
+  `set_screen_share_layers(1, true)`, `fit_one_layer`: one encoder, as on a weak computer or a
+  narrow upload) planned for them as where the encoders allow no more — no more lines than the
+  largest screen of them shows. Each layer a `VideoPublisher`
   on a stream of its own (the share's id, then `kLayerIdStep` apart), announced as a layer of
   the share (`StreamDescription::simulcast`) — its own subscribers, rate control, relays,
   forwarder and keys, nothing in libratcast special to it but the word `Layer` (a sender's to

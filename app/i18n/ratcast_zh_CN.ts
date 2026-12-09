@@ -1139,12 +1139,28 @@
         <translation>立即生效，共享过程中也是如此。</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>所有观众画质相同</translation>
+        <source>For the viewers</source>
+        <translation>面向观众</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>各取所需</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>同一路流，按观众调整</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>同一路流，按设定</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>所有人接收同一路此分辨率的视频流，即使电脑跟不上也是如此；最慢的网络决定所有人的清晰度。</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>所有人接收同一路视频流，最高为此分辨率，但不超过观众中最大屏幕能显示的、也不超过每台电脑跟得上的；最慢的网络决定所有人的清晰度。对这台电脑及其网络负担最轻。</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

@@ -40,15 +40,21 @@ QString id_of(const PeerId& peer) { return QString::fromStdString(peer.to_hex())
 
 const QString kShareSize = QStringLiteral("share/size");
 const QString kShareFrameRate = QStringLiteral("share/frameRate");
-const QString kShareSameForAll = QStringLiteral("share/sameForAll");
+const QString kShareFor = QStringLiteral("share/for");
 const QStringList kShareSizes = {QStringLiteral("auto"), QStringLiteral("original"),
                                  QStringLiteral("1440"), QStringLiteral("1080"),
                                  QStringLiteral("720")};
 const QList<int> kShareFrameRates = {60, 30};
+const QStringList kShareFors = {QStringLiteral("each"), QStringLiteral("fitted"),
+                                QStringLiteral("same")};
 
-/// The layers a share goes in: one, the same to every viewer, or as many as
-/// they need.
-size_t layers_of(bool same_for_all) { return same_for_all ? 1 : ScreenShareConfig{}.layers; }
+/// A shareFor as ScreenShareConfig has it: the most layers — as many as the
+/// viewers need, or one for all — and whether one is planned for them.
+std::pair<size_t, bool> layers_of(const QString& viewers) {
+    if (viewers == QStringLiteral("fitted")) return {1, true};
+    if (viewers == QStringLiteral("same")) return {1, false};
+    return {ScreenShareConfig{}.layers, false};
+}
 
 /// A shareSize as ScreenShareConfig has it: the most lines, and whether fewer
 /// as the path and the computer need.
@@ -882,7 +888,7 @@ void CallController::share(bool window, bool sound) {
     config.sound = sound && !switching;
     std::tie(config.max_lines, config.adapt_size) = lines_of(share_size_);
     config.video.frame_rate_num = uint32_t(share_frame_rate_);
-    config.layers = layers_of(share_same_for_all_);
+    std::tie(config.layers, config.fit_one_layer) = layers_of(share_for_);
 #ifdef Q_OS_ANDROID
     // What the applications play is heard only with the microphone's leave:
     // without it, the screen alone.
@@ -985,21 +991,22 @@ void CallController::stop_share() {
 
 // ── How a share is sent ─────────────────────────────────────────────────────
 //
-// Kept in the settings as share/size, share/frameRate and share/sameForAll.
+// Kept in the settings as share/size, share/frameRate and share/for.
 
 void CallController::load_share_settings() {
     QString size = QStringLiteral("auto");
     int frames = 60;
-    bool same = false;
+    QString viewers = QStringLiteral("each");
     if (environment_.settings) {
         const std::unique_ptr<QSettings> settings = environment_.settings();
         size = settings->value(kShareSize, size).toString();
         frames = settings->value(kShareFrameRate, frames).toInt();
-        same = settings->value(kShareSameForAll, same).toBool();
+        viewers = settings->value(kShareFor, viewers).toString();
     }
-    if (same != share_same_for_all_) {
-        share_same_for_all_ = same;
-        Q_EMIT shareSameForAllChanged();
+    if (!kShareFors.contains(viewers)) viewers = QStringLiteral("each");
+    if (viewers != share_for_) {
+        share_for_ = viewers;
+        Q_EMIT shareForChanged();
     }
     if (!kShareSizes.contains(size)) size = QStringLiteral("auto");
     if (!kShareFrameRates.contains(frames)) frames = 60;
@@ -1025,13 +1032,16 @@ void CallController::setShareSize(const QString& size) {
     }
 }
 
-void CallController::setShareSameForAll(bool same) {
-    if (same == share_same_for_all_) return;
-    share_same_for_all_ = same;
-    LOG_INFO("app", "a share sent " << (same ? "the same to every viewer" : "to each as it takes"));
-    if (environment_.settings) environment_.settings()->setValue(kShareSameForAll, same);
-    Q_EMIT shareSameForAllChanged();
-    if (sharing_ && call_) (void)set_screen_share_layers(*call_, layers_of(same));
+void CallController::setShareFor(const QString& viewers) {
+    if (viewers == share_for_ || !kShareFors.contains(viewers)) return;
+    share_for_ = viewers;
+    LOG_INFO("app", "a share sent for " << viewers.toStdString());
+    if (environment_.settings) environment_.settings()->setValue(kShareFor, viewers);
+    Q_EMIT shareForChanged();
+    if (sharing_ && call_) {
+        const auto [layers, fit] = layers_of(viewers);
+        (void)set_screen_share_layers(*call_, layers, fit);
+    }
 }
 
 void CallController::setShareFrameRate(int frames) {

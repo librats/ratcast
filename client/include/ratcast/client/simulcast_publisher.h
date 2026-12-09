@@ -29,6 +29,9 @@
  * everyone, as one VideoPublisher sends it: at the lines asked, in a codec
  * they all decode, whatever their screens, computers and paths — the same
  * pictures for all; with `follow_viewers` off, in the config's codec as well.
+ * Or, asked so (SimulcastConfig::fit_one_layer), that one stream planned for
+ * the viewers as where the encoders allow no more: one encoder, no more
+ * lines than the largest screen of them shows.
  *
  * The pictures each layer is sent at are made smaller where the source
  * makes them for the largest (VideoSource::limit_size(): a screen drawn
@@ -69,10 +72,15 @@ struct SimulcastConfig {
     /// layer's as it is, but for its id, lines and codec.
     VideoPublisherConfig video;
     /// The most layers sent at once (set_most_layers() changes it): 1, one
-    /// stream for everyone, as asked whatever they can take — held so. More,
-    /// what the viewers take, in one layer too where the encoders allow no
-    /// more.
+    /// stream for everyone, as asked whatever they can take — held so — or
+    /// with `fit_one_layer` planned for them. More, what the viewers take, in
+    /// one layer too where the encoders allow no more.
     size_t most_layers = 3;
+    /// With one layer: that one planned for the viewers all the same, as
+    /// where the encoders allow no more — at the largest screen of them, no
+    /// more than asked, in a codec they all decode; held down by a decoder
+    /// too slow for it, never by one path. Off: as asked, whatever they take.
+    bool fit_one_layer = false;
     /// Of those, the most in codecs the CPU codes here (an encoder in
     /// software, as found when a layer's opens): each costs as much again.
     /// The viewers of the rest in a codec the GPU codes, where they decode
@@ -139,9 +147,10 @@ public:
     /// fewer as their paths and encoders need (VideoPublisher::set_size()).
     void set_size(uint32_t max_lines, bool adapt);
     /// At most `layers` sent from now on (SimulcastConfig::most_layers; 1 or
-    /// more): the viewers of those let go moved to the others, or to the one
-    /// for everyone.
-    void set_most_layers(size_t layers);
+    /// more), one planned for the viewers with `fit` (SimulcastConfig::
+    /// fit_one_layer): the viewers of those let go moved to the others, or to
+    /// the one for everyone.
+    void set_most_layers(size_t layers, bool fit = false);
     /// The viewers changed — one came or said something new of itself: the
     /// layers planned again at once rather than at the next look.
     void viewers_changed();
@@ -188,7 +197,9 @@ private:
     std::vector<std::unique_ptr<Layer>> slots_;  ///< by slot, kMostLayers of them
     uint32_t asked_lines_ = 0;
     bool asked_adapt_ = false;
-    size_t most_layers_ = 1;  ///< set_most_layers()'s, or the config's
+    /// set_most_layers()'s, or the config's.
+    size_t most_layers_ = 1;
+    bool fit_one_layer_ = false;
     /// The planner's own.
     PathCeilings ceilings_;
     /// Whether each codec is coded by the GPU here, as its layers' encoders

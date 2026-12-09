@@ -1139,12 +1139,28 @@
         <translation>يسري فورًا، حتى أثناء المشاركة.</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>نفس الجودة لكل المشاهدين</translation>
+        <source>For the viewers</source>
+        <translation>للمشاهدين</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>لكلٍّ ما يناسبه</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>بث واحد، مضبوط على الجميع</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>بث واحد، كما هو محدد</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>يحصل الجميع على بث واحد بهذه الدقة، حتى إن لم يواكب حاسوبهم؛ والاتصال الأبطأ يحدد الوضوح للجميع.</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>يحصل الجميع على بث واحد، حتى هذه الدقة ولكن ليس أكثر مما تعرضه أكبر شاشاتهم وما يواكبه كل حاسوب؛ والاتصال الأبطأ يحدد الوضوح للجميع. الأخف على هذا الحاسوب واتصاله.</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

@@ -1139,12 +1139,28 @@
         <translation>Применяется сразу, в том числе во время показа.</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>Одинаково для всех зрителей</translation>
+        <source>For the viewers</source>
+        <translation>Для зрителей</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>Каждому своё</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>Один поток, подогнанный под всех</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>Один поток, как задано</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>Все получают один поток в этом разрешении, даже если их компьютер не справляется; самая медленная связь задаёт чёткость для всех.</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>Все получают один поток, не выше этого разрешения, но и не выше, чем показывает самый большой из их экранов и тянет каждый компьютер; самая медленная связь задаёт чёткость для всех. Легче всего для этого компьютера и его связи.</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

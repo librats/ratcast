@@ -278,22 +278,41 @@ Dialog {
                         text: qsTr("Takes effect at once, while sharing too.")
                     }
 
-                    // One stream for everyone, or each viewer up to what it takes.
-                    WrappingCheckBox {
-                        Layout.topMargin: 8
-                        text: qsTr("The same for every viewer")
-                        checked: dialog.call.shareSameForAll
-                        onToggled: dialog.call.shareSameForAll = checked
+                    // Each viewer up to what it takes, one stream fitted to
+                    // them all, or one as set whatever they take.
+                    Heading {
+                        Layout.topMargin: 12
+                        text: qsTr("For the viewers")
+                    }
+                    ComboBox {
+                        readonly property var entries: [
+                            { value: "each", name: qsTr("Each their own") },
+                            { value: "fitted", name: qsTr("One stream, fitted to them") },
+                            { value: "same", name: qsTr("One stream, as set") }
+                        ]
+
+                        Layout.fillWidth: true
+                        model: entries
+                        textRole: "name"
+                        valueRole: "value"
+                        currentIndex: Math.max(0, entries.findIndex(entry => entry.value === dialog.call.shareFor))
+                        onActivated: dialog.call.shareFor = currentValue
                     }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         opacity: 0.6
                         font.pixelSize: 12
-                        text: dialog.call.shareSameForAll
+                        text: dialog.call.shareFor === "same"
                               ? qsTr("Everyone gets one stream, at this resolution, even where " +
                                      "their computer cannot keep up; the slowest connection " +
                                      "sets its sharpness for all.")
+                              : dialog.call.shareFor === "fitted"
+                              ? qsTr("Everyone gets one stream, up to this resolution but no " +
+                                     "more than the largest of their screens shows and every " +
+                                     "computer keeps up with; the slowest connection sets its " +
+                                     "sharpness for all. The lightest on this computer and its " +
+                                     "connection.")
                               : qsTr("Each viewer gets up to this resolution: no more than " +
                                      "their screen shows and their computer keeps up with, " +
                                      "and a slow connection holds back only its own viewer.")

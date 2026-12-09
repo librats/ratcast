@@ -1139,12 +1139,28 @@
         <translation>바로 적용되며, 공유 중에도 마찬가지입니다.</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>모든 시청자에게 동일하게</translation>
+        <source>For the viewers</source>
+        <translation>시청자에게</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>각자에게 맞게</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>스트림 하나, 모두에게 맞춰</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>스트림 하나, 설정한 대로</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>모두가 이 해상도의 스트림 하나를 받으며, 컴퓨터가 따라가지 못해도 마찬가지입니다. 가장 느린 연결이 모두의 선명도를 정합니다.</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>모두가 스트림 하나를 받으며, 이 해상도까지이지만 시청자 중 가장 큰 화면이 보여 주는 것과 모든 컴퓨터가 따라갈 수 있는 것보다 높지는 않습니다. 가장 느린 연결이 모두의 선명도를 정합니다. 이 컴퓨터와 연결에 가장 가볍습니다.</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

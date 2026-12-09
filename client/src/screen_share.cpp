@@ -53,6 +53,7 @@ Result<void> publish_screen_share(Call& call, ScreenShareSources sources,
                                   const ScreenShareConfig& config) {
     SimulcastConfig share;
     share.most_layers = config.layers;
+    share.fit_one_layer = config.fit_one_layer;
     VideoPublisherConfig& video = share.video;
     video.stream = kScreenStream;
     video.label = config.window ? "window" : "screen";
@@ -94,8 +95,8 @@ Result<void> set_screen_share_size(Call& call, uint32_t max_lines, bool adapt) {
     return call.set_video_size(kScreenStream, max_lines, adapt);
 }
 
-Result<void> set_screen_share_layers(Call& call, size_t layers) {
-    return call.set_video_layers(kScreenStream, layers);
+Result<void> set_screen_share_layers(Call& call, size_t layers, bool fit) {
+    return call.set_video_layers(kScreenStream, layers, fit);
 }
 
 void unpublish_screen_share(Call& call) {

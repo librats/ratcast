@@ -346,6 +346,44 @@ TEST_F(SimulcastPipelineTest, OneForEveryoneIsTheSameWhateverTheyTakeAndCanGoBac
     EXPECT_EQ(small_.player->stream(), large_.player->stream());
 }
 
+TEST_F(SimulcastPipelineTest, OneFittedIsSentAtTheLargestScreenOfThem) {
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(large_.session->set_presence(kSmallScreen));
+    publisher_.load()->set_most_layers(1, true);
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(large_.play());
+    ASSERT_TRUE(small_.play());
+    // Both show 720 lines: one layer at that, planned for them.
+    ASSERT_TRUE(showing_until([&] {
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        return small_.last_height() == 720 && large_.last_height() == 720 && layers.size() == 1 &&
+               layers[0].told.size() == 2;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    std::vector<LayerStats> layers = publisher_.load()->stats();
+    EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 720}));
+    EXPECT_NE(layers[0].told[0].why.find("one layer for all"), std::string::npos)
+        << layers[0].told[0].why;
+
+    // One shows more: the one layer up to it, the small screen sent it too.
+    ASSERT_TRUE(large_.session->set_presence(kAnyScreen));
+    ASSERT_TRUE(showing_until([&] {
+        return small_.last_height() == 800 && large_.last_height() == 800 &&
+               publisher_.load()->stats().size() == 1;
+    })) << "small "
+        << small_.last_height() << ", large " << large_.last_height();
+    EXPECT_EQ(small_.player->stream(), large_.player->stream());
+
+    // Held as asked again: the same, planned for nobody.
+    publisher_.load()->set_most_layers(1);
+    ASSERT_TRUE(showing_until([&] {
+        const std::vector<LayerStats> held = publisher_.load()->stats();
+        return held.size() == 1 && held[0].told.empty();
+    }));
+    EXPECT_EQ(publisher_.load()->stats()[0].plan, (LayerPlan{Codec::AV1, 0}));
+}
+
 TEST_F(SimulcastPipelineTest, AV1CodedInSoftwareGoesInOneLayerForViewersOfNothingElse) {
     make_publisher(1, false);
     ASSERT_TRUE(small_.session->set_presence(kSmallScreen));

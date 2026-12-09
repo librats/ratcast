@@ -1139,12 +1139,28 @@
         <translation>Vale na hora, também durante o compartilhamento.</translation>
     </message>
     <message>
-        <source>The same for every viewer</source>
-        <translation>Igual para todos os espectadores</translation>
+        <source>For the viewers</source>
+        <translation>Para os espectadores</translation>
+    </message>
+    <message>
+        <source>Each their own</source>
+        <translation>Cada um com a sua</translation>
+    </message>
+    <message>
+        <source>One stream, fitted to them</source>
+        <translation>Uma transmissão, ajustada a todos</translation>
+    </message>
+    <message>
+        <source>One stream, as set</source>
+        <translation>Uma transmissão, como definido</translation>
     </message>
     <message>
         <source>Everyone gets one stream, at this resolution, even where their computer cannot keep up; the slowest connection sets its sharpness for all.</source>
         <translation>Todos recebem uma única transmissão, nesta resolução, mesmo que o computador não dê conta; a conexão mais lenta define a nitidez para todos.</translation>
+    </message>
+    <message>
+        <source>Everyone gets one stream, up to this resolution but no more than the largest of their screens shows and every computer keeps up with; the slowest connection sets its sharpness for all. The lightest on this computer and its connection.</source>
+        <translation>Todos recebem uma única transmissão, até esta resolução mas não mais do que a maior das telas deles mostra e do que cada computador dá conta; a conexão mais lenta define a nitidez para todos. O mais leve para este computador e sua conexão.</translation>
     </message>
     <message>
         <source>Each viewer gets up to this resolution: no more than their screen shows and their computer keeps up with, and a slow connection holds back only its own viewer.</source>

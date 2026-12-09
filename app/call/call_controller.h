@@ -206,14 +206,15 @@ class CallController : public QObject {
     /// by the next share.
     Q_PROPERTY(
         int shareFrameRate READ shareFrameRate WRITE setShareFrameRate NOTIFY shareFrameRateChanged)
-    /// A share sent the same to every viewer: one stream at `shareSize`, in a
-    /// codec they all decode, whatever their screens and computers — as a
-    /// share went before layers (ScreenShareConfig::layers 1). False: each
-    /// viewer sent up to `shareSize`, no more than its screen shows, its
-    /// computer decodes and its path carries, in layers. Kept; while sharing,
-    /// taken at once.
-    Q_PROPERTY(bool shareSameForAll READ shareSameForAll WRITE setShareSameForAll NOTIFY
-                   shareSameForAllChanged)
+    /// Whom a share is sent for: "each" — each viewer up to `shareSize`, no
+    /// more than its screen shows, its computer decodes and its path
+    /// carries, in layers —, "fitted" — one stream for everyone, up to
+    /// `shareSize` but no more than the largest screen of them shows, held
+    /// down by a computer too slow for it (ScreenShareConfig::fit_one_layer:
+    /// one encoder) —, or "same" — one stream at `shareSize`, whatever their
+    /// screens and computers (ScreenShareConfig::layers 1). Each in a codec
+    /// its viewers decode. Kept; while sharing, taken at once.
+    Q_PROPERTY(QString shareFor READ shareFor WRITE setShareFor NOTIFY shareForChanged)
     /// The id of the member whose share plays into `video`; "" for none.
     Q_PROPERTY(QString watching READ watching NOTIFY watchingChanged)
     /// That member as a row of `members` (a map of its roles); empty for none.
@@ -482,8 +483,8 @@ public:
     void setShareSize(const QString& size);
     int shareFrameRate() const { return share_frame_rate_; }
     void setShareFrameRate(int frames);
-    bool shareSameForAll() const { return share_same_for_all_; }
-    void setShareSameForAll(bool same);
+    QString shareFor() const { return share_for_; }
+    void setShareFor(const QString& viewers);
     QString watching() const { return watching_; }
     QVariantMap watched() const { return watched_; }
     VideoView* video() const { return video_; }
@@ -528,7 +529,7 @@ Q_SIGNALS:
     void screenChoicesChanged();
     void shareSizeChanged();
     void shareFrameRateChanged();
-    void shareSameForAllChanged();
+    void shareForChanged();
     void watchingChanged();
     void watchedChanged();
     void videoChanged();
@@ -555,7 +556,7 @@ private:
     void set_sharing(bool sharing);
     void set_choosing(bool choosing);
     void set_screen_choices(QVariantList choices);
-    /// shareSize, shareFrameRate and shareSameForAll as the settings keep
+    /// shareSize, shareFrameRate and shareFor as the settings keep
     /// them.
     void load_share_settings();
     /// How the recording goes, each second: its time, its size, a failure.
@@ -727,7 +728,7 @@ private:
     QString quality_reason_;
     QString share_size_ = QStringLiteral("auto");
     int share_frame_rate_ = 60;
-    bool share_same_for_all_ = false;
+    QString share_for_ = QStringLiteral("each");
     int stats_every_ = 0;
     unsigned printed_seconds_ = 0;  ///< into the call, as printed
     QPointer<VideoView> video_;

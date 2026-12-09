@@ -67,9 +67,12 @@ struct ScreenShareConfig {
     bool adapt_size = true;
     /// The most layers the pictures go in at once (SimulcastConfig::
     /// most_layers); 1: one stream for everyone, at `max_lines` whatever
-    /// their screens and computers, in a codec they all decode.
-    /// set_screen_share_layers() changes it as it goes.
+    /// their screens and computers, in a codec they all decode — or with
+    /// `fit_one_layer` (SimulcastConfig's) no more than the largest screen
+    /// of them shows, held down by a decoder too slow for it.
+    /// set_screen_share_layers() changes both as it goes.
     size_t layers = 3;
+    bool fit_one_layer = false;
     uint32_t audio_bitrate = 128'000;
     /// How long a frame is worth delivering.
     Duration latency = std::chrono::milliseconds(200);
@@ -112,9 +115,9 @@ Result<void> switch_screen_share(Call& call, ScreenShareSources sources);
 Result<void> set_screen_share_size(Call& call, uint32_t max_lines, bool adapt);
 
 /// The pictures shared on `call` sent in at most `layers` from now on
-/// (ScreenShareConfig::layers; 1, one for everyone). Fails with
-/// InvalidArgument when nothing is shared.
-Result<void> set_screen_share_layers(Call& call, size_t layers);
+/// (ScreenShareConfig::layers; 1, one for everyone — with `fit`, planned for
+/// them: fit_one_layer). Fails with InvalidArgument when nothing is shared.
+Result<void> set_screen_share_layers(Call& call, size_t layers, bool fit = false);
 
 /// Stop sharing on `call`: the pictures and the sound withdrawn.
 void unpublish_screen_share(Call& call);
