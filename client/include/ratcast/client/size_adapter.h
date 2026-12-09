@@ -19,7 +19,11 @@
  *     more: a film at 24 is judged as a page scrolled at 60, a screen still
  *     but for a picture or two is not. Not counted for five seconds after the
  *     encoder started over (encoder_started()): what came while it opened, as
- *     the window shared changed size, was skipped however fast it is. What a
+ *     the window shared changed size, was skipped however fast it is. Nor
+ *     the first picture after none came for a second, and what came while
+ *     the encoder was at it: a GPU woken from its sleep took 650 ms for a
+ *     picture it codes in 8 (a slow encoder is not taken for a pause:
+ *     pictures come while it is at one). What a
  *     picture took it there (made to fit and encoded: EncoderCounts::busy) is
  *     kept for pictures of that many lines, and as
  *     many or more are gone back up to only while the pictures come far
@@ -149,6 +153,13 @@ private:
     /// Pictures a second the source gave over the last count; none yet.
     std::optional<double> rate_;
     std::optional<Timestamp> started_at_;  ///< the encoder's last start over
+    /// The last update(), and the pictures counted by then: a pause is
+    /// told by them.
+    std::optional<Timestamp> last_update_;
+    uint64_t last_pictures_ = 0;
+    /// The picture update() was last asked with came after a pause: what
+    /// the encoder did with it is not counted.
+    bool resuming_ = false;
     /// Since when someone watches; none while nobody does. Watched from the
     /// start: rate control starts with the stream.
     std::optional<Timestamp> watched_since_;

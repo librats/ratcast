@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <utility>
 
 using namespace ratcast;
 using namespace std::chrono_literals;
@@ -40,13 +41,31 @@ public:
             counts_.skipped += skipped;
             counts_.taken += given - skipped;
             counts_.busy += cost_ * int64_t(given - skipped);
-            const uint32_t lines = adapter_.lines();
-            // What the publisher hands on: no larger than the limit.
-            const bool limited = lines != 0 && std::min(width_, height_) > lines;
-            const uint32_t width = limited ? uint32_t(uint64_t(width_) * lines / height_) : width_;
-            const uint32_t height = limited ? lines : height_;
+            const auto [width, height] = handed_on();
             adapter_.update(now_, width, height, bitrate, counts_, watched_);
         }
+        return adapter_.lines();
+    }
+
+    /// No picture for `time`, and then one.
+    void pause(Duration time) {
+        now_ += time;
+        counts_.pictures += 1;
+    }
+
+    /// The picture come last taken on, at `bitrate`, and taking the encoder
+    /// `took`: the publisher asks with it, and of the pictures that come
+    /// meanwhile, each but the last (the next taken) is replaced by the
+    /// next — skipped. The limit then.
+    uint32_t encode(Duration took, uint32_t bitrate) {
+        const auto [width, height] = handed_on();
+        adapter_.update(now_, width, height, bitrate, counts_, watched_);
+        const auto came = uint64_t(rate_ * std::chrono::duration<double>(took).count());
+        now_ += took;
+        counts_.pictures += came;
+        counts_.skipped += came > 0 ? came - 1 : 0;
+        counts_.taken += 1;
+        counts_.busy += took;
         return adapter_.lines();
     }
 
@@ -73,6 +92,14 @@ public:
     uint32_t lines() const { return adapter_.lines(); }
 
 private:
+    /// What the publisher hands on: no larger than the limit.
+    std::pair<uint32_t, uint32_t> handed_on() const {
+        const uint32_t lines = adapter_.lines();
+        const bool limited = lines != 0 && std::min(width_, height_) > lines;
+        return {limited ? uint32_t(uint64_t(width_) * lines / height_) : width_,
+                limited ? lines : height_};
+    }
+
     SizeAdapter adapter_;
     const uint32_t width_;
     const uint32_t height_;
@@ -377,6 +404,32 @@ TEST(SizeAdapter, AnEncoderBehindAfterStartingOverStepsDown) {
     EXPECT_GE(down, 5s);
     EXPECT_LE(down, 9s);
     EXPECT_EQ(screen.lines(), 1440u);
+}
+
+// A screen still for two minutes, then a page scrolled: the first picture
+// took the encoder 650 ms (a GPU woken from its sleep), and those that came
+// meanwhile were skipped; the rest 8 ms each, as before. No reason, and
+// nothing kept of it that would hold the size down later.
+TEST(SizeAdapter, AnEncoderWakingAfterAPauseIsNoReason) {
+    Screen screen;
+    screen.set_cost(8ms);
+    ASSERT_EQ(screen.run(10s, 20'000'000), 0u);
+    for (int i = 0; i < 3; ++i) {
+        screen.pause(120s);
+        ASSERT_EQ(screen.encode(650ms, 20'000'000), 0u);
+        ASSERT_EQ(screen.run(10s, 20'000'000), 0u) << "after pause " << i;
+    }
+}
+
+// An encoder that takes a second and a half for each picture is asked as
+// rarely as after a pause, but pictures come while it works: behind.
+TEST(SizeAdapter, AnEncoderSlowerThanASecondStepsDown) {
+    Screen screen;
+    screen.set_rate(30);
+    ASSERT_EQ(screen.run(10s, 20'000'000), 0u);
+    uint32_t lines = 0;
+    for (int i = 0; i < 4 && lines == 0; ++i) lines = screen.encode(1500ms, 20'000'000);
+    EXPECT_EQ(lines, 1440u);
 }
 
 TEST(SizeAdapter, AFewSkippedAreNoReason) {

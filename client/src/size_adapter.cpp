@@ -45,6 +45,10 @@ constexpr Duration kBehindHeldMost = 40min;
 /// says nothing of the next scroll, and a picture or two of it skipped
 /// nothing of the encoder.
 constexpr double kMoving = 0.25;
+/// No picture for this long, and then one: the pictures had stopped. What
+/// the encoder takes on the first after (a GPU woken from its sleep: 650 ms
+/// for a picture it codes in 8) says nothing of the size.
+constexpr Duration kPaused = 1s;
 /// A level below is a step only at this much of the lines there are or
 /// fewer: 1920 x 1200 goes to 1080, 1366 x 768 not to 720.
 constexpr double kStep = 0.9;
@@ -112,6 +116,19 @@ void SizeAdapter::change(uint32_t lines, Timestamp now, const EncoderCounts& cou
 
 uint32_t SizeAdapter::update(Timestamp now, uint32_t width, uint32_t height, uint32_t bitrate,
                              const EncoderCounts& counts, bool watched) {
+    // The first picture after a pause is not counted, nor what came while
+    // the encoder was at it: counted from this one, and again from the next.
+    // Not a slow encoder, which is asked as rarely: pictures come meanwhile.
+    const bool paused =
+        last_update_ && now - *last_update_ >= kPaused && counts.pictures - last_pictures_ <= 1;
+    last_update_ = now;
+    last_pictures_ = counts.pictures;
+    if (paused || resuming_) {
+        counted_since_ = now;
+        counted_ = counts;
+        resuming_ = paused;
+    }
+
     const uint32_t shorter = std::min(width, height);
     if (shorter == 0) return lines_;
     if (now - changed_at_ < kSettle) {
