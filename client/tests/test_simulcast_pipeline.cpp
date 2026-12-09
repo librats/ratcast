@@ -507,3 +507,41 @@ TEST_F(SimulcastPipelineTest,
     EXPECT_EQ(small_.player->stream(), layers[0].stream);
     EXPECT_EQ(large_.player->stream(), layers[1].stream);
 }
+
+TEST_F(SimulcastPipelineTest, APictureDrawnForTheLimitBeforeIsNotTheSourcesSize) {
+    // A screen of 800 lines that draws its pictures smaller as it is told,
+    // and a viewer alone on 720: the source told 720, and drawing them.
+    source_.follows = true;
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(small_.play());
+    ASSERT_TRUE(showing_until([&] { return small_.last_height() == 720 && source_.limit == 720; }));
+
+    // Fewer asked: the source told 600 as a picture of 720 goes by, the last
+    // it drew, and nothing after it (a still screen) while the layers are
+    // planned again and again.
+    publisher_.load()->set_size(600, false);
+    ASSERT_TRUE(eventually([&] {
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        return layers.size() == 1 && layers[0].plan.lines == 600;
+    }));
+    source_.show(shown_++);
+    ASSERT_TRUE(eventually([&] { return source_.limit == 600; }));
+    std::this_thread::sleep_for(500ms);
+
+    // As many as the viewer shows again: 720 of the source's 800 — never the
+    // pictures as they come, as if the source had 720, its last picture's.
+    publisher_.load()->set_size(0, false);
+    ASSERT_TRUE(eventually([&] {
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        return layers.size() == 1 && layers[0].plan.lines != 600;
+    }));
+    for (int i = 0; i < 10; ++i) {  // a second, planned ten times over
+        const std::vector<LayerStats> layers = publisher_.load()->stats();
+        ASSERT_EQ(layers.size(), 1u);
+        ASSERT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 720}))
+            << "planned at " << layers[0].plan.lines << " lines";
+        std::this_thread::sleep_for(100ms);
+    }
+}

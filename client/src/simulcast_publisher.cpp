@@ -27,6 +27,10 @@ constexpr Duration kUnplannedMost = 20s;
 /// after is told again: what was said may have gone on a link that lost a
 /// race.
 constexpr Duration kTellAgainAfter = 3s;
+/// A picture that comes this soon after the source was told another limit,
+/// or before, was drawn for the one before: it says nothing of how large the
+/// source's pictures are (VideoPublisher waits as long for it to follow).
+constexpr Duration kSourceFollows = 500ms;
 
 uint32_t frame_rate_of(const VideoEncoderConfig& config) {
     return std::max(config.frame_rate_num / std::max(config.frame_rate_den, 1u), 1u);
@@ -72,6 +76,9 @@ struct SimulcastPublisher::Hub {
     std::mutex source_mutex;
     VideoSource* source = nullptr;
     std::optional<uint32_t> told;  ///< the limit the source was told last
+    /// When `told` last changed, on `clock`; none while it is the one the
+    /// source started with.
+    std::optional<Timestamp> told_at;
 
     std::mutex mutex;      ///< over everything below
     uint64_t current = 0;  ///< the number of the source whose pictures are taken
@@ -95,6 +102,7 @@ struct SimulcastPublisher::Hub {
         }
         if (!source || !lines || lines == told) return;
         told = lines;
+        told_at = clock.now();
         source->limit_size(*lines);
     }
 
@@ -529,8 +537,14 @@ void SimulcastPublisher::plan() {
             aspect = double(std::max(w, h)) / std::min(w, h);
             // As the source has them unless it was told fewer and sends
             // that many: made smaller for the layers, not known how large.
+            // Nor of one drawn for the limit before, which comes until the
+            // source follows: 1080 lines still as it is told 720 are not the
+            // screen's own.
             sent_lines = std::min(w, h);
-            if (hub_->told.value_or(0) == 0 || sent_lines != *hub_->told) source_lines = sent_lines;
+            const bool followed =
+                !hub_->told_at || hub_->last_at - *hub_->told_at >= kSourceFollows;
+            if (followed && (hub_->told.value_or(0) == 0 || sent_lines != *hub_->told))
+                source_lines = sent_lines;
         }
     }
     // Kept while the source draws fewer: a layer planned for more lines than
