@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstddef>
 #include <mutex>
 #include <numbers>
 #include <optional>
@@ -24,7 +25,12 @@ namespace ratcast::test {
 
 inline constexpr Duration kSoundPatience = std::chrono::seconds(5);
 
-/// What a capture handed out, for the test thread to wait on.
+/// What a capture handed out, for the test thread to wait on. The sink runs
+/// on the capture's thread — often a real-time one of the sound system's,
+/// whose graph misses its deadline while it waits — so it only ever waits for
+/// a block to be added: the test thread takes the blocks out under the lock
+/// and measures them outside it, a thread of no priority that the machine's
+/// load may hold up for tens of milliseconds at a time.
 class Heard {
 public:
     AudioSource::Sink sink() {
@@ -46,10 +52,10 @@ public:
     /// nothing after kSoundPatience. Silence before the tone (the link being
     /// made) is left out.
     std::vector<AudioFrame> wait_for_tone(Duration duration) {
-        std::unique_lock lock(mutex_);
-        changed_.wait_for(lock, kSoundPatience, [&] { return tone_heard() >= duration; });
+        const std::vector<AudioFrame> blocks =
+            wait([&](const std::vector<AudioFrame>& all) { return tone_heard(all) >= duration; });
         std::vector<AudioFrame> tone;
-        for (const AudioFrame& block : blocks_) {
+        for (const AudioFrame& block : blocks) {
             if (!tone.empty() || loud(block)) tone.push_back(block);
         }
         return tone;
@@ -58,18 +64,17 @@ public:
     /// Blocks until `more` sound than so far has come, or kSoundPatience has
     /// passed.
     std::vector<AudioFrame> wait_for_more(Duration more) {
-        std::unique_lock lock(mutex_);
-        const Duration enough = heard() + more;
-        changed_.wait_for(lock, kSoundPatience, [&] { return heard() >= enough; });
-        return blocks_;
+        std::optional<Duration> enough;
+        return wait([&](const std::vector<AudioFrame>& all) {
+            if (!enough) enough = heard(all) + more;
+            return heard(all) >= *enough;
+        });
     }
 
     /// Blocks once `done(blocks)`, or kSoundPatience has passed.
     template <typename Done>
     std::vector<AudioFrame> wait_until(Done done) {
-        std::unique_lock lock(mutex_);
-        changed_.wait_for(lock, kSoundPatience, [&] { return done(blocks_); });
-        return blocks_;
+        return wait(done);
     }
 
     std::optional<Result<void>> wait_for_end() {
@@ -79,9 +84,29 @@ public:
     }
 
 private:
-    Duration heard() const {
+    /// The blocks so far once `done(blocks)`, or once kSoundPatience has
+    /// passed: asked at once, then again as more come, outside the lock.
+    template <typename Done>
+    std::vector<AudioFrame> wait(Done done) {
+        const auto deadline = std::chrono::steady_clock::now() + kSoundPatience;
+        std::vector<AudioFrame> blocks;
+        bool asked = false;
+        for (;;) {
+            {
+                std::unique_lock lock(mutex_);
+                changed_.wait_until(lock, deadline,
+                                    [&] { return !asked || blocks_.size() > blocks.size(); });
+                blocks.insert(blocks.end(), blocks_.begin() + std::ptrdiff_t(blocks.size()),
+                              blocks_.end());
+            }
+            asked = true;
+            if (done(blocks) || std::chrono::steady_clock::now() >= deadline) return blocks;
+        }
+    }
+
+    static Duration heard(const std::vector<AudioFrame>& blocks) {
         Duration heard{};
-        for (const AudioFrame& block : blocks_) heard += block.duration();
+        for (const AudioFrame& block : blocks) heard += block.duration();
         return heard;
     }
 
@@ -92,10 +117,10 @@ private:
         return false;
     }
 
-    Duration tone_heard() const {
+    static Duration tone_heard(const std::vector<AudioFrame>& blocks) {
         Duration heard{};
         bool started = false;
-        for (const AudioFrame& block : blocks_) {
+        for (const AudioFrame& block : blocks) {
             started = started || loud(block);
             if (started) heard += block.duration();
         }

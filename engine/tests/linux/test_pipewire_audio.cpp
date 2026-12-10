@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -125,8 +126,16 @@ TEST_F(PipeWireAudioTest, ACaptureOfSystemSoundHearsWhatIsPlayed) {
     EXPECT_GT(rms(tone), 0.05f);  // at whatever volume the output is set to
 }
 
-/// Other processes may be playing too — tests run side by side — so each
-/// test here plays at a pitch of its own, and measures the sound at it.
+/// Other applications may be playing too, so each test here plays at a pitch
+/// of its own, and measures the sound at it. A
+/// mono playback's port is linked to each side in turn, the filter moving to
+/// the playback's driver as the first link comes — a jump in its times — and
+/// one side alone is half the tone: what is measured comes once the whole
+/// tone is there, which on a busy machine takes a while. (Beside other
+/// players the filter may start on another driver than the playback's: its
+/// times jump as it moves to the playback's.)
+constexpr double kWholeTone = 0.2;
+
 class PipeWireApplicationsTest : public PipeWireAudioTest {
 protected:
     void SetUp() override {
@@ -143,12 +152,18 @@ TEST_F(PipeWireApplicationsTest, AreHeardOnBothSidesIfThisProcessIsNotLeftOut) {
         {.format = {48'000, 2}, .source = AudioCaptureSource::Applications, .excluded_process = 1});
     Heard heard;
     ASSERT_TRUE(capture.start(heard.sink(), heard.ended()));
-    // Once it is there, 200 ms of it whole: what is measured.
-    heard.wait_until([&](const auto& blocks) { return amplitude(blocks, kPitch, 0) > 0.1; });
+    // Once it is there on both sides, 200 ms of it whole: what is measured,
+    // and from then on the blocks follow on — not before, when the filter
+    // may run on another driver than the playback's.
+    const auto on_both_sides = [&](const std::vector<AudioFrame>& blocks) {
+        return amplitude(blocks, kPitch, 0) > kWholeTone &&
+               amplitude(blocks, kPitch, 1) > kWholeTone;
+    };
+    const size_t whole = heard.wait_until(on_both_sides).size();
     const std::vector<AudioFrame> blocks = heard.wait_for_more(300ms);
     EXPECT_NEAR(amplitude(blocks, kPitch, 0), 0.25, 0.03) << "left";
     EXPECT_NEAR(amplitude(blocks, kPitch, 1), 0.25, 0.03) << "right";
-    for (size_t i = 1; i < blocks.size(); ++i) {
+    for (size_t i = std::max<size_t>(whole, 1); i < blocks.size(); ++i) {
         const Timestamp follows_on = blocks[i - 1].capture_time() + blocks[i - 1].duration();
         EXPECT_LE(std::chrono::abs(blocks[i].capture_time() - follows_on), 2ms) << "block " << i;
     }
@@ -176,7 +191,7 @@ TEST_F(PipeWireApplicationsTest, OneThatStartsLaterIsHeard) {
     if (!capture.start(heard.sink(), heard.ended())) GTEST_SKIP() << "no PipeWire daemon here";
     ASSERT_FALSE(heard.wait_for_more(100ms).empty());
     ASSERT_TRUE(play(kPitch));
-    heard.wait_until([&](const auto& blocks) { return amplitude(blocks, kPitch) > 0.1; });
+    heard.wait_until([&](const auto& blocks) { return amplitude(blocks, kPitch) > kWholeTone; });
     const std::vector<AudioFrame> blocks = heard.wait_for_more(300ms);
     EXPECT_NEAR(amplitude(blocks, kPitch), 0.25, 0.03) << "the mean of both sides, not their sum";
 }
