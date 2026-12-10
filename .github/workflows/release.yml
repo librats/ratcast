@@ -707,7 +707,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DRATCAST_VERSION="${{ steps.version.outputs.version }}" \
             -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_TOOLS=OFF \
-            -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
+            -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON \
             -DRATCAST_WITH_WEBRTC_APM=ON
 
       # The licenses among the package's assets (the folder androiddeployqt
