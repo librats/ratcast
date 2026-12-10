@@ -2,6 +2,7 @@
 # Knows nothing of the network: what it produces is what MediaSession sends.
 
 include(RatcastFFmpeg)
+include(RatcastOpenH264)
 include(RatcastOpus)
 include(RatcastPipeWire)
 include(RatcastWebRtcApm)
@@ -64,9 +65,14 @@ if(RATCAST_FFMPEG_FOUND)
         target_sources(ratcast_engine PRIVATE src/ffmpeg/hw_frames_none.cpp)
     endif()
     # VideoToolbox's and MediaCodec's encoders, in the encoder table, on the
-    # system's own API.
+    # system's own API; OpenH264's on its own.
     if(ANDROID)
         target_sources(ratcast_engine PRIVATE src/android/mediacodec_encoder.cpp)
+    endif()
+    if(RATCAST_OPENH264_FOUND)
+        target_sources(ratcast_engine PRIVATE src/openh264/openh264_encoder.cpp)
+        target_compile_definitions(ratcast_engine PRIVATE RATCAST_HAS_OPENH264)
+        target_link_libraries(ratcast_engine PRIVATE ratcast::openh264)
     endif()
     if(APPLE)
         target_sources(ratcast_engine PRIVATE src/macos/videotoolbox_encoder.cpp)

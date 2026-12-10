@@ -5,7 +5,8 @@
 // opened on a frames context of their GPU's (hw_frames.h) — from GPU memory
 // without passing through the CPU. VideoToolbox's and MediaCodec's encoders
 // are the table's too, but opened on the system's own API
-// (macos/videotoolbox_encoder.h, android/mediacodec_encoder.h).
+// (macos/videotoolbox_encoder.h, android/mediacodec_encoder.h), and OpenH264's
+// on its own where the build has it (openh264/openh264_encoder.h).
 
 #include <algorithm>
 #include <chrono>
@@ -36,6 +37,9 @@ extern "C" {
 #endif
 #ifdef __ANDROID__
 #include "android/mediacodec_encoder.h"
+#endif
+#ifdef RATCAST_HAS_OPENH264
+#include "openh264/openh264_encoder.h"
 #endif
 
 #include "librats/util/logger.h"
@@ -166,11 +170,17 @@ void tune_aom(const VideoEncoderConfig&, AVCodecContext& context, av::Dictionary
     options.set("row-mt", "1");
 }
 
-void tune_openh264(const VideoEncoderConfig&, AVCodecContext&, av::Dictionary& options) {
+#ifndef RATCAST_HAS_OPENH264
+void tune_openh264(const VideoEncoderConfig&, AVCodecContext& context, av::Dictionary& options) {
+    // Left unset, OpenH264 keeps to 12..42, and at 42 a busy picture runs
+    // past a low bitrate several times over.
+    context.qmin = 12;
+    context.qmax = 51;
     options.set("profile", "constrained_baseline");
     options.set("rc_mode", "bitrate");
     options.set("allow_skip_frames", "0");
 }
+#endif
 
 // Best first within each codec. VAAPI is missing on purpose: it takes only
 // pictures already in GPU memory, which arrive with DMA-BUF capture.
@@ -205,7 +215,15 @@ constexpr Candidate kCandidates[] = {
     {"h264_mediacodec", Codec::H264, true, true, false, nullptr, false,
      android::open_mediacodec_encoder},
 #endif
-    {"libopenh264", Codec::H264, false, false, false, tune_openh264},
+#ifdef RATCAST_HAS_OPENH264
+    {"libopenh264", Codec::H264, false, true, false, nullptr, false,
+     openh264::open_openh264_encoder},
+#else
+    // FFmpeg's wrapper: keyframes of its own at large changes (scene-change
+    // detection, which it leaves on), a new bitrate only by opening anew, and
+    // no times handed in — it spends by frame rate.
+    {"libopenh264", Codec::H264, false, false, true, tune_openh264},
+#endif
 };
 
 /// The pixel formats `codec` takes, terminated by AV_PIX_FMT_NONE.

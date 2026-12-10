@@ -191,8 +191,9 @@ ctest --preset debug
 If you already cloned without `--recursive`, run `git submodule update --init --recursive`.
 
 **Requirements:** CMake 3.22+, Ninja and a C++20 compiler. The media libraries are optional:
-FFmpeg, libopus, PipeWire (Linux), XCB (`xcb-shm`, `xcb-randr`, `xcb-xfixes`, `xcb-composite`: a screen or a window under
-X11)
+FFmpeg, OpenH264 (H.264 in software on its own API: without it, FFmpeg's `libopenh264` if it
+has it, which makes keyframes of its own), libopus, PipeWire (Linux), XCB (`xcb-shm`,
+`xcb-randr`, `xcb-xfixes`, `xcb-composite`: a screen or a window under X11)
 and `webrtc-audio-processing-1`, found through pkg-config.
 Without one of them, the parts that need it are left out. The app also needs Qt 6.6+ with Qt Quick,
 Qt Shader Tools, Qt SVG and QtGui's private headers, and Qt's Linguist tools (6.7+) for its
@@ -215,7 +216,8 @@ vcpkg install ffmpeg[avcodec,avformat,swscale,nvcodec,amf,qsv,dav1d,svt-av1,aom,
     opus pkgconf webrtc-audio-processing sdl3 --overlay-ports=cmake/vcpkg-ports --triplet x64-windows
 ```
 
-These FFmpeg features cover every encoder the engine may pick. The GPU encoders (NVENC, AMF,
+These FFmpeg features cover every encoder the engine may pick; the `openh264` one brings
+OpenH264's port, which the engine also links for its own H.264 encoder. The GPU encoders (NVENC, AMF,
 Quick Sync) get their runtimes from the drivers. Never add `gpl` or `version3`: the app is MIT
 and ships FFmpeg under LGPL 2.1.
 
@@ -247,12 +249,12 @@ DLLs, Qt and MSVC's runtime.
 <details>
 <summary><b>macOS</b></summary>
 
-You need macOS 14 or newer and Xcode's command-line tools. FFmpeg, Opus and SDL3 come from
+You need macOS 14 or newer and Xcode's command-line tools. FFmpeg, OpenH264, Opus and SDL3 come from
 Homebrew. WebRTC's AudioProcessing isn't in Homebrew, so it comes from the overlay port in this
 repository through [vcpkg](https://vcpkg.io):
 
 ```bash
-brew install ffmpeg opus sdl3 pkgconf
+brew install ffmpeg openh264 opus sdl3 pkgconf
 vcpkg install webrtc-audio-processing --overlay-ports=cmake/vcpkg-ports --triplet arm64-osx \
     --x-install-root=$PWD/vcpkg-installed
 export PKG_CONFIG_PATH=$PWD/vcpkg-installed/arm64-osx/lib/pkgconfig

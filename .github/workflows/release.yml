@@ -23,7 +23,8 @@ env:
   QT_VERSION: '6.10.*'
   # FFmpeg with all it can do: every GPU's encoders (NVENC, AMF, Quick Sync
   # through oneVPL — their runtimes come with the drivers), software ones for a
-  # machine with none (SVT-AV1, libaom, OpenH264), dav1d for AV1. LGPL: no gpl
+  # machine with none (SVT-AV1, libaom, OpenH264 — whose port the engine links
+  # too, for its own encoder on OpenH264's API), dav1d for AV1. LGPL: no gpl
   # or version3 feature may join them. Built by vcpkg, whose packages are kept
   # between runs as files: FFmpeg alone takes most of an hour.
   FFMPEG: ffmpeg[core,avcodec,avformat,swscale,nvcodec,amf,qsv,dav1d,svt-av1,aom,openh264]
@@ -117,7 +118,8 @@ jobs:
           -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
           -DRATCAST_VERSION="${{ steps.version.outputs.version }}"
           -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_APP=ON
-          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPUS=ON -DRATCAST_WITH_WEBRTC_APM=ON
+          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
+          -DRATCAST_WITH_WEBRTC_APM=ON
           -DRATCAST_UPDATES=ON
 
       - name: Build
@@ -310,7 +312,8 @@ jobs:
           -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           -DRATCAST_VERSION="${{ steps.version.outputs.version }}"
           -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_TOOLS=OFF -DRATCAST_BUILD_APP=ON
-          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPUS=ON -DRATCAST_WITH_WEBRTC_APM=ON
+          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
+          -DRATCAST_WITH_WEBRTC_APM=ON
           -DRATCAST_UPDATES=ON
           -DRATCAST_WITH_PIPEWIRE=ON -DRATCAST_WITH_X11=ON
 
@@ -470,7 +473,8 @@ jobs:
           -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           -DRATCAST_VERSION="${{ steps.version.outputs.version }}"
           -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_TOOLS=OFF -DRATCAST_BUILD_APP=ON
-          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPUS=ON -DRATCAST_WITH_WEBRTC_APM=ON
+          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
+          -DRATCAST_WITH_WEBRTC_APM=ON
           -DRATCAST_UPDATES=ON
 
       - name: Build
@@ -703,7 +707,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DRATCAST_VERSION="${{ steps.version.outputs.version }}" \
             -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_TOOLS=OFF \
-            -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPUS=ON -DRATCAST_WITH_WEBRTC_APM=ON
+            -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
+            -DRATCAST_WITH_WEBRTC_APM=ON
 
       # The licenses among the package's assets (the folder androiddeployqt
       # copies in, app/CMakeLists.txt), then the APK, a release one unsigned.

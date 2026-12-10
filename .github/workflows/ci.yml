@@ -23,7 +23,8 @@ jobs:
         with:
           submodules: recursive
 
-      # Codecs and the file source (FFmpeg), audio (Opus), screen capture
+      # Codecs and the file source (FFmpeg; H.264 in software on OpenH264's own
+      # API, which Ubuntu's FFmpeg leaves out), audio (Opus), screen capture
       # (PipeWire, GIO for the portal; XCB under X11, read from an Xvfb of the
       # tests' own), voice processing (WebRTC APM). There is no PipeWire daemon on the
       # runner: those tests skip.
@@ -31,7 +32,7 @@ jobs:
         if: runner.os == 'Linux'
         run: >
           sudo apt-get update && sudo apt-get install -y pkg-config
-          libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev
+          libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev libopenh264-dev
           libpipewire-0.3-dev libglib2.0-dev dbus libwebrtc-audio-processing-dev
           libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev xvfb
 
@@ -128,7 +129,7 @@ jobs:
 
       - name: Install media libraries
         run: |
-          brew install ffmpeg opus sdl3
+          brew install ffmpeg openh264 opus sdl3
           mkdir -p vcpkg-cache
           vcpkg="${VCPKG_INSTALLATION_ROOT:-/usr/local/share/vcpkg}"
           "$vcpkg/vcpkg" install webrtc-audio-processing --overlay-ports=cmake/vcpkg-ports \
@@ -152,7 +153,8 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           -DRATCAST_BUILD_APP=ON -DRATCAST_BUILD_TESTS=ON
-          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPUS=ON -DRATCAST_WITH_WEBRTC_APM=ON
+          -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
+          -DRATCAST_WITH_WEBRTC_APM=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -189,7 +191,7 @@ jobs:
       # Sanitizer options and suppressions come with the test presets.
       - run: >
           sudo apt-get update && sudo apt-get install -y ninja-build pkg-config
-          libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev
+          libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev libopenh264-dev
           libpipewire-0.3-dev libglib2.0-dev dbus libwebrtc-audio-processing-dev
           libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev xvfb
       - run: cmake --preset ${{ matrix.preset }} -DRATCAST_BUILD_APP=OFF

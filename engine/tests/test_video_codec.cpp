@@ -251,7 +251,10 @@ TEST_P(VideoCodecTest, PicturesComingNearAgainStopSpendingMore) {
         return double(bytes) * 8 * 1'000'000 / double((at - from).count());
     };
 
-    (void)rate(60, 16'667us);  // settling: the bitrate set, or an encoder opened for it
+    // Settling: the bitrate set, or an encoder opened for it, and a rate
+    // control that pays its start back — OpenH264 spends 1.45 of it the first
+    // second, 0.77 the next two.
+    (void)rate(180, 16'667us);
     const double at_60 = rate(120, 16'667us);
     keyframes = 0;
     (void)rate(40, 100'000us);  // four seconds read: told more
