@@ -10,13 +10,18 @@
  * resized or taken away — what pipewire::Capture has to cope with, without a
  * compositor or a portal dialog in the way. Or one that says it is a camera
  * and sends what cameras send: YUY2, NV12 or I420, rows padded, planes one
- * after the other in a block or a block each.
+ * after the other in a block or a block each. Or a screen that shares
+ * DMA-BUFs alone, as GNOME's and KDE's do where the receiver asks: offered in
+ * layouts of the GPU's, one of them fixed among those the receiver takes too,
+ * buffers allocated by the node itself through GBM (where the tests are built
+ * with VA-API; elsewhere create() gives none).
  */
 
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "ratcast/engine/video_frame.h"
 
@@ -34,6 +39,12 @@ public:
         bool camera = false;                     ///< a camera's role, not a screen's
         std::string name = "ratcast test screen";
         bool block_per_plane = false;
+        /// A screen sharing BGRx DMA-BUFs alone, in one of these layouts;
+        /// none for shared memory.
+        std::vector<uint64_t> modifiers = {};
+        /// The first layout fixed on described so that no GPU reads it (an
+        /// offset past the buffer's end): the receiver's refusing it seen.
+        bool unreadable_first = false;
     };
 
     /// A node of `width` x `height`, ready to be connected to; nullptr when
@@ -53,6 +64,9 @@ public:
 
     /// Change the node's size, as a resized window does.
     void resize(uint32_t width, uint32_t height);
+
+    /// The layouts it has fixed on in turn, DMA-BUFs shared.
+    std::vector<uint64_t> fixed() const;
 
     class Impl;
 

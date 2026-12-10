@@ -80,7 +80,7 @@ function Equalizer({ bars = 28, className = "" }: { bars?: number; className?: s
 }
 
 const CODECS = ["AV1", "HEVC", "H.264"];
-const GPUS = ["NVENC", "AMF", "Quick Sync"];
+const GPUS = ["NVENC", "AMF", "Quick Sync", "VA-API"];
 
 function Encoders() {
   const n = useTick(1100);
@@ -295,7 +295,7 @@ const CARDS: { span: string; icon: LucideIcon; title: string; text: string; demo
     span: "lg:col-span-2",
     icon: Cpu,
     title: "Hardware encoding",
-    text: "AV1, HEVC and H.264 on NVENC, AMF or Quick Sync; HEVC and H.264 on VideoToolbox on a Mac. On Windows, macOS and Android the screen reaches the encoder without leaving the GPU.",
+    text: "AV1, HEVC and H.264 on NVENC, AMF, Quick Sync or VA-API; HEVC and H.264 on VideoToolbox on a Mac. On Windows, macOS, Android and Linux (Wayland, VA-API) the screen reaches the encoder without leaving the GPU, and Android and Linux decode on it too.",
     demo: <Encoders />,
   },
   {

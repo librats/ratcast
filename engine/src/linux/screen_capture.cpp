@@ -1,5 +1,6 @@
 // Screen capture on Linux: the portal grants a PipeWire node, which
-// pipewire::Capture then reads. The cast lives as long as the capture does.
+// pipewire::Capture then reads — in GPU memory where asked and the compositor
+// shares DMA-BUFs. The cast lives as long as the capture does.
 // Under X11 a screen or a window is read from the X server instead: most
 // desktops there have no portal that casts.
 
@@ -22,6 +23,7 @@ public:
         return capture_.start(std::move(sink), std::move(ended));
     }
     void stop() override { capture_.stop(); }
+    void limit_size(uint32_t lines) override { capture_.limit_size(lines); }
     const std::string& restore_token() const noexcept override { return cast_->restore_token(); }
 
 private:
@@ -33,6 +35,7 @@ private:
         config.format = options.format;
         config.color_space = options.color_space;
         config.max_frame_rate = options.max_frame_rate;
+        config.gpu = options.gpu;
         return config;
     }
 

@@ -81,9 +81,10 @@ struct ScreenCaptureOptions {
     /// NV12 pictures may stay in GPU memory (VideoFrame::gpu()), for an
     /// encoder that reads them there (macOS: the capture's own IOSurfaces;
     /// Android: the screen's own RGBA, whatever `format` says, which
-    /// MediaCodec's encoder draws into its surface); where the GPU cannot
-    /// convert them (Windows' software device; Linux, until DMA-BUF) they
-    /// come in memory.
+    /// MediaCodec's encoder draws into its surface; Linux: VA-API's surfaces
+    /// made from the compositor's DMA-BUFs, BT.709 only); where the GPU
+    /// cannot convert them (Windows' software device; Linux with no VA-API, a
+    /// compositor that shares none, X11) they come in memory.
     bool gpu = false;
     uint32_t max_frame_rate = 60;  ///< 0 for as many as the screen sends
 

@@ -57,6 +57,8 @@ constexpr const char* kUsage = R"(usage: ratcast-recv rats://HOST:PORT | rats://
                        output, or nowhere but played all the same (the default with
                        --headless), or not received at all
   --no-sync            play the sound and the pictures each in its own time, not in step
+  --cpu-decoding       decode on the CPU even where the GPU decodes the codec (what
+                       it tells senders stays this computer's: --decodes for that)
   --buffer MS          hold pictures back at most this long to play evenly past late
                        frames (default: the stream's frame lifetime; 0: show each at once);
                        a feed, this long past its fastest (default: its lifetime)
@@ -90,6 +92,7 @@ struct Options {
     std::string record;  ///< where what plays is recorded; none: not
     std::string audio;
     bool sync = true;
+    bool hardware = true;  ///< the GPU's decoders, where it has one
     std::optional<Duration> buffer;
     uint64_t frames = 0;
     uint32_t duration = 0;
@@ -128,6 +131,7 @@ std::optional<Options> parse(int argc, char** argv) {
     }
     o.headless = args.flag("headless");
     o.sync = !args.flag("no-sync");
+    o.hardware = !args.flag("cpu-decoding");
     o.audio = args.text("audio").value_or(o.headless ? "virtual" : "speaker");
     if (o.audio != "speaker" && o.audio != "virtual" && o.audio != "off") {
         std::cerr << "ratcast-recv: --audio wants speaker, virtual or off\n";
@@ -443,7 +447,7 @@ int main(int argc, char** argv) {
                 if (window) window->show(std::move(picture));
 #endif
             },
-        .video = {.max_delay = o.buffer},
+        .video = {.max_delay = o.buffer, .hardware = o.hardware},
         .decodes = o.decodes,
         .screen_lines = o.screen_lines,
         .sound = output.get(),

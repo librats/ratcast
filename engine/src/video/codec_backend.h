@@ -29,6 +29,9 @@ Result<std::unique_ptr<VideoDecoder>> open_video_decoder(const VideoDecoderConfi
 /// The video codecs there is a decoder for, best first.
 std::vector<Codec> video_decoders();
 
+/// Whether open_video_decoder() decodes `codec` on the GPU here.
+bool decodes_in_hardware(Codec codec);
+
 void set_codec_logging(bool verbose);
 
 }  // namespace ratcast::backend

@@ -9,6 +9,7 @@ const TECH = [
   "NVENC",
   "AMF",
   "Quick Sync",
+  "VA-API",
   "VideoToolbox",
   "SVT-AV1",
   "Opus",

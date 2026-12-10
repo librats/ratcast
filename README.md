@@ -73,10 +73,11 @@ ratcast is built on [librats](https://github.com/librats/librats). It comes in t
 - **Twelve languages.** English, Chinese, Hindi, Spanish, Arabic (laid out right to left), French,
   Portuguese, Russian, German, Japanese, Korean and Turkish. The app speaks the system's
   language, or the one chosen in its settings.
-- **Hardware encoding.** AV1, HEVC and H.264 run on NVENC, AMF or Quick Sync when a GPU has
-  them, and HEVC and H.264 on VideoToolbox on a Mac. Otherwise SVT-AV1, libaom or OpenH264 encode
-  on the CPU. On Windows, macOS and Android the screen goes to the encoder without leaving the
-  GPU, and on Android the pictures watched go from the decoder to the screen the same way.
+- **Hardware encoding.** AV1, HEVC and H.264 run on NVENC, AMF, Quick Sync or VA-API when a GPU
+  has them, and HEVC and H.264 on VideoToolbox on a Mac. Otherwise SVT-AV1, libaom or OpenH264
+  encode on the CPU. On Windows, macOS, Android and Linux (Wayland, VA-API) the screen goes to
+  the encoder without leaving the GPU. Android and Linux (VA-API) decode on the GPU too, and on
+  Android the pictures watched go from the decoder to the screen the same way.
 - **Low latency on real networks.** Rate control follows the path, and FEC and retransmission
   repair losses within each frame's deadline. On one host a picture takes about 18 ms from
   capture to the screen. The numbers for lossy and distant paths are in
@@ -193,8 +194,10 @@ If you already cloned without `--recursive`, run `git submodule update --init --
 **Requirements:** CMake 3.22+, Ninja and a C++20 compiler. The media libraries are optional:
 FFmpeg, OpenH264 (H.264 in software on its own API: without it, FFmpeg's `libopenh264` if it
 has it, which makes keyframes of its own), libopus, PipeWire (Linux), XCB (`xcb-shm`,
-`xcb-randr`, `xcb-xfixes`, `xcb-composite`: a screen or a window under X11)
-and `webrtc-audio-processing-1`, found through pkg-config.
+`xcb-randr`, `xcb-xfixes`, `xcb-composite`: a screen or a window under X11), VA-API (`libva`,
+`libva-drm`, `libdrm`, `gbm`, `egl`: the screen to VAAPI's encoders without leaving the GPU,
+and decoding on it, Linux) and `webrtc-audio-processing-1`, found through pkg-config. Fedora's own Mesa leaves
+H.264 and HEVC out of its VA-API driver: RPM Fusion's `mesa-va-drivers-freeworld` has them.
 Without one of them, the parts that need it are left out. The app also needs Qt 6.6+ with Qt Quick,
 Qt Shader Tools, Qt SVG and QtGui's private headers, and Qt's Linguist tools (6.7+) for its
 translations. On Debian and Ubuntu, install

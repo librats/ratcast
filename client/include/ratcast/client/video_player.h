@@ -65,6 +65,9 @@ struct VideoPlayerConfig {
     /// Pictures may stay in GPU memory, for a sink that draws them there
     /// (VideoDecoderConfig::gpu).
     bool gpu = false;
+    /// Decoded on the GPU where it decodes the codec; on the CPU if false
+    /// (VideoDecoderConfig::hardware).
+    bool hardware = true;
 };
 
 struct VideoPlayerStats {

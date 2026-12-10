@@ -118,12 +118,16 @@ struct VideoDecoderConfig {
     Buffer codec_config;
     /// Pictures may stay in GPU memory (VideoFrame::gpu()), for a view that
     /// draws them there: on Android MediaCodec's, in the AHardwareBuffers
-    /// it decodes into (ratcast/engine/android.h). Elsewhere, in memory.
+    /// it decodes into (ratcast/engine/android.h); on Linux VA-API's
+    /// surfaces. Otherwise, and from the CPU's decoders, in memory.
     bool gpu = false;
+    /// The GPU's decoder where it decodes the codec (MediaCodec's on Android,
+    /// FFmpeg's through VAAPI on Linux); the CPU's if not, or if false.
+    bool hardware = true;
 };
 
 struct VideoDecoderInfo {
-    std::string name;  ///< the FFmpeg decoder, e.g. "libdav1d"
+    std::string name;  ///< the FFmpeg decoder, e.g. "libdav1d", "hevc (vaapi)"
 };
 
 class VideoDecoder {
@@ -153,7 +157,8 @@ Result<std::unique_ptr<VideoDecoder>> open_video_decoder(const VideoDecoderConfi
 std::vector<Codec> live_video_decoders();
 
 /// Whether live_video_decoders()' decoder of `codec` is the device's hardware:
-/// Android's are (MediaCodec's); elsewhere FFmpeg's, in software.
+/// Android's are (MediaCodec's); on Linux those VAAPI decodes; elsewhere
+/// FFmpeg's, in software.
 bool decodes_in_hardware(Codec codec);
 
 // ── Logging ─────────────────────────────────────────────────────────────────

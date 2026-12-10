@@ -34,8 +34,11 @@ Result<std::unique_ptr<VideoDecoder>> open_video_decoder(const VideoDecoderConfi
 #ifdef __ANDROID__
     // The device's hardware first: software decoding takes a phone's
     // processors and battery.
-    if (Result<std::unique_ptr<VideoDecoder>> decoder = android::open_mediacodec_decoder(config))
-        return decoder;
+    if (config.hardware) {
+        if (Result<std::unique_ptr<VideoDecoder>> decoder =
+                android::open_mediacodec_decoder(config))
+            return decoder;
+    }
 #endif
     return backend::open_video_decoder(config);
 }
@@ -55,8 +58,7 @@ bool decodes_in_hardware(Codec codec) {
     const std::vector<Codec> hardware = live_video_decoders();
     return std::ranges::find(hardware, codec) != hardware.end();
 #else
-    (void)codec;
-    return false;
+    return backend::decodes_in_hardware(codec);
 #endif
 }
 

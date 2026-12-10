@@ -14,7 +14,7 @@ ratcast_add_test(engine_tests
     LIBS
         ratcast::engine
     # A GPU's encoder sessions, the sound devices, the desktop, the cameras.
-    EXCLUSIVE "Encoders/*:MediaWriterTest.PicturesAndSoundIntoMatroska:CursorSource*:DesktopDuplication*:Wasapi*:AudioDevices.*:PipeWireAudioTest.*:PipeWireApplicationsTest.*:GraphicsCapture*:CameraTest.*:CoreAudio*:MacScreenCapture*:MacCamera*:AAudio*:AndroidCamera*:GpuScalerTest.AnEncoderDrawsAPictureMadeSmaller:MacGpuScalerTest.VideoToolboxTakesAPictureMadeSmallerAsItIs"
+    EXCLUSIVE "Encoders/*:Codecs/VaapiDecodingTest.*:MediaWriterTest.PicturesAndSoundIntoMatroska:CursorSource*:DesktopDuplication*:Wasapi*:AudioDevices.*:PipeWireAudioTest.*:PipeWireApplicationsTest.*:GraphicsCapture*:CameraTest.*:CoreAudio*:MacScreenCapture*:MacCamera*:AAudio*:AndroidCamera*:GpuScalerTest.AnEncoderDrawsAPictureMadeSmaller:MacGpuScalerTest.VideoToolboxTakesAPictureMadeSmallerAsItIs"
 )
 # Private headers, for the parts tested on their own, and the tests' own.
 target_include_directories(engine_tests PRIVATE
@@ -31,6 +31,20 @@ endif()
 # For RATCAST_OPUS_HAS_LBRR: whether the decoder can tell recovery from concealment.
 if(RATCAST_OPUS_FOUND)
     target_link_libraries(engine_tests PRIVATE ratcast::opus)
+endif()
+
+# Pictures in VA-API's memory: a screen's DMA-BUFs, made through GBM as a
+# compositor makes them, into NV12 and into encoders; decoders' surfaces.
+if(RATCAST_VAAPI_FOUND)
+    target_sources(engine_tests PRIVATE
+        linux/gbm_buffer.cpp
+        linux/test_vaapi.cpp
+        linux/test_vaapi_decoding.cpp
+        linux/test_vaapi_encoding.cpp
+    )
+    target_link_libraries(engine_tests PRIVATE ratcast::vaapi)
+    # The stand-in screen shares DMA-BUFs too.
+    target_compile_definitions(engine_tests PRIVATE RATCAST_TESTS_WITH_GBM)
 endif()
 
 # TS feeds are read and written on POSIX and Windows; elsewhere they are Unavailable.

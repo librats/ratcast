@@ -39,6 +39,10 @@ public:
         virtual void on_param_changed(uint32_t /*id*/, const spa_pod* /*param*/) {}
         /// Buffers are ready to be dequeued.
         virtual void on_process() = 0;
+        /// A buffer was made for the stream — by the owner itself, for a
+        /// stream with PW_STREAM_FLAG_ALLOC_BUFFERS — or is about to go.
+        virtual void on_add_buffer(pw_buffer* /*buffer*/) {}
+        virtual void on_remove_buffer(pw_buffer* /*buffer*/) {}
 
     protected:
         ~Events() = default;

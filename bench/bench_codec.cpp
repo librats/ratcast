@@ -9,7 +9,9 @@
 // rate in flight, how many pictures on the new encoder takes over (with a
 // keyframe — its size is the other cost). Where a decoder hands pictures out
 // in GPU memory when asked (Android's), the same frames through one so asked
-// too: what decoding for a view that draws them there costs.
+// too: what decoding for a view that draws them there costs. Where the
+// decoder is the GPU's (VAAPI's), the CPU's too, each with the processor
+// time it took: what decoding on the GPU spares.
 //
 // Then encoding alone at a screen's sizes (1080, 1440 and 2160 lines), as a
 // share does it: back to back, and at its pace of 60 a second, when between
@@ -23,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <numbers>
@@ -56,6 +59,9 @@ double ms_since(std::chrono::steady_clock::time_point start) {
         .count();
 }
 
+/// The processor time this process has taken, every thread's, in ms.
+double cpu_ms() { return 1000.0 * double(std::clock()) / CLOCKS_PER_SEC; }
+
 void run(Codec codec, const std::string& name, Size size) {
     VideoEncoderConfig config;
     config.codec = codec;
@@ -70,6 +76,10 @@ void run(Codec codec, const std::string& name, Size size) {
     if (!decoder) return;
     Result<std::unique_ptr<VideoDecoder>> gpu_decoder =
         open_video_decoder({.codec = codec, .codec_config = {}, .gpu = true});
+    Result<std::unique_ptr<VideoDecoder>> cpu_decoder =
+        open_video_decoder({.codec = codec, .codec_config = {}, .gpu = false, .hardware = false});
+    if (cpu_decoder && (*cpu_decoder)->info().name == (*decoder)->info().name)
+        cpu_decoder = fail(Errc::Unavailable);  // the same: no GPU's
 
     const PatternConfig pattern{(*encoder)->info().input_format, size.width, size.height, 60, 1};
     std::vector<VideoFrame> pictures;
@@ -79,6 +89,7 @@ void run(Codec codec, const std::string& name, Size size) {
     }
 
     double encode_ms = 0, decode_ms = 0, gpu_decode_ms = 0, worst_encode_ms = 0;
+    double decode_cpu_ms = 0, soft_ms = 0, soft_cpu_ms = 0;
     bool in_gpu = false;  // whether the decoder asked for GPU pictures gave them
     size_t bytes = 0;
     for (int i = 0; i < kWarmup + kMeasured; ++i) {
@@ -92,11 +103,23 @@ void run(Codec codec, const std::string& name, Size size) {
         for (EncodedVideo& v : frames)
             encoded_frames.push_back({v.info, std::move(v.payload).freeze()});
         const auto decode_start = std::chrono::steady_clock::now();
+        const double decode_cpu_start = cpu_ms();
         for (const EncodedFrame& frame : encoded_frames) {
             (void)(*decoder)->decode(frame, [](VideoFrame&&) {});
             if (i >= kWarmup) bytes += frame.payload.size();
         }
         const double decoded = ms_since(decode_start);
+        const double decoded_cpu = cpu_ms() - decode_cpu_start;
+        if (cpu_decoder) {
+            const auto soft_start = std::chrono::steady_clock::now();
+            const double soft_cpu_start = cpu_ms();
+            for (const EncodedFrame& frame : encoded_frames)
+                (void)(*cpu_decoder)->decode(frame, [](VideoFrame&&) {});
+            if (i >= kWarmup) {
+                soft_ms += ms_since(soft_start);
+                soft_cpu_ms += cpu_ms() - soft_cpu_start;
+            }
+        }
         const auto gpu_start = std::chrono::steady_clock::now();
         for (const EncodedFrame& frame : encoded_frames) {
             if (gpu_decoder) {
@@ -109,6 +132,7 @@ void run(Codec codec, const std::string& name, Size size) {
             encode_ms += encoded;
             worst_encode_ms = std::max(worst_encode_ms, encoded);
             decode_ms += decoded;
+            decode_cpu_ms += decoded_cpu;
             gpu_decode_ms += ms_since(gpu_start);
         }
     }
@@ -120,6 +144,12 @@ void run(Codec codec, const std::string& name, Size size) {
         worst_encode_ms, decode_ms / kMeasured, double(bytes) / kMeasured);
     if (in_gpu)
         std::printf("  %31s decode into GPU memory %6.2f ms\n", "", gpu_decode_ms / kMeasured);
+    if (cpu_decoder) {
+        std::printf("  %31s %s: %.2f ms of CPU; on the CPU (%s) %.2f ms, %.2f ms of CPU\n", "",
+                    (*decoder)->info().name.c_str(), decode_cpu_ms / kMeasured,
+                    (*cpu_decoder)->info().name.c_str(), soft_ms / kMeasured,
+                    soft_cpu_ms / kMeasured);
+    }
 
     (*encoder)->set_bitrate(size.bitrate / 2);
     double worst_ms = 0;

@@ -1207,6 +1207,61 @@ takes 16 ms a picture: 60 fps and no more. A new bitrate opens another encoder (
 encoders set their rate control once): 5–9 ms for the slowest picture, the keyframe the size of
 about one picture's share.
 
+## The GPU path on Linux (4.1 b)
+
+The same laptop, GNOME 51.1 on Wayland (mutter sharing DMA-BUFs), release build.
+`ratcast-send --source screen --codec h264 --bitrate 8000` on its 1920x1080 screen with a video
+playing, to `ratcast-recv --headless` on the same host for 20 s; `--no-gpu` for the path
+through memory. One run each, the same video.
+
+| | sender CPU, % of a core | pictures from the compositor a second | received a second |
+|---|---:|---:|---:|
+| GPU path (h264_vaapi on VA surfaces) | 5 | 54–59 | 45 |
+| through memory (`--no-gpu`) | 26 | 25–31 | 26 |
+
+Through memory mutter itself sends half as many pictures: it reads each out of the GPU for
+shared memory, and the sender converts it on the CPU and uploads it again. On the GPU path the
+compositor's DMA-BUF (a compressed layout of the GPU's, DCC) is imported as a VA surface and
+drawn into NV12 by the video processor, which the encoder takes as it is. The receiver's
+stalls (22 against 34) are its own software H.264 decoder on the same four cores.
+
+## Hardware decoding on Linux (4.1 c)
+
+The same laptop and build. FFmpeg's own H.264 and HEVC decoders hand VCN the decoding on the
+engine's VA-API device; each picture is then read into memory in the decoder's thread (the app's
+view draws pictures from memory here). `bench_codec`, per picture, streams of the pattern coded
+by VAAPI's encoders:
+
+| | 720p | 1080p |
+|---|---:|---:|
+| hevc (vaapi), into memory: wall / CPU, ms | 5.4 / 1.4 | 8.2–9.1 / 2.5 |
+| hevc on the CPU: wall / CPU, ms | 3.5 / 3.5 | 6.7–7.0 / 6.7–6.9 |
+| h264 (vaapi), into memory: wall / CPU, ms | 3.4–5.3 / 1.2 | 8.1–8.3 / 2.5 |
+| h264 on the CPU: wall / CPU, ms | 2.4 / 2.4 | 5.5 / 5.4 |
+| either, kept in GPU memory (`gpu`): wall, ms | 0.2 | 0.2–0.3 |
+
+Of the 1080p picture's 9 ms, about 6 are VCN decoding it (the thread waits, the CPU does
+nothing) and 3 reading it out (2 of them the CPU's): a picture kept on the GPU is handed out at
+once, before the GPU is done with it. So the GPU spares the CPU 60–65% of a picture's decoding
+but takes 1–3 ms longer; a view that drew VA surfaces where they are would spare the read too.
+Every picture is the CPU decoder's to the bit (`VaapiDecodingTest`).
+
+Whole, `ratcast-send --source pattern --fixed-bitrate` to `ratcast-recv --headless` on the same
+host for 15 s, against `--cpu-decoding`:
+
+| | receiver CPU, % of a core | fps | latency p50 / p95, ms |
+|---|---:|---:|---:|
+| HEVC 1080p60, 8 Mbit/s, VAAPI | 22 | 60 | 25.1 / 28.2 |
+| the same on the CPU | 45 | 60 | 23.6 / 26.6 |
+| HEVC 2160p, 20 Mbit/s, VAAPI | 29 | 30 | 77.8 / 81.9 |
+| the same on the CPU | 96 | 30 | 86.0 / 108.5 |
+| H.264 2160p, 20 Mbit/s, VAAPI | 30 | 30 | 75.8 / 77.8 |
+| the same on the CPU | 68 | 30 | 75.8 / 81.9 |
+
+At 4K the sender's pattern makes 30 a second, no more. The CPU's HEVC decoder takes a whole
+core for it and falls behind (p95 108 ms); VCN keeps it at a third. The rest of the receiver's
+CPU is the read into memory and the transport.
+
 ## Stage 6, measured whole
 
 After 6.1–6.6: ratcast 893ca52, librats 0cd5d06. `bench/netem.py --audio --repeat 3`, the same

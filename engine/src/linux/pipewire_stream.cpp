@@ -145,6 +145,12 @@ Result<void> StreamThread::connect(const Config& config, pw_properties* properti
             static_cast<StreamThread*>(self)->events_.on_param_changed(id, param);
         };
         events.process = [](void* self) { static_cast<StreamThread*>(self)->events_.on_process(); };
+        events.add_buffer = [](void* self, pw_buffer* buffer) {
+            static_cast<StreamThread*>(self)->events_.on_add_buffer(buffer);
+        };
+        events.remove_buffer = [](void* self, pw_buffer* buffer) {
+            static_cast<StreamThread*>(self)->events_.on_remove_buffer(buffer);
+        };
         return events;
     }();
     pw_stream_add_listener(stream_, &stream_listener_, &kStreamEvents, this);

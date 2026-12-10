@@ -612,10 +612,39 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     alongside. Every codec test passes for H.264 and HEVC here (this GPU encodes no AV1); the
     encoder itself costs under a millisecond of CPU a picture, the upload 2.2 ms at 1080p and
     5 ms at 4K (`docs/bench.md`).
-  - **(b)** DMA-BUF capture: PipeWire's buffers as they are, with modifiers, pictures in GPU
-    memory (a `GpuApi` of their own) imported into the encoder's device, BGRx into NV12 by
-    the GPU's video processor.
-  - **(c)** Hardware decoding through VAAPI.
+  - **(b) DMA-BUF capture** ✅: a screen asked for GPU pictures (`ScreenCaptureOptions::gpu`,
+    NV12 in BT.709) offers the compositor DMA-BUFs in the layouts the GPU reads — DRM
+    modifiers, EGL's word for them on the same render node — before shared memory; the
+    compositor fixes on one; each buffer is imported once as a VA surface over its memory
+    (`dma_buf.h`, `vaapi_importer.cpp`) and each picture drawn into NV12 by the video
+    processor (`vaapi::Converter`, a pool of six), cropped as its metadata says and made
+    smaller there as `limit_size()` asks. Pictures in VA-API's memory are `GpuApi::Vaapi`
+    (`linux/vaapi.h`: one device a process, `Device::shared()`), which VAAPI's encoders take
+    as the surfaces they are (`hw_frames_vaapi.cpp`: FFmpeg's frames on the device's own
+    display, no copy), the `GpuScaler` makes smaller where they are, and anything else reads
+    back. A layout that fails to import is offered no more and the stream agrees again.
+    radeonsi (Mesa 26.2) turns RGB into BT.601 by a matrix of its own, so BT.601 stays on the
+    CPU; its chroma filter reaches a pixel past the 2 x 2 it stands for; and its way out of
+    refusing a compressed layout corrupts the heap — a plane outside its buffer is refused
+    before it gets there. Tested against GBM's buffers in every layout the GPU reads, and a
+    stand-in screen that shares DMA-BUFs as mutter does (fixing the layout, allocating the
+    buffers, one layout unreadable). On GNOME: 5% of a core against 26% through memory, and
+    twice the pictures (`docs/bench.md`). Left: the release's FFmpeg (vcpkg) with VAAPI, so
+    that the AppImage has it; KDE tried.
+  - **(c) Hardware decoding through VAAPI** ✅: where the GPU decodes a codec as senders code it
+    (its VA driver's VLD entry for H.264 High, HEVC Main, AV1 Profile 0), FFmpeg's own decoder
+    opens on the engine's VA-API device (`hw_decoding.h`, `hw_frames_vaapi.cpp`) and hands
+    VCN each picture, which comes out read into memory in the decoder's thread or, asked for
+    (`VideoDecoderConfig::gpu`), as the device's surface — one an encoder of the device takes
+    as it is. `decodes_in_hardware()` says so, and viewers tell senders (no lines held back for
+    their decoder); `VideoDecoderConfig::hardware` (`ratcast-recv --cpu-decoding`) keeps it to
+    the CPU. A stream the GPU refuses falls to FFmpeg's software path in the same decoder.
+    Every picture is the CPU decoder's to the bit; it finds its way back at a keyframe after a
+    loss and follows a new size. The CPU a 1080p picture takes falls from 7 ms to 2.5, 4K HEVC
+    from a core to a third, at 1–3 ms more a picture (`docs/bench.md`). This GPU decodes no
+    AV1, so AV1's path is untried. Left: the app's view drawing VA surfaces where they are
+    (DMA-BUF into OpenGL through EGL; it reads them into memory for now, and the app asks for
+    pictures in memory on Linux), which would spare the read.
 - **4.2 Hardware encoders on real machines:** NVENC, QSV, AMF, VideoToolbox — in-band parameter
   sets, bitrate changed in flight (no keyframe per change, 1.1), intra-refresh in place of
   keyframes and LTR / reference invalidation where the encoder has them (from 1.3).

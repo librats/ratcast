@@ -99,11 +99,14 @@ enum class GpuApi : uint8_t {
     /// Android: AHardwareBuffers of RGBA, what a VirtualDisplay draws the
     /// screen into and MediaCodec's encoder draws into its input surface.
     HardwareBuffer,
+    /// Linux: VA-API's NV12 surfaces, what a screen's DMA-BUFs are turned
+    /// into by the GPU's video processor and VAAPI's encoders take.
+    Vaapi,
 };
 
 /// A GPU as a graphics API sees it: what pictures in its memory belong to.
 /// What it is made of is that API's code's business (engine/src/windows,
-/// engine/src/macos).
+/// engine/src/macos, engine/src/linux).
 class GpuDevice {
 public:
     virtual ~GpuDevice() = default;

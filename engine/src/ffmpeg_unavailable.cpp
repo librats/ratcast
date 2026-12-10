@@ -42,6 +42,8 @@ Result<std::unique_ptr<VideoDecoder>> open_video_decoder(const VideoDecoderConfi
 
 std::vector<Codec> video_decoders() { return {}; }
 
+bool decodes_in_hardware(Codec) { return false; }
+
 void set_codec_logging(bool) {}
 
 std::string codec_library() { return "no FFmpeg"; }

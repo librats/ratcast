@@ -14,11 +14,17 @@
  *
  * A screen sends pictures as it changes, of any size, cropped as its metadata
  * says; the cursor is whatever the node draws into them (the portal asks the
- * compositor to draw it). A camera sends them at its own pace in one of its
- * modes, the first of them that suits: no larger than `max_size` and 15
+ * compositor to draw it). Asked for GPU pictures (CaptureConfig::gpu), a
+ * screen is offered the layouts in GPU memory the GPU reads (dma_buf.h) before
+ * shared memory, and if the compositor shares DMA-BUFs each picture is made
+ * NV12 by the GPU where it is — made smaller there too, as limit_size() asks
+ * — and handed out in GPU memory; a layout that will not import after all is
+ * offered no more, and the stream agrees on another, or on shared memory. A camera sends them at
+ * its own pace in one of its modes, the first of them that suits: no larger than `max_size` and 15
  * pictures a second or more, else no larger, else any.
  */
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -43,6 +49,10 @@ struct CaptureConfig {
     /// A camera's largest picture.
     uint32_t max_width = 1280;
     uint32_t max_height = 720;
+    /// A screen's NV12 pictures in BT.709 may stay in GPU memory, where
+    /// there is a GPU that reads the compositor's (dmabuf::open_importer())
+    /// and the compositor shares them.
+    bool gpu = false;
 };
 
 class Capture final : public VideoSource {
@@ -54,13 +64,17 @@ public:
     /// does not exist, or will not stream, ends the capture with a failure.
     Result<void> start(Sink sink, EndHandler ended) override;
     void stop() override;
+    /// Pictures in GPU memory are drawn smaller there; those in memory come
+    /// as they are.
+    void limit_size(uint32_t lines) override { lines_ = lines; }
 
 private:
     class Stream;  // the PipeWire side, one per start()
 
     const CaptureConfig config_;
     Clock& clock_;
-    std::mutex mutex_;  ///< serialises start() and stop()
+    std::atomic<uint32_t> lines_{0};  ///< limit_size()'s
+    std::mutex mutex_;                ///< serialises start() and stop()
     std::unique_ptr<Stream> stream_;
 };
 

@@ -5,6 +5,7 @@ include(RatcastFFmpeg)
 include(RatcastOpenH264)
 include(RatcastOpus)
 include(RatcastPipeWire)
+include(RatcastVaapi)
 include(RatcastWebRtcApm)
 include(RatcastX11)
 
@@ -34,8 +35,9 @@ if(NOT MSVC)
 endif()
 
 # Pictures in GPU memory made smaller where they are (FrameScaler): Direct3D
-# 11's by the GPU's video processor, Android's through OpenGL ES, macOS's
-# IOSurfaces by VideoToolbox's pixel transfer; elsewhere read into memory.
+# 11's and VA-API's by the GPU's video processor, Android's through OpenGL ES,
+# macOS's IOSurfaces by VideoToolbox's pixel transfer; elsewhere read into
+# memory.
 if(WIN32)
     target_sources(ratcast_engine PRIVATE src/windows/gpu_scaler.cpp)
 elseif(ANDROID)
@@ -44,6 +46,9 @@ elseif(APPLE)
     target_sources(ratcast_engine PRIVATE src/macos/gpu_scaler.cpp)
     target_link_libraries(ratcast_engine PRIVATE
         "-framework CoreFoundation" "-framework CoreVideo" "-framework VideoToolbox")
+elseif(RATCAST_VAAPI_FOUND)
+    target_sources(ratcast_engine PRIVATE src/linux/gpu_scaler.cpp src/linux/vaapi.cpp)
+    target_link_libraries(ratcast_engine PRIVATE ratcast::vaapi)
 else()
     target_sources(ratcast_engine PRIVATE src/video/gpu_scaler_none.cpp)
 endif()
@@ -60,11 +65,17 @@ if(RATCAST_FFMPEG_FOUND)
     )
     # Pictures in GPU memory into encoders: Direct3D 11's on Windows. macOS's
     # IOSurfaces go to VideoToolbox on its own API, below, not through FFmpeg.
-    # VAAPI's encoders take frames of a device FFmpeg opens (hw_frames.cpp).
+    # VAAPI's encoders take frames of a device FFmpeg opens (hw_frames.cpp),
+    # or the VA-API device's surfaces as they are where the build has it;
+    # its decoders decode on the same device (hw_decoding.h).
     if(WIN32)
-        target_sources(ratcast_engine PRIVATE src/ffmpeg/hw_frames_d3d11.cpp)
+        target_sources(ratcast_engine PRIVATE
+            src/ffmpeg/hw_frames_d3d11.cpp src/ffmpeg/hw_decoding_none.cpp)
+    elseif(RATCAST_VAAPI_FOUND)
+        target_sources(ratcast_engine PRIVATE src/ffmpeg/hw_frames_vaapi.cpp)
     else()
-        target_sources(ratcast_engine PRIVATE src/ffmpeg/hw_frames_none.cpp)
+        target_sources(ratcast_engine PRIVATE
+            src/ffmpeg/hw_frames_none.cpp src/ffmpeg/hw_decoding_none.cpp)
     endif()
     # VideoToolbox's and MediaCodec's encoders, in the encoder table, on the
     # system's own API; OpenH264's on its own.
@@ -121,6 +132,12 @@ if(RATCAST_PIPEWIRE_FOUND)
         src/linux/screen_capture.cpp
     )
     target_link_libraries(ratcast_engine PRIVATE ratcast::pipewire ratcast::gio)
+    # A screen's DMA-BUFs read by the GPU (VA-API), turned into NV12 there.
+    if(RATCAST_VAAPI_FOUND)
+        target_sources(ratcast_engine PRIVATE src/linux/vaapi_importer.cpp)
+    else()
+        target_sources(ratcast_engine PRIVATE src/linux/dma_buf_unavailable.cpp)
+    endif()
     # A screen or a window under X11, where most desktops have no portal that
     # casts.
     if(RATCAST_X11_FOUND)
