@@ -12,3 +12,9 @@ called_from_lib:libavutil.so
 called_from_lib:libglib-2.0.so
 called_from_lib:libgio-2.0.so
 called_from_lib:libgobject-2.0.so
+# Mesa's VA driver for AMD (VA-API: the GPU path, linux/vaapi.h, FFmpeg's
+# VAAPI): its job queues hand work to their threads through barriers and
+# futexes of their own, and its shader cache is shared between them; the
+# buffers it hands its threads are libdrm's for AMD.
+called_from_lib:radeonsi_drv_video.so
+called_from_lib:libdrm_amdgpu.so

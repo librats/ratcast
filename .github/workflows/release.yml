@@ -29,7 +29,8 @@ env:
   # between runs as files: FFmpeg alone takes most of an hour.
   FFMPEG: ffmpeg[core,avcodec,avformat,swscale,nvcodec,amf,qsv,dav1d,svt-av1,aom,openh264]
   # What the package check looks for in libavcodec: the encoder table's
-  # (engine/src/ffmpeg/video_encoder.cpp) but VideoToolbox's, and dav1d.
+  # (engine/src/ffmpeg/video_encoder.cpp) but VideoToolbox's and VAAPI's (on
+  # Linux alone, which adds them), and dav1d.
   CODECS: >-
     av1_nvenc hevc_nvenc h264_nvenc av1_amf hevc_amf h264_amf av1_qsv hevc_qsv h264_qsv
     libsvtav1 libaom-av1 libopenh264 libdav1d
@@ -257,13 +258,16 @@ jobs:
           echo "name=ratcast-$version-linux-x86_64" >> "$GITHUB_OUTPUT"
 
       # From the system: PipeWire and GIO (the AppImage uses the machine's, as
-      # its daemon and desktop are), XCB's for a screen under X11, what vcpkg
+      # its daemon and desktop are), XCB's for a screen under X11, VA-API's
+      # (libva, which FFmpeg's VAAPI builds against too: cmake/vcpkg-ports/libva;
+      # libdrm, GBM and EGL — the GPU path, RatcastVaapi.cmake), what vcpkg
       # builds with, what Qt's xcb platform links, and Xvfb with Mesa for the
       # package check.
       - name: Install system packages
         run: >
           sudo apt-get update && sudo apt-get install -y ninja-build pkg-config nasm
           autoconf-archive libpipewire-0.3-dev libglib2.0-dev libgl-dev libegl-dev
+          libva-dev libdrm-dev libgbm-dev
           libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev
           libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0
           libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
@@ -286,7 +290,8 @@ jobs:
       - name: Install media libraries
         run: |
           mkdir -p vcpkg-cache
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "$FFMPEG" opus webrtc-audio-processing \
+          # FFmpeg with VAAPI's encoders and decoding as well, Linux's alone.
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "${FFMPEG%]},vaapi]" opus webrtc-audio-processing \
             --overlay-ports=cmake/vcpkg-ports --overlay-triplets=cmake/vcpkg-triplets \
             --triplet "$VCPKG_TRIPLET" --host-triplet "$VCPKG_TRIPLET"
           hash=$(find vcpkg-cache -type f -printf '%f\n' | sort | sha256sum | cut -c1-16)
@@ -315,15 +320,19 @@ jobs:
           -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON
           -DRATCAST_WITH_WEBRTC_APM=ON
           -DRATCAST_UPDATES=ON
-          -DRATCAST_WITH_PIPEWIRE=ON -DRATCAST_WITH_X11=ON
+          -DRATCAST_WITH_PIPEWIRE=ON -DRATCAST_WITH_X11=ON -DRATCAST_WITH_VAAPI=ON
 
       - name: Build
         run: cmake --build build --parallel
 
       # The app, its menu entry and icon into an AppDir; linuxdeploy brings
       # the libraries it links (vcpkg's and Qt's, but the system's own:
-      # PipeWire, GLib, GL, X), Qt's plugins and the QML modules Main.qml
-      # imports, and packs it. Its symbols go aside.
+      # PipeWire, GLib, GL, X, and the GPU's — libva, whose drivers are the
+      # system's and fit its own libva alone, libdrm, GBM), Qt's plugins and
+      # the QML modules Main.qml imports, and packs it. A system with no libva
+      # at all is given the runner's, apart, by a hook of AppRun's
+      # (app/installer/libva-fallback.sh): it finds no driver with it, and the
+      # app decodes and encodes on the CPU. Its symbols go aside.
       - name: AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'  # no FUSE on the runner
@@ -343,6 +352,12 @@ jobs:
             cp "$copyright" "$licenses/$(basename "$(dirname "$copyright")").txt"
           done
 
+          fallback=AppDir/usr/lib/libva-fallback
+          mkdir -p "$fallback" AppDir/apprun-hooks
+          cp -L /usr/lib/x86_64-linux-gnu/libva.so.2 /usr/lib/x86_64-linux-gnu/libva-drm.so.2 "$fallback/"
+          cp app/installer/libva-fallback.sh AppDir/apprun-hooks/
+          cp /usr/share/doc/libva2/copyright "$licenses/libva.txt"
+
           for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do
             curl -fsSL -o "$tool" \
               "https://github.com/linuxdeploy/$tool/releases/download/continuous/$tool-x86_64.AppImage"
@@ -354,7 +369,9 @@ jobs:
           ./linuxdeploy --appdir AppDir --plugin qt --output appimage \
             --exclude-library 'libpipewire-0.3.so*' \
             --exclude-library 'libglib-2.0.so*' --exclude-library 'libgobject-2.0.so*' \
-            --exclude-library 'libgio-2.0.so*' --exclude-library 'libgmodule-2.0.so*'
+            --exclude-library 'libgio-2.0.so*' --exclude-library 'libgmodule-2.0.so*' \
+            --exclude-library 'libva.so*' --exclude-library 'libva-drm.so*' \
+            --exclude-library 'libdrm.so*' --exclude-library 'libgbm.so*'
 
       # What the AppImage must do: carry every codec, and start on a display
       # with none of Qt or vcpkg around.
@@ -373,16 +390,38 @@ jobs:
           grep -qF "LGPL version 2.1 or later" avcodec.strings ||
             { echo "::error::$avcodec is not LGPL 2.1"; exit 1; }
           missing=""
-          for codec in $CODECS; do
+          for codec in $CODECS h264_vaapi hevc_vaapi av1_vaapi; do
             grep -qxF "$codec" avcodec.strings || missing="$missing $codec"
           done
           if [[ -n "$missing" ]]; then echo "::error::Missing from $avcodec:$missing"; exit 1; fi
+          # The GPU path built in, on the system's libva: none in the AppImage
+          # but the fallback, which AppRun knows of.
+          readelf -d AppDir/usr/bin/ratcast | grep -qF '[libva.so.2]' ||
+            { echo "::error::ratcast is built without VA-API"; exit 1; }
+          if ls AppDir/usr/lib/libva*.so* 2>/dev/null; then
+            echo "::error::libva is in the AppImage's libraries: the system's drivers need its own"
+            exit 1
+          fi
+          grep -qF libva-fallback.sh AppDir/AppRun ||
+            { echo "::error::AppRun does not run the libva fallback's hook"; exit 1; }
 
           # The app quits if its QML fails to load; still up, it found it all.
           unset LD_LIBRARY_PATH QT_PLUGIN_PATH QML2_IMPORT_PATH
           status=0
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 10 "./$name.AppImage" || status=$?
           if [[ $status -ne 124 ]]; then echo "::error::ratcast quit at start: exit code $status"; exit 1; fi
+          # And on a system with no libva: the runner's hidden, the fallback's.
+          hidden=$(mktemp -d)
+          sudo mv /usr/lib/x86_64-linux-gnu/libva.so.2* /usr/lib/x86_64-linux-gnu/libva-drm.so.2* "$hidden/"
+          sudo ldconfig
+          status=0
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 10 "./$name.AppImage" || status=$?
+          sudo mv "$hidden"/* /usr/lib/x86_64-linux-gnu/
+          sudo ldconfig
+          if [[ $status -ne 124 ]]; then
+            echo "::error::ratcast quit at start with no libva on the system: exit code $status"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

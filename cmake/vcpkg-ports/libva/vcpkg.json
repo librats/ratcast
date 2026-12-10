@@ -1,0 +1,8 @@
+{
+  "name": "libva",
+  "version": "2.20.0",
+  "description": "The system's libva, in vcpkg's place: what FFmpeg's VAAPI builds against (release.yml, Linux)",
+  "homepage": "https://github.com/intel/libva",
+  "license": "MIT",
+  "supports": "linux"
+}

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -53,19 +54,26 @@ uint8_t sample(const VideoFrame& picture, size_t plane, uint32_t x, uint32_t y) 
     return ::testing::AssertionSuccess();
 }
 
-std::string case_name(const ::testing::TestParamInfo<Codec>& info) {
+/// A codec, named in test output and ctest by itself.
+struct CodecCase {
+    Codec codec;
+};
+
+void PrintTo(const CodecCase& c, std::ostream* out) { *out << to_string(c.codec); }
+
+std::string case_name(const ::testing::TestParamInfo<CodecCase>& info) {
     std::string name;
-    for (const char* c = to_string(info.param); *c; ++c) {
+    for (const char* c = to_string(info.param.codec); *c; ++c) {
         if (std::isalnum(static_cast<unsigned char>(*c))) name += *c;
     }
     return name;  // "H265"
 }
 
-class VaapiDecodingTest : public ::testing::TestWithParam<Codec> {
+class VaapiDecodingTest : public ::testing::TestWithParam<CodecCase> {
 protected:
     void SetUp() override {
-        if (!decodes_in_hardware(GetParam()))
-            GTEST_SKIP() << "the GPU here does not decode " << to_string(GetParam());
+        if (!decodes_in_hardware(GetParam().codec))
+            GTEST_SKIP() << "the GPU here does not decode " << to_string(GetParam().codec);
         open_encoder(320, 240);
         if (IsSkipped()) return;
         decoder_ = open_decoder(false, true);
@@ -74,14 +82,14 @@ protected:
 
     void open_encoder(uint32_t width, uint32_t height, ColorSpace color_space = {}) {
         VideoEncoderConfig config;
-        config.codec = GetParam();
+        config.codec = GetParam().codec;
         config.width = width;
         config.height = height;
         config.frame_rate_num = 60;
         config.bitrate = 2'000'000;
         config.color_space = color_space;
         Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
-        if (!encoder) GTEST_SKIP() << "no encoder of " << to_string(GetParam()) << " here";
+        if (!encoder) GTEST_SKIP() << "no encoder of " << to_string(GetParam().codec) << " here";
         encoder_ = std::move(*encoder);
         width_ = width;
         height_ = height;
@@ -90,7 +98,7 @@ protected:
 
     std::unique_ptr<VideoDecoder> open_decoder(bool gpu, bool hardware) {
         VideoDecoderConfig config;
-        config.codec = GetParam();
+        config.codec = GetParam().codec;
         config.gpu = gpu;
         config.hardware = hardware;
         Result<std::unique_ptr<VideoDecoder>> decoder = open_video_decoder(config);
@@ -136,7 +144,7 @@ protected:
 TEST_P(VaapiDecodingTest, DecodesOnTheGpu) {
     EXPECT_TRUE(decoder_->info().name.ends_with("(vaapi)")) << decoder_->info().name;
     const std::vector<Codec> codecs = live_video_decoders();
-    EXPECT_NE(std::ranges::find(codecs, GetParam()), codecs.end());
+    EXPECT_NE(std::ranges::find(codecs, GetParam().codec), codecs.end());
 }
 
 TEST_P(VaapiDecodingTest, PicturesComeOutAsTheCpusDecoderMakesThem) {
@@ -258,6 +266,8 @@ TEST_P(VaapiDecodingTest, ReadsTheColorSpace) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Codecs, VaapiDecodingTest,
-                         ::testing::Values(Codec::AV1, Codec::H265, Codec::H264), case_name);
+                         ::testing::Values(CodecCase{Codec::AV1}, CodecCase{Codec::H265},
+                                           CodecCase{Codec::H264}),
+                         case_name);
 
 }  // namespace

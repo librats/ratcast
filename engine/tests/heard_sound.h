@@ -11,6 +11,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstddef>
+#include <memory>
 #include <mutex>
 #include <numbers>
 #include <optional>
@@ -30,21 +31,23 @@ inline constexpr Duration kSoundPatience = std::chrono::seconds(5);
 /// whose graph misses its deadline while it waits — so it only ever waits for
 /// a block to be added: the test thread takes the blocks out under the lock
 /// and measures them outside it, a thread of no priority that the machine's
-/// load may hold up for tens of milliseconds at a time.
+/// load may hold up for tens of milliseconds at a time. The sink and the end
+/// handler share what they fill with it, and may outlive it: a capture made
+/// before it, and so stopped after it goes, hands blocks to nobody.
 class Heard {
 public:
     AudioSource::Sink sink() {
-        return [this](AudioFrame block) {
-            std::lock_guard lock(mutex_);
-            blocks_.push_back(std::move(block));
-            changed_.notify_all();
+        return [state = state_](AudioFrame block) {
+            std::lock_guard lock(state->mutex);
+            state->blocks.push_back(std::move(block));
+            state->changed.notify_all();
         };
     }
     AudioSource::EndHandler ended() {
-        return [this](Result<void> outcome) {
-            std::lock_guard lock(mutex_);
-            outcome_ = outcome;
-            changed_.notify_all();
+        return [state = state_](Result<void> outcome) {
+            std::lock_guard lock(state->mutex);
+            state->outcome = outcome;
+            state->changed.notify_all();
         };
     }
 
@@ -78,9 +81,9 @@ public:
     }
 
     std::optional<Result<void>> wait_for_end() {
-        std::unique_lock lock(mutex_);
-        changed_.wait_for(lock, kSoundPatience, [&] { return outcome_.has_value(); });
-        return outcome_;
+        std::unique_lock lock(state_->mutex);
+        state_->changed.wait_for(lock, kSoundPatience, [&] { return state_->outcome.has_value(); });
+        return state_->outcome;
     }
 
 private:
@@ -93,11 +96,11 @@ private:
         bool asked = false;
         for (;;) {
             {
-                std::unique_lock lock(mutex_);
-                changed_.wait_until(lock, deadline,
-                                    [&] { return !asked || blocks_.size() > blocks.size(); });
-                blocks.insert(blocks.end(), blocks_.begin() + std::ptrdiff_t(blocks.size()),
-                              blocks_.end());
+                std::unique_lock lock(state_->mutex);
+                const std::vector<AudioFrame>& all = state_->blocks;
+                state_->changed.wait_until(lock, deadline,
+                                           [&] { return !asked || all.size() > blocks.size(); });
+                blocks.insert(blocks.end(), all.begin() + std::ptrdiff_t(blocks.size()), all.end());
             }
             asked = true;
             if (done(blocks) || std::chrono::steady_clock::now() >= deadline) return blocks;
@@ -127,10 +130,13 @@ private:
         return heard;
     }
 
-    std::mutex mutex_;
-    std::condition_variable changed_;
-    std::vector<AudioFrame> blocks_;
-    std::optional<Result<void>> outcome_;
+    struct State {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::vector<AudioFrame> blocks;
+        std::optional<Result<void>> outcome;
+    };
+    std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
 /// The amplitude of a tone at `frequency` in one channel of the last 200 ms

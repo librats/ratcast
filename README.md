@@ -99,7 +99,7 @@ latest build from [Releases](https://github.com/librats/ratcast/releases).
 |---|---|---|
 | Android 10+ arm64 (preview) | [Google Play](https://play.google.com/store/apps/details?id=app.ratcast) | Watch, talk, show a camera and share the screen; Google Play keeps it up to date. A room's link opens the app. Without Google Play, `ratcast-<version>-android-arm64.apk` from Releases installs too (allow installing from that app; a newer APK installs over it) |
 | Windows 10/11 x64 | `ratcast-<version>-windows-x64-setup.exe` | Installs for your user, no administrator rights needed. It is not signed: Windows may warn before the first start. Or take `ratcast-<version>-windows-x64.zip`, unzip it and run `ratcast.exe` |
-| Linux x86_64 | `ratcast-<version>-linux-x86_64.AppImage` | glibc 2.39+ and PipeWire 1.0+ (Ubuntu 24.04, Debian 13, Fedora 40 or newer) |
+| Linux x86_64 | `ratcast-<version>-linux-x86_64.AppImage` | glibc 2.39+ and PipeWire 1.0+ (Ubuntu 24.04, Debian 13, Fedora 40 or newer). The GPU encodes and decodes through the system's VA-API driver where there is one (on Fedora, RPM Fusion's `mesa-va-drivers-freeworld` for H.264 and HEVC) |
 | macOS 14+ Apple Silicon (preview) | `ratcast-<version>-macos-arm64.dmg` | Drag `ratcast` into Applications. It is not notarized: open it the first time with right-click → **Open** |
 
 ## Using it

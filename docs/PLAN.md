@@ -600,7 +600,7 @@ The engine on every desktop OS, with the GPU paths high resolutions need, before
 on it. *Done when* `ratcast-send` / `ratcast-recv` run on Linux, Windows and macOS with hardware
 encoding, and a 1440p60 game is captured and encoded without a CPU copy.
 
-- **4.1 Linux GPU path:** DMA-BUF capture → VAAPI encoding with colour conversion on the GPU,
+- **4.1 Linux GPU path** ✅: DMA-BUF capture → VAAPI encoding with colour conversion on the GPU,
   hardware decoding (on an Intel or AMD machine; the dev VM has no VA-API). Taken up on an AMD
   laptop (Ryzen 7 5700U, VCN 2.2; Mesa's VA driver from RPM Fusion, Fedora's has no H.264 or
   HEVC), in steps:
@@ -629,8 +629,7 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     before it gets there. Tested against GBM's buffers in every layout the GPU reads, and a
     stand-in screen that shares DMA-BUFs as mutter does (fixing the layout, allocating the
     buffers, one layout unreadable). On GNOME: 5% of a core against 26% through memory, and
-    twice the pictures (`docs/bench.md`). Left: the release's FFmpeg (vcpkg) with VAAPI, so
-    that the AppImage has it; KDE tried.
+    twice the pictures (`docs/bench.md`).
   - **(c) Hardware decoding through VAAPI** ✅: where the GPU decodes a codec as senders code it
     (its VA driver's VLD entry for H.264 High, HEVC Main, AV1 Profile 0), FFmpeg's own decoder
     opens on the engine's VA-API device (`hw_decoding.h`, `hw_frames_vaapi.cpp`) and hands
@@ -651,6 +650,20 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     OpenGL on EGL — Wayland, X11 with xcb_egl; GLX and Vulkan read them out). The app's
     process at 1080p60: 33% of a core against 52% through memory, at 4K 26 against 53, and a
     picture is no later than the CPU's decoder makes it.
+  - **(d) The release** ✅: the AppImage with VA-API — FFmpeg's `vaapi` feature built by vcpkg
+    against the runner's libva (`cmake/vcpkg-ports/libva`, the system's in vcpkg's place: 2.20,
+    the oldest the AppImage meets), the engine with `RATCAST_WITH_VAAPI=ON`, `*_vaapi` among
+    the codecs the package check wants. The AppImage carries no libva, libdrm or GBM: a
+    machine's VA drivers fit its own libva alone (each exports the entry of the libva it was
+    built for) and lie where only it looks. For a system with none, the runner's libva lies
+    apart (`usr/lib/libva-fallback`), found through a hook of AppRun's
+    (`app/installer/libva-fallback.sh`) only where ldconfig knows of no libva: it finds no
+    driver, and the app is the CPU's. The package check starts the AppImage both ways.
+    Under the sanitizers every test passes, VA-API's with the rest: ThreadSanitizer is told of
+    Mesa's VA driver for AMD and libdrm's (`cmake/tsan.supp`: their job queues hand work over
+    through barriers it does not see); AddressSanitizer found a test's own fault, a capture
+    outliving what it handed its sound to (`heard_sound.h` now shares it). Not tried: KWin's
+    DMA-BUFs (GNOME's only), AV1 on VA-API (this GPU has none).
 - **4.2 Hardware encoders on real machines:** NVENC, QSV, AMF, VideoToolbox — in-band parameter
   sets, bitrate changed in flight (no keyframe per change, 1.1), intra-refresh in place of
   keyframes and LTR / reference invalidation where the encoder has them (from 1.3).
