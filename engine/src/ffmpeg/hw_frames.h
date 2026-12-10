@@ -9,6 +9,10 @@
  * itself — or uploaded, for a picture in memory. What is done per graphics
  * API lives in a file of its own (hw_frames_d3d11.cpp); where there is none,
  * no device has frames and every encoder takes pictures from memory.
+ *
+ * An encoder that takes nothing but its GPU's frames (VAAPI's) is opened on
+ * frames of a device of its own instead, every picture uploaded into them
+ * (hw_frames.cpp, FFmpeg's alone: no graphics API's code).
  */
 
 #include <cstdint>
@@ -40,5 +44,14 @@ Result<BufferRefPtr> make_hw_frames(const std::shared_ptr<GpuDevice>& device, ui
 /// `frame`: copied on the GPU if it is in the frames' device's memory,
 /// uploaded otherwise.
 Result<void> fill_hw_frame(AVBufferRef& frames, const VideoFrame& picture, AVFrame& frame);
+
+/// A frames context for `width` x `height` NV12 pictures of the kind `codec`
+/// takes, of a device opened for it: the GPU the system names first.
+/// Unsupported for a codec that takes no frames context.
+Result<BufferRefPtr> make_own_hw_frames(const AVCodec& codec, uint32_t width, uint32_t height);
+
+/// `picture`, of the frames' size, in memory or not, uploaded into a new
+/// frame of `frames`'s in `frame` — as NV12, converted first if it is not.
+Result<void> upload_hw_frame(AVBufferRef& frames, const VideoFrame& picture, AVFrame& frame);
 
 }  // namespace ratcast::av

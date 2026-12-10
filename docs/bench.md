@@ -1179,6 +1179,34 @@ ms longer at 1440p and 4K than from memory (3.4 → 5.1 ms, 4.1 → 6.0 ms, one 
 than the CPU's conversion alone takes at those sizes (`bench_convert` on the dev VM: ~1.8 ms at
 1440p, 5.2 ms at 4K).
 
+## VAAPI on Linux, from memory (4.1, its first step)
+
+Fedora 45, AMD Ryzen 7 5700U (Radeon Graphics, Lucienne: VCN 2.2, H.264 and HEVC but no AV1
+encoding), Mesa 26.2.8's radeonsi VA driver (RPM Fusion's `mesa-va-drivers-freeworld`: Fedora's
+own has no H.264 or HEVC), FFmpeg 9.0.3 (libavcodec 63.1); release build. h264_vaapi and
+hevc_vaapi take nothing but VA surfaces, so each picture is uploaded into one first. `bench_codec`:
+
+| | 1080p | 1440p | 4K |
+|---|---:|---:|---:|
+| h264_vaapi, at 60 fps, ms a picture | 8.0 | 10.8 | 22.5 |
+| hevc_vaapi, at 60 fps | 8.0 | 11.0 | 23.1 |
+| libopenh264 (software), at 60 fps | 8.6 | 13.6 | 19.0 |
+
+The same time as OpenH264's, but not the same CPU. Apart, through FFmpeg alone (a probe of the
+upload, then of encoding frames already uploaded; per picture, at 60 fps):
+
+| | 1080p | 1440p | 4K |
+|---|---:|---:|---:|
+| upload into a VA surface: wall = CPU, ms | 2.2 | 2.6 | 5.1 |
+| encoding by VCN: wall, ms | 4.7 | 7.2 | 16.2 |
+| encoding by VCN: CPU, ms | 0.7 | 0.5 | 0.4 |
+
+The encoder itself costs the CPU under a millisecond; the upload is what costs it, and DMA-BUF
+capture, the next step, does without it (and the CPU's BGRA → NV12 before it). VCN 2.2 at 4K
+takes 16 ms a picture: 60 fps and no more. A new bitrate opens another encoder (FFmpeg's VAAPI
+encoders set their rate control once): 5–9 ms for the slowest picture, the keyframe the size of
+about one picture's share.
+
 ## Stage 6, measured whole
 
 After 6.1–6.6: ratcast 893ca52, librats 0cd5d06. `bench/netem.py --audio --repeat 3`, the same

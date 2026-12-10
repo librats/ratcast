@@ -6,7 +6,9 @@
 // without passing through the CPU. VideoToolbox's and MediaCodec's encoders
 // are the table's too, but opened on the system's own API
 // (macos/videotoolbox_encoder.h, android/mediacodec_encoder.h), and OpenH264's
-// on its own where the build has it (openh264/openh264_encoder.h).
+// on its own where the build has it (openh264/openh264_encoder.h). VAAPI's take
+// nothing but their GPU's frames: pictures in memory are uploaded into frames
+// of a device opened for the encoder.
 
 #include <algorithm>
 #include <chrono>
@@ -170,6 +172,14 @@ void tune_aom(const VideoEncoderConfig&, AVCodecContext& context, av::Dictionary
     options.set("row-mt", "1");
 }
 
+// FFmpeg's VAAPI encoders set their rate control once, as they open: a new
+// bitrate opens another.
+void tune_vaapi(const VideoEncoderConfig&, AVCodecContext&, av::Dictionary& options) {
+    options.set("rc_mode", "CBR");
+    // Two pictures in flight by default: each handed back as the next goes in.
+    options.set("async_depth", "1");
+}
+
 #ifndef RATCAST_HAS_OPENH264
 void tune_openh264(const VideoEncoderConfig&, AVCodecContext& context, av::Dictionary& options) {
     // Left unset, OpenH264 keeps to 12..42, and at 42 a busy picture runs
@@ -182,12 +192,12 @@ void tune_openh264(const VideoEncoderConfig&, AVCodecContext& context, av::Dicti
 }
 #endif
 
-// Best first within each codec. VAAPI is missing on purpose: it takes only
-// pictures already in GPU memory, which arrive with DMA-BUF capture.
+// Best first within each codec.
 constexpr Candidate kCandidates[] = {
     {"av1_nvenc", Codec::AV1, true, true, true, tune_nvenc, false, nullptr, false, true},
     {"av1_qsv", Codec::AV1, true, true, true, tune_qsv},
     {"av1_amf", Codec::AV1, true, false, true, tune_amf},
+    {"av1_vaapi", Codec::AV1, true, false, true, tune_vaapi},
     // Before 2.3 (Ubuntu 24.04 has 1.7) it never waits for a picture in low
     // delay, and FFmpeg asks for one only as it hands in the next: each comes
     // back a picture or two later.
@@ -196,6 +206,7 @@ constexpr Candidate kCandidates[] = {
     {"hevc_nvenc", Codec::H265, true, true, true, tune_nvenc, false, nullptr, false, true},
     {"hevc_qsv", Codec::H265, true, true, true, tune_qsv},
     {"hevc_amf", Codec::H265, true, false, true, tune_amf},
+    {"hevc_vaapi", Codec::H265, true, false, true, tune_vaapi},
 #ifdef __APPLE__
     {"hevc_videotoolbox", Codec::H265, true, true, false, nullptr, false,
      macos::open_videotoolbox_encoder},
@@ -207,6 +218,7 @@ constexpr Candidate kCandidates[] = {
     {"h264_nvenc", Codec::H264, true, true, true, tune_nvenc, false, nullptr, false, true},
     {"h264_qsv", Codec::H264, true, true, true, tune_qsv},
     {"h264_amf", Codec::H264, true, false, true, tune_amf},
+    {"h264_vaapi", Codec::H264, true, false, true, tune_vaapi},
 #ifdef __APPLE__
     {"h264_videotoolbox", Codec::H264, true, true, false, nullptr, false,
      macos::open_videotoolbox_encoder},
@@ -242,7 +254,7 @@ const AVPixelFormat* supported_formats(const AVCodec& codec) {
 }
 
 /// NV12 if the encoder takes it — hardware encoders work in it natively —
-/// otherwise planar 4:2:0.
+/// otherwise planar 4:2:0; none for one that takes only its GPU's frames.
 std::optional<PixelFormat> choose_input_format(const AVCodec& codec) {
     const AVPixelFormat* formats = supported_formats(codec);
     if (!formats) return PixelFormat::I420;  // "anything": the safe common choice
@@ -260,16 +272,19 @@ std::optional<PixelFormat> choose_input_format(const AVCodec& codec) {
 
 class FfmpegVideoEncoder final : public VideoEncoder {
 public:
-    /// With `hw_frames`, an encoder of pictures in that frames context's GPU.
+    /// With `hw_frames`, an encoder of pictures in that frames context's GPU:
+    /// the config's device's, or — `own_frames` — one of its own that every
+    /// picture is uploaded to.
     FfmpegVideoEncoder(const Candidate& candidate, const AVCodec& codec,
                        const VideoEncoderConfig& config, PixelFormat input_format,
-                       av::BufferRefPtr hw_frames = nullptr)
+                       av::BufferRefPtr hw_frames = nullptr, bool own_frames = false)
         : candidate_(candidate),
           codec_(codec),
           config_(config),
           info_{candidate.name, candidate.codec, candidate.hardware, input_format,
-                hw_frames != nullptr},
+                hw_frames != nullptr && !own_frames},
           hw_frames_(std::move(hw_frames)),
+          own_frames_(own_frames),
           frame_(av_frame_alloc()),
           packet_(av_packet_alloc()),
           spacing_(config.frame_rate_num, config.frame_rate_den) {}
@@ -489,10 +504,12 @@ private:
     }
 
     // Point frame_ at the picture: at a frame of the GPU's that it was copied
-    // into there, or else at its planes.
+    // into there or uploaded into, or else at its planes.
     Result<void> wrap(const VideoFrame& picture, bool keyframe) {
         if (hw_frames_) {
-            if (Result<void> filled = av::fill_hw_frame(*hw_frames_, picture, *frame_); !filled) {
+            Result<void> filled = own_frames_ ? av::upload_hw_frame(*hw_frames_, picture, *frame_)
+                                              : av::fill_hw_frame(*hw_frames_, picture, *frame_);
+            if (!filled) {
                 av_frame_unref(frame_.get());
                 return filled;
             }
@@ -592,6 +609,7 @@ private:
     /// The GPU's frames pictures are copied into, for an encoder of them;
     /// before next_, which may still be opening on it.
     av::BufferRefPtr hw_frames_;
+    bool own_frames_;  ///< of a device of the encoder's own: pictures uploaded
 
     av::CodecContextPtr context_;
     av::FramePtr frame_;
@@ -696,7 +714,7 @@ Result<std::unique_ptr<VideoEncoder>> open_video_encoder(const VideoEncoderConfi
         const AVCodec* codec = avcodec_find_encoder_by_name(candidate.name);
         if (!codec) continue;
         const std::optional<PixelFormat> format = choose_input_format(*codec);
-        if (!format || !hands_back_at_once(candidate, *codec, *format)) continue;
+        if (format && !hands_back_at_once(candidate, *codec, *format)) continue;
 
         // On the device's frames if it takes them; else, or if it will not
         // open on them (a device of another GPU's), from memory.
@@ -711,6 +729,17 @@ Result<std::unique_ptr<VideoEncoder>> open_video_encoder(const VideoEncoderConfi
                     return encoder;
                 }
             }
+        }
+        if (!format) {
+            // Its GPU's frames or nothing: a device of its own, if one opens.
+            Result<av::BufferRefPtr> frames =
+                av::make_own_hw_frames(*codec, config.width, config.height);
+            if (!frames) continue;
+            if (std::unique_ptr<VideoEncoder> encoder = opened(std::make_unique<FfmpegVideoEncoder>(
+                    candidate, *codec, config, PixelFormat::NV12, std::move(*frames), true))) {
+                return encoder;
+            }
+            continue;
         }
         if (std::unique_ptr<VideoEncoder> encoder =
                 opened(std::make_unique<FfmpegVideoEncoder>(candidate, *codec, config, *format))) {

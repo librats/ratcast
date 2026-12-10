@@ -601,7 +601,21 @@ on it. *Done when* `ratcast-send` / `ratcast-recv` run on Linux, Windows and mac
 encoding, and a 1440p60 game is captured and encoded without a CPU copy.
 
 - **4.1 Linux GPU path:** DMA-BUF capture → VAAPI encoding with colour conversion on the GPU,
-  hardware decoding (on an Intel or AMD machine; the dev VM has no VA-API).
+  hardware decoding (on an Intel or AMD machine; the dev VM has no VA-API). Taken up on an AMD
+  laptop (Ryzen 7 5700U, VCN 2.2; Mesa's VA driver from RPM Fusion, Fedora's has no H.264 or
+  HEVC), in steps:
+  - **(a) VAAPI's encoders** ✅: h264_vaapi, hevc_vaapi and av1_vaapi in the table, after AMF.
+    They take nothing but VA surfaces: an encoder opens a device of its own through FFmpeg
+    (`make_own_hw_frames()`, `hw_frames.cpp`: whatever kind of frames a codec takes, the GPU
+    the system names first) and every picture is uploaded into it (`upload_hw_frame()`, which
+    D3D11's path shares). Rate control is set once, as they open: a new bitrate opens another
+    alongside. Every codec test passes for H.264 and HEVC here (this GPU encodes no AV1); the
+    encoder itself costs under a millisecond of CPU a picture, the upload 2.2 ms at 1080p and
+    5 ms at 4K (`docs/bench.md`).
+  - **(b)** DMA-BUF capture: PipeWire's buffers as they are, with modifiers, pictures in GPU
+    memory (a `GpuApi` of their own) imported into the encoder's device, BGRx into NV12 by
+    the GPU's video processor.
+  - **(c)** Hardware decoding through VAAPI.
 - **4.2 Hardware encoders on real machines:** NVENC, QSV, AMF, VideoToolbox — in-band parameter
   sets, bitrate changed in flight (no keyframe per change, 1.1), intra-refresh in place of
   keyframes and LTR / reference invalidation where the encoder has them (from 1.3).
