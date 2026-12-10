@@ -1,5 +1,7 @@
 #include "linux/vaapi.h"
 
+#include "ratcast/engine/dma_buf.h"
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <fcntl.h>
@@ -441,3 +443,55 @@ Result<VideoFrame> Converter::convert(VASurfaceID in, bool rgb, dmabuf::Region r
 }
 
 }  // namespace ratcast::vaapi
+
+namespace ratcast {
+
+Result<DmaBufPicture> export_dma_buf(const VideoFrame& frame) {
+    const vaapi::Picture* picture = vaapi::picture_of(frame);
+    if (!picture || frame.format() != PixelFormat::NV12) return fail(Errc::Unsupported);
+    VADisplay display = picture->vaapi().display();
+    if (vaSyncSurface(display, picture->surface()) != VA_STATUS_SUCCESS)
+        return fail(Errc::Internal);
+
+    VADRMPRIMESurfaceDescriptor desc{};
+    if (vaExportSurfaceHandle(display, picture->surface(), VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
+                              VA_EXPORT_SURFACE_READ_ONLY | VA_EXPORT_SURFACE_SEPARATE_LAYERS,
+                              &desc) != VA_STATUS_SUCCESS) {
+        return fail(Errc::Unsupported);
+    }
+    // The descriptors are ours from here: closed with the picture let go.
+    struct Kept {
+        std::array<int, 4> fds{-1, -1, -1, -1};
+        VideoFrame picture;
+        ~Kept() {
+            for (const int fd : fds) {
+                if (fd >= 0) close(fd);
+            }
+        }
+    };
+    auto kept = std::make_shared<Kept>();
+    kept->picture = frame;
+    for (uint32_t i = 0; i < std::min<uint32_t>(desc.num_objects, 4); ++i)
+        kept->fds[i] = desc.objects[i].fd;
+
+    if (desc.num_layers != 2 || desc.layers[0].num_planes != 1 || desc.layers[1].num_planes != 1) {
+        return fail(Errc::Unsupported);
+    }
+    DmaBufPicture out;
+    for (uint32_t i = 0; i < 2; ++i) {
+        const auto& layer = desc.layers[i];
+        const uint32_t object = layer.object_index[0];
+        if (object >= std::min<uint32_t>(desc.num_objects, 4)) return fail(Errc::Unsupported);
+        out.planes[i] = {.fd = desc.objects[object].fd,
+                         .fourcc = layer.drm_format,
+                         .modifier = desc.objects[object].drm_format_modifier,
+                         .offset = layer.offset[0],
+                         .pitch = layer.pitch[0],
+                         .width = i == 0 ? desc.width : (desc.width + 1) / 2,
+                         .height = i == 0 ? desc.height : (desc.height + 1) / 2};
+    }
+    out.keep = std::move(kept);
+    return out;
+}
+
+}  // namespace ratcast

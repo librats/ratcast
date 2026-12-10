@@ -76,8 +76,9 @@ ratcast is built on [librats](https://github.com/librats/librats). It comes in t
 - **Hardware encoding.** AV1, HEVC and H.264 run on NVENC, AMF, Quick Sync or VA-API when a GPU
   has them, and HEVC and H.264 on VideoToolbox on a Mac. Otherwise SVT-AV1, libaom or OpenH264
   encode on the CPU. On Windows, macOS, Android and Linux (Wayland, VA-API) the screen goes to
-  the encoder without leaving the GPU. Android and Linux (VA-API) decode on the GPU too, and on
-  Android the pictures watched go from the decoder to the screen the same way.
+  the encoder without leaving the GPU. Android and Linux (VA-API) decode on the GPU too, and the
+  pictures watched go from the decoder to the screen the same way (on Linux where Qt draws
+  through EGL: Wayland).
 - **Low latency on real networks.** Rate control follows the path, and FEC and retransmission
   repair losses within each frame's deadline. On one host a picture takes about 18 ms from
   capture to the screen. The numbers for lossy and distant paths are in

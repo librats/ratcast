@@ -1,5 +1,6 @@
 #include "video_view.h"
 
+#include <QGuiApplication>
 #include <QMetaObject>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -45,6 +46,21 @@ void VideoView::clear() {
         Q_EMIT pictureSizeChanged();
     }
     update();
+}
+
+bool VideoView::drawsGpuPictures() {
+#if defined(Q_OS_ANDROID)
+    return true;  // on OpenGL ES, as Qt Quick draws there
+#elif defined(RATCAST_VIDEO_DMA_BUF)
+    if (QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL) return false;
+    const QString platform = QGuiApplication::platformName();
+    if (platform.startsWith(QStringLiteral("wayland")) || platform == QStringLiteral("eglfs"))
+        return true;
+    // X11's OpenGL is GLX unless asked otherwise.
+    return platform == QStringLiteral("xcb") && qgetenv("QT_XCB_GL_INTEGRATION") == "xcb_egl";
+#else
+    return false;
+#endif
 }
 
 void VideoView::picture_arrived() {

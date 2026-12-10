@@ -16,7 +16,9 @@
  * them into colour by the picture's own colour space. A picture in Android's
  * GPU memory (a decoder's, ratcast/engine/android.h) is drawn where it is on
  * OpenGL ES, an external texture over its buffer turning it into colour; on
- * another backend it is read out first. It needs a window drawn through QRhi
+ * Linux one of VA-API's on OpenGL through EGL, its planes' DMA-BUFs
+ * (ratcast/engine/dma_buf.h) imported as the textures; on another backend
+ * (GLX, Vulkan) it is read out first, on the render thread. It needs a window drawn through QRhi
  * (the default: Vulkan, Metal, Direct3D or OpenGL), not Qt Quick's software
  * renderer.
  */
@@ -52,6 +54,13 @@ public:
 
     /// Draw nothing until the next picture.
     Q_INVOKABLE void clear();
+
+    /// Whether this process's windows draw pictures in GPU memory where they
+    /// are, so that a player may hand its decoder's over as they are
+    /// (VideoPlayerConfig::gpu): Android's, and on Linux VA-API's where Qt
+    /// Quick draws through OpenGL on EGL (Wayland; X11 with xcb_egl). After
+    /// the application is made.
+    static bool drawsGpuPictures();
 
     QSize pictureSize() const { return picture_size_; }
 

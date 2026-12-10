@@ -642,9 +642,15 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     Every picture is the CPU decoder's to the bit; it finds its way back at a keyframe after a
     loss and follows a new size. The CPU a 1080p picture takes falls from 7 ms to 2.5, 4K HEVC
     from a core to a third, at 1–3 ms more a picture (`docs/bench.md`). This GPU decodes no
-    AV1, so AV1's path is untried. Left: the app's view drawing VA surfaces where they are
-    (DMA-BUF into OpenGL through EGL; it reads them into memory for now, and the app asks for
-    pictures in memory on Linux), which would spare the read.
+    AV1, so AV1's path is untried. The app's view draws the surfaces where they are: the
+    engine hands a VA-API picture out as the DMA-BUFs of its planes (`ratcast/engine/dma_buf.h`,
+    `vaExportSurfaceHandle`), which `VideoNode` imports through EGL as OpenGL textures (R8 and
+    GR88; textures of its own, Qt's wrapped around them) for the shader that draws pictures
+    from memory; the decoder hands a picture out decoded, so the render thread waits for
+    nothing. The app asks for them where its windows can (`VideoView::drawsGpuPictures()`:
+    OpenGL on EGL — Wayland, X11 with xcb_egl; GLX and Vulkan read them out). The app's
+    process at 1080p60: 33% of a core against 52% through memory, at 4K 26 against 53, and a
+    picture is no later than the CPU's decoder makes it.
 - **4.2 Hardware encoders on real machines:** NVENC, QSV, AMF, VideoToolbox — in-band parameter
   sets, bitrate changed in flight (no keyframe per change, 1.1), intra-refresh in place of
   keyframes and LTR / reference invalidation where the encoder has them (from 1.3).

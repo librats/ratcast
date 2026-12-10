@@ -1228,26 +1228,27 @@ stalls (22 against 34) are its own software H.264 decoder on the same four cores
 ## Hardware decoding on Linux (4.1 c)
 
 The same laptop and build. FFmpeg's own H.264 and HEVC decoders hand VCN the decoding on the
-engine's VA-API device; each picture is then read into memory in the decoder's thread (the app's
-view draws pictures from memory here). `bench_codec`, per picture, streams of the pattern coded
-by VAAPI's encoders:
+engine's VA-API device; each picture comes out read into memory in the decoder's thread, or
+kept as its surface, decoded, for a view that draws it there (the app's, on Wayland).
+`bench_codec`, per picture, streams of the pattern coded by VAAPI's encoders:
 
 | | 720p | 1080p |
 |---|---:|---:|
-| hevc (vaapi), into memory: wall / CPU, ms | 5.4 / 1.4 | 8.2–9.1 / 2.5 |
+| hevc (vaapi), into memory: wall / CPU, ms | 5.4–5.8 / 1.4 | 8.2–9.1 / 2.5 |
+| hevc (vaapi), kept in GPU memory: wall, ms | 3.6 | 5.4 |
 | hevc on the CPU: wall / CPU, ms | 3.5 / 3.5 | 6.7–7.0 / 6.7–6.9 |
-| h264 (vaapi), into memory: wall / CPU, ms | 3.4–5.3 / 1.2 | 8.1–8.3 / 2.5 |
-| h264 on the CPU: wall / CPU, ms | 2.4 / 2.4 | 5.5 / 5.4 |
-| either, kept in GPU memory (`gpu`): wall, ms | 0.2 | 0.2–0.3 |
+| h264 (vaapi), into memory: wall / CPU, ms | 3.4–5.3 / 1.2–1.3 | 7.8–8.3 / 2.5 |
+| h264 (vaapi), kept in GPU memory: wall, ms | 3.3 | 5.1 |
+| h264 on the CPU: wall / CPU, ms | 2.4–2.8 / 2.4–2.8 | 5.5 / 5.4 |
 
-Of the 1080p picture's 9 ms, about 6 are VCN decoding it (the thread waits, the CPU does
-nothing) and 3 reading it out (2 of them the CPU's): a picture kept on the GPU is handed out at
-once, before the GPU is done with it. So the GPU spares the CPU 60–65% of a picture's decoding
-but takes 1–3 ms longer; a view that drew VA surfaces where they are would spare the read too.
-Every picture is the CPU decoder's to the bit (`VaapiDecodingTest`).
+A 1080p picture is VCN's for about 5 ms (the thread waits, the CPU does nothing), then 3 more
+to read it out (2 of them the CPU's). Into memory the GPU spares the CPU 60–65% of a picture's
+decoding but takes 1–3 ms longer than the CPU's decoder; kept on the GPU it is as quick or
+quicker, and the read is gone. Every picture is the CPU decoder's to the bit
+(`VaapiDecodingTest`).
 
 Whole, `ratcast-send --source pattern --fixed-bitrate` to `ratcast-recv --headless` on the same
-host for 15 s, against `--cpu-decoding`:
+host for 15 s, against `--cpu-decoding` (the tool reads every picture into memory):
 
 | | receiver CPU, % of a core | fps | latency p50 / p95, ms |
 |---|---:|---:|---:|
@@ -1259,8 +1260,18 @@ host for 15 s, against `--cpu-decoding`:
 | the same on the CPU | 68 | 30 | 75.8 / 81.9 |
 
 At 4K the sender's pattern makes 30 a second, no more. The CPU's HEVC decoder takes a whole
-core for it and falls behind (p95 108 ms); VCN keeps it at a third. The rest of the receiver's
-CPU is the read into memory and the transport.
+core for it and falls behind (p95 108 ms); VCN keeps it at a third.
+
+The app watching the same pattern (HEVC, 16 Mbit/s) for 10 s, its whole process (a debug build
+of the app; decoding, reading and drawing are the system's libraries), where its view draws
+VA-API's surfaces from their DMA-BUFs through EGL against where it cannot (X11's GLX: the
+decoder reads each picture into memory, the view uploads it):
+
+| | 1080p60 | 2160p30 |
+|---|---:|---:|
+| drawn where they are: Wayland, % of a core | 33 | 26 |
+| drawn where they are: X11 with `QT_XCB_GL_INTEGRATION=xcb_egl` | 32 | 25 |
+| read into memory: X11, GLX | 52 | 53 |
 
 ## Stage 6, measured whole
 

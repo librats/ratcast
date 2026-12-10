@@ -180,6 +180,10 @@ std::optional<VideoFrame> take_hw_picture(AVFrame& frame, uint32_t width, uint32
     if (std::shared_ptr<vaapi::Device> device = engine_device(*frames.device_ctx);
         gpu && device && frames.sw_format == AV_PIX_FMT_NV12) {
         const auto surface = static_cast<VASurfaceID>(reinterpret_cast<uintptr_t>(frame.data[3]));
+        // Decoded by the time it is handed out, as the converter's pictures
+        // are: whoever draws it waits for nothing (a view, on its render
+        // thread), and the wait is this thread's, the CPU idle meanwhile.
+        if (vaSyncSurface(device->display(), surface) != VA_STATUS_SUCCESS) return std::nullopt;
         const ColorSpace colors = color_space(frame);
         std::shared_ptr<AVFrame> owner(av_frame_alloc(), FrameDeleter{});
         if (!owner) return std::nullopt;

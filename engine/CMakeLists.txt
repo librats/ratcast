@@ -52,6 +52,11 @@ elseif(RATCAST_VAAPI_FOUND)
 else()
     target_sources(ratcast_engine PRIVATE src/video/gpu_scaler_none.cpp)
 endif()
+# VA-API's pictures handed out as DMA-BUFs (ratcast/engine/dma_buf.h), in
+# vaapi.cpp; no picture is anywhere else.
+if(WIN32 OR ANDROID OR APPLE OR NOT RATCAST_VAAPI_FOUND)
+    target_sources(ratcast_engine PRIVATE src/video/dma_buf_none.cpp)
+endif()
 
 if(RATCAST_FFMPEG_FOUND)
     target_sources(ratcast_engine PRIVATE

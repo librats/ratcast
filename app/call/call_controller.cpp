@@ -187,11 +187,9 @@ CallController::Environment CallController::Environment::system() {
     environment.server = QStringLiteral(RATCAST_DEFAULT_SERVER);
     environment.call.discoverable = true;
     environment.call.playback.most_cameras = kMostCameras;
-#ifdef Q_OS_ANDROID
-    // The views draw pictures in GPU memory where they are (Android's); a
-    // decoder's elsewhere (VA-API's) are read into memory in its own thread.
-    environment.call.playback.video.gpu = true;
-#endif
+    // Pictures in GPU memory where the views draw them there; read into
+    // memory in the decoder's thread where they would not.
+    environment.call.playback.video.gpu = VideoView::drawsGpuPictures();
     environment.call.lost_after = kLostAfter;
     environment.call.chosen_servers = kChosenServers;
     // One list for every room, the home node's too: each room's node keeps

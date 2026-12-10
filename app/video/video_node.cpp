@@ -25,6 +25,20 @@
 #include "ratcast/engine/android.h"
 #endif
 
+#ifdef RATCAST_VIDEO_DMA_BUF
+#define EGL_NO_X11  // Xlib's macros (None, Bool, Status) break Qt's headers
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+
+#include <atomic>
+#include <cstring>
+
+#include "ratcast/engine/dma_buf.h"
+#endif
+
 namespace ratcast::app {
 namespace {
 
@@ -92,19 +106,190 @@ private:
     std::unique_ptr<QRhiTexture, DeleteLater> texture_;
 };
 
+#ifdef RATCAST_VIDEO_DMA_BUF
+
+// ── A picture in VA-API's memory, through EGL ───────────────────────────────
+
+namespace {
+
+constexpr uint64_t kModifierInvalid = 0x00ffffffffffffffULL;  ///< DRM_FORMAT_MOD_INVALID
+
+/// What importing a DMA-BUF into a texture takes, from the EGL of the
+/// OpenGL context current on the render thread; empty where Qt Quick draws
+/// through something else (GLX, Vulkan) or the driver lacks a part.
+struct EglImport {
+    EGLDisplay display = EGL_NO_DISPLAY;
+    bool modifiers = false;  ///< EGL_EXT_image_dma_buf_import_modifiers
+    PFNEGLCREATEIMAGEKHRPROC create_image = nullptr;
+    PFNEGLDESTROYIMAGEKHRPROC destroy_image = nullptr;
+    void (*image_target)(GLenum, void*) = nullptr;  ///< glEGLImageTargetTexture2DOES
+
+    static const EglImport* current() {
+        if (!QOpenGLContext::currentContext() || eglGetCurrentContext() == EGL_NO_CONTEXT)
+            return nullptr;
+        // One EGL display a process, as Qt's platforms have it.
+        static const EglImport import = [] {
+            EglImport found;
+            const EGLDisplay display = eglGetCurrentDisplay();
+            const char* extensions = eglQueryString(display, EGL_EXTENSIONS);
+            const auto has = [&](const char* name) {
+                return extensions && std::strstr(extensions, name) != nullptr;
+            };
+            if (!has("EGL_EXT_image_dma_buf_import") ||
+                !QOpenGLContext::currentContext()->hasExtension("GL_OES_EGL_image")) {
+                return found;
+            }
+            found.create_image =
+                reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
+            found.destroy_image = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(
+                eglGetProcAddress("eglDestroyImageKHR"));
+            found.image_target = reinterpret_cast<void (*)(GLenum, void*)>(
+                eglGetProcAddress("glEGLImageTargetTexture2DOES"));
+            if (found.create_image && found.destroy_image && found.image_target) {
+                found.display = display;
+                found.modifiers = has("EGL_EXT_image_dma_buf_import_modifiers");
+            }
+            return found;
+        }();
+        return import.display != EGL_NO_DISPLAY ? &import : nullptr;
+    }
+
+    /// Whether `plane` can be imported here at all.
+    bool takes(const DmaBufPlane& plane) const {
+        return plane.modifier == 0 || plane.modifier == kModifierInvalid || modifiers;
+    }
+};
+
+/// Pictures drawn from their DMA-BUFs since the process began: what tests
+/// look at to tell this path from the read into memory.
+std::atomic<uint64_t> drawn_in_place{0};
+
+}  // namespace
+
+/// One plane of a picture in DMA-BUFs as a texture: an OpenGL texture of the
+/// render thread's, an EGLImage of the plane its contents. Made on the render
+/// thread, the context current.
+class DmaBufTexture final : public QSGTexture {
+public:
+    DmaBufTexture() {
+        setFiltering(Linear);
+        setHorizontalWrapMode(ClampToEdge);
+        setVerticalWrapMode(ClampToEdge);
+    }
+
+    ~DmaBufTexture() override {
+        if (image_ != EGL_NO_IMAGE_KHR) import_->destroy_image(import_->display, image_);
+        // Qt's context is current where nodes go, but for a window torn down
+        // on another thread: its texture goes with it then.
+        if (name_ != 0 && QOpenGLContext::currentContext())
+            QOpenGLContext::currentContext()->functions()->glDeleteTextures(1, &name_);
+    }
+
+    /// `plane`, to be drawn from the next commit on; `keep` holds it. The one
+    /// before is kept a frame longer: the GPU may still be drawing from it.
+    void set(const EglImport& import, const DmaBufPlane& plane, std::shared_ptr<const void> keep,
+             QRhiTexture::Format format) {
+        import_ = &import;
+        before_ = std::exchange(keep_, std::move(keep));
+        plane_ = plane;
+        format_ = format;
+        size_ = QSize(int(plane.width), int(plane.height));
+        pending_ = true;
+    }
+
+    qint64 comparisonKey() const override { return qint64(reinterpret_cast<quintptr>(this)); }
+    QRhiTexture* rhiTexture() const override { return texture_.get(); }
+    QSize textureSize() const override { return size_; }
+    bool hasAlphaChannel() const override { return false; }
+    bool hasMipmaps() const override { return false; }
+
+    void commitTextureOperations(QRhi* rhi, QRhiResourceUpdateBatch*) override {
+        if (!pending_) return;
+        pending_ = false;
+        QOpenGLContext* context = QOpenGLContext::currentContext();
+        if (!context) return;
+        QOpenGLFunctions* gl = context->functions();
+
+        std::array<EGLint, 20> attributes{};
+        size_t n = 0;
+        const auto add = [&](EGLint key, EGLint value) {
+            attributes[n++] = key;
+            attributes[n++] = value;
+        };
+        add(EGL_WIDTH, EGLint(plane_.width));
+        add(EGL_HEIGHT, EGLint(plane_.height));
+        add(EGL_LINUX_DRM_FOURCC_EXT, EGLint(plane_.fourcc));
+        add(EGL_DMA_BUF_PLANE0_FD_EXT, plane_.fd);
+        add(EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGLint(plane_.offset));
+        add(EGL_DMA_BUF_PLANE0_PITCH_EXT, EGLint(plane_.pitch));
+        if (plane_.modifier != kModifierInvalid && import_->modifiers) {
+            add(EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGLint(plane_.modifier & 0xffffffff));
+            add(EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, EGLint(plane_.modifier >> 32));
+        }
+        attributes[n] = EGL_NONE;
+        const EGLImageKHR image = import_->create_image(
+            import_->display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes.data());
+        if (image == EGL_NO_IMAGE_KHR) return;  // the picture before stays
+
+        // A texture of our own, Qt's wrapped around it: one Qt made would be
+        // immutable storage, which an image cannot be given.
+        if (name_ == 0) gl->glGenTextures(1, &name_);
+        gl->glBindTexture(GL_TEXTURE_2D, name_);
+        import_->image_target(GL_TEXTURE_2D, image);
+        gl->glBindTexture(GL_TEXTURE_2D, 0);
+        if (image_ != EGL_NO_IMAGE_KHR) import_->destroy_image(import_->display, image_);
+        image_ = image;
+
+        if (!texture_ || texture_->pixelSize() != size_ || texture_->format() != format_) {
+            texture_.reset(rhi->newTexture(format_, size_));
+            if (!texture_->createFrom({name_, 0})) texture_.reset();
+        }
+    }
+
+private:
+    const EglImport* import_ = nullptr;
+    DmaBufPlane plane_;
+    std::shared_ptr<const void> keep_;
+    std::shared_ptr<const void> before_;
+    QRhiTexture::Format format_ = QRhiTexture::R8;
+    QSize size_;
+    bool pending_ = false;
+    GLuint name_ = 0;
+    EGLImageKHR image_ = EGL_NO_IMAGE_KHR;
+    std::unique_ptr<QRhiTexture, DeleteLater> texture_;
+};
+
+#endif
+
 /// The picture's planes and how they map to colour.
 class VideoMaterial final : public QSGMaterial {
 public:
     void set_picture(const VideoFrame& picture) {
         nv12_ = picture.format() == PixelFormat::NV12;
+        imported_ = false;
         for (size_t i = 0; i < picture.plane_count(); ++i) planes_[i].set(picture, i);
         yuv_to_rgb_ = rgb_from_yuv(picture.color_space());
     }
 
+#ifdef RATCAST_VIDEO_DMA_BUF
+    /// `picture`, NV12, drawn from `planes`, its DMA-BUFs.
+    void set_picture(const VideoFrame& picture, const EglImport& import,
+                     const DmaBufPicture& planes) {
+        nv12_ = true;
+        imported_ = true;
+        imported_planes_[0].set(import, planes.planes[0], planes.keep, QRhiTexture::R8);
+        imported_planes_[1].set(import, planes.planes[1], planes.keep, QRhiTexture::RG8);
+        yuv_to_rgb_ = rgb_from_yuv(picture.color_space());
+    }
+#endif
+
     /// The texture a sampler binding reads: Y at 1, then U at 2 and V at 3 —
     /// NV12's interleaved pair at both.
-    PlaneTexture& plane_at(int binding) {
+    QSGTexture& plane_at(int binding) {
         const int index = binding - 1;
+#ifdef RATCAST_VIDEO_DMA_BUF
+        if (imported_) return imported_planes_[index == 0 ? 0 : 1];
+#endif
         return planes_[nv12_ && index == 2 ? 1 : index];
     }
     bool nv12() const { return nv12_; }
@@ -122,7 +307,11 @@ public:
 
 private:
     std::array<PlaneTexture, 3> planes_;
+#ifdef RATCAST_VIDEO_DMA_BUF
+    std::array<DmaBufTexture, 2> imported_planes_;
+#endif
     bool nv12_ = false;
+    bool imported_ = false;  ///< drawn from DMA-BUFs
     YuvToRgb yuv_to_rgb_{};
 };
 
@@ -159,7 +348,7 @@ public:
 
     void updateSampledImage(RenderState& state, int binding, QSGTexture** texture, QSGMaterial* now,
                             QSGMaterial*) override {
-        PlaneTexture& plane = static_cast<VideoMaterial*>(now)->plane_at(binding);
+        QSGTexture& plane = static_cast<VideoMaterial*>(now)->plane_at(binding);
         plane.commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
         *texture = &plane;
     }
@@ -319,10 +508,10 @@ QSGMaterialShader* ExternalMaterial::createShader(QSGRendererInterface::RenderMo
 VideoNode::VideoNode() {
     setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 4));
     setFlags(OwnsMaterial | OwnsGeometry);
-    planes();
+    planes_material();
 }
 
-VideoMaterial* VideoNode::planes() {
+VideoMaterial* VideoNode::planes_material() {
     if (!material_) {
         material_ = new VideoMaterial;
         setMaterial(material_);  // the one before deleted
@@ -330,11 +519,11 @@ VideoMaterial* VideoNode::planes() {
     return material_;
 }
 
-void VideoNode::set_picture(VideoFrame picture, bool gles) {
+void VideoNode::set_picture(VideoFrame picture, bool opengl) {
     QRectF source(0, 0, 1, 1);
     bool drawn = false;  // where it is
 #ifdef Q_OS_ANDROID
-    if (AHardwareBuffer* buffer = android::hardware_buffer_of(picture); buffer && gles) {
+    if (AHardwareBuffer* buffer = android::hardware_buffer_of(picture); buffer && opengl) {
         auto* external = dynamic_cast<ExternalMaterial*>(material());
         if (!external) {
             external = new ExternalMaterial;
@@ -348,8 +537,19 @@ void VideoNode::set_picture(VideoFrame picture, bool gles) {
                         double(picture.height()) / desc.height);
         drawn = true;
     }
+#elif defined(RATCAST_VIDEO_DMA_BUF)
+    if (const EglImport* import = opengl && picture.gpu() ? EglImport::current() : nullptr) {
+        Result<DmaBufPicture> planes = export_dma_buf(picture);
+        if (planes && import->takes(planes->planes[0]) && import->takes(planes->planes[1])) {
+            planes_material()->set_picture(picture, *import, *planes);
+            source = QRectF(0, 0, double(picture.width()) / planes->planes[0].width,
+                            double(picture.height()) / planes->planes[0].height);
+            drawn_in_place.fetch_add(1, std::memory_order_relaxed);
+            drawn = true;
+        }
+    }
 #else
-    (void)gles;
+    (void)opengl;
 #endif
     if (!drawn) {
         if (picture.gpu()) {  // read out first
@@ -357,7 +557,7 @@ void VideoNode::set_picture(VideoFrame picture, bool gles) {
             if (!read) return;
             picture = std::move(*read);
         }
-        planes()->set_picture(picture);
+        planes_material()->set_picture(picture);
     }
     picture_size_ = QSize(int(picture.width()), int(picture.height()));
     if (source != source_) {
@@ -372,6 +572,14 @@ void VideoNode::place(const QRectF& rect) {
     placed_ = rect;
     QSGGeometry::updateTexturedRectGeometry(geometry(), rect, source_);
     markDirty(DirtyGeometry);
+}
+
+uint64_t pictures_drawn_in_place() noexcept {
+#ifdef RATCAST_VIDEO_DMA_BUF
+    return drawn_in_place.load(std::memory_order_relaxed);
+#else
+    return 0;
+#endif
 }
 
 QRectF fitted(QSizeF picture, const QRectF& bounds) {

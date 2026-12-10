@@ -1,5 +1,6 @@
 # Ratcast.Video: VideoView, the Qt Quick item that draws a player's pictures —
-# their planes as textures, turned into colour by a shader (shaders/), or on
+# their planes as textures, turned into colour by a shader (shaders/) — on
+# Linux VA-API's pictures' planes imported from their DMA-BUFs — or on
 # Android a picture in GPU memory where it is (external.frag). A static QML
 # module: the app links its plugin.
 
@@ -31,6 +32,9 @@ target_link_libraries(ratcast_video
 )
 if(ANDROID)  # pictures in GPU memory drawn where they are
     target_link_libraries(ratcast_video PRIVATE EGL GLESv2)
+elseif(TARGET ratcast::vaapi)  # VA-API's, from their DMA-BUFs through EGL
+    target_link_libraries(ratcast_video PRIVATE ratcast::vaapi)
+    target_compile_definitions(ratcast_video PRIVATE RATCAST_VIDEO_DMA_BUF)
 endif()
 ratcast_target_defaults(ratcast_video)
 

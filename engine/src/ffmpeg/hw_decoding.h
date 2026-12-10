@@ -33,9 +33,10 @@ bool decodes_on_gpu(Codec codec);
 Result<BufferRefPtr> hw_decoding_device(Codec codec);
 
 /// The top-left `width` x `height` of the picture in hardware frame `frame`,
-/// a decoder's: kept where it is if `gpu` (a GpuPicture holding the frame),
-/// read into memory otherwise. The reference moves out of `frame`. Nullopt
-/// for a picture that cannot be had either way.
+/// a decoder's, decoded by the time this returns: kept where it is if `gpu`
+/// (a GpuPicture holding the frame), read into memory otherwise. The
+/// reference moves out of `frame`. Nullopt for a picture that cannot be had
+/// either way.
 std::optional<VideoFrame> take_hw_picture(AVFrame& frame, uint32_t width, uint32_t height,
                                           Timestamp capture_time, bool gpu);
 

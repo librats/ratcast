@@ -10,6 +10,8 @@
 #include <QSGGeometryNode>
 #include <QSize>
 
+#include <cstdint>
+
 #include "ratcast/engine/video_frame.h"
 
 namespace ratcast::app {
@@ -21,17 +23,19 @@ public:
     VideoNode();
 
     /// Draw `picture` from the next frame of the window on: I420 or NV12 —
-    /// in memory, or in Android's GPU memory, drawn where it is when the
-    /// window is drawn through OpenGL ES (`gles`), else copied out first.
-    void set_picture(VideoFrame picture, bool gles);
+    /// in memory, or in GPU memory: drawn where it is when the window is
+    /// drawn through OpenGL (`opengl`) — Android's on OpenGL ES, VA-API's
+    /// through EGL — else read out first.
+    void set_picture(VideoFrame picture, bool opengl);
     /// The size of the picture drawn; empty before the first.
     QSize picture_size() const noexcept { return picture_size_; }
     /// Draw the picture over `rect`.
     void place(const QRectF& rect);
 
 private:
-    /// The material for pictures in memory, made the node's if it is not.
-    VideoMaterial* planes();
+    /// The material for pictures drawn from their planes, made the node's if
+    /// it is not.
+    VideoMaterial* planes_material();
 
     VideoMaterial* material_ = nullptr;  ///< the node's, if pictures in memory are drawn
     QSize picture_size_;
@@ -40,6 +44,10 @@ private:
     /// larger than its picture.
     QRectF source_{0, 0, 1, 1};
 };
+
+/// Pictures in GPU memory drawn where they are on Linux (from their
+/// DMA-BUFs, ratcast/engine/dma_buf.h) since the process began.
+uint64_t pictures_drawn_in_place() noexcept;
 
 /// Where a `picture`-sized picture goes in `bounds`: as large as fits, its
 /// shape kept, centred.

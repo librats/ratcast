@@ -295,7 +295,7 @@ const CARDS: { span: string; icon: LucideIcon; title: string; text: string; demo
     span: "lg:col-span-2",
     icon: Cpu,
     title: "Hardware encoding",
-    text: "AV1, HEVC and H.264 on NVENC, AMF, Quick Sync or VA-API; HEVC and H.264 on VideoToolbox on a Mac. On Windows, macOS, Android and Linux (Wayland, VA-API) the screen reaches the encoder without leaving the GPU, and Android and Linux decode on it too.",
+    text: "AV1, HEVC and H.264 on NVENC, AMF, Quick Sync or VA-API; HEVC and H.264 on VideoToolbox on a Mac. On Windows, macOS, Android and Linux (Wayland, VA-API) the screen reaches the encoder without leaving the GPU, and Android and Linux decode on it and show the pictures from there too.",
     demo: <Encoders />,
   },
   {

@@ -17,8 +17,10 @@
 
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <thread>
 
+#include "ratcast/engine/video_codec.h"
 #include "ratcast/engine/video_convert.h"
 #include "video_node.h"
 
@@ -182,6 +184,67 @@ TEST_F(VideoViewTest, ClearedItDrawsNothing) {
     EXPECT_TRUE(near(draw().pixel(48, 16), qRgb(0, 0, 0)));
     show(quadrants(64, 64, PixelFormat::I420, {}));
     EXPECT_TRUE(near(draw().pixel(48, 16), kQuadrants[0])) << "until the next picture";
+}
+
+/// `picture` through a GPU's encoder and decoder, coming out in GPU memory
+/// (VA-API's on Linux); nullopt where there is no such decoder here.
+std::optional<VideoFrame> in_gpu_memory(const VideoFrame& picture) {
+    for (const Codec codec : {Codec::H264, Codec::H265}) {
+        if (!decodes_in_hardware(codec)) continue;
+        VideoEncoderConfig config;
+        config.codec = codec;
+        config.width = picture.width();
+        config.height = picture.height();
+        config.bitrate = 8'000'000;  // flat quadrants, nearly as they are
+        Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
+        VideoDecoderConfig decoding;
+        decoding.codec = codec;
+        decoding.gpu = true;
+        Result<std::unique_ptr<VideoDecoder>> decoder = open_video_decoder(decoding);
+        if (!encoder || !decoder) continue;
+        std::optional<VideoFrame> out;
+        (void)(*encoder)->encode(picture, true, [&](EncodedVideo&& video) {
+            const EncodedFrame frame{video.info, Buffer::copy_of(video.payload.bytes())};
+            (void)(*decoder)->decode(frame, [&](VideoFrame&& p) { out = std::move(p); });
+        });
+        if (out && out->gpu()) return out;
+    }
+    return std::nullopt;
+}
+
+TEST_F(VideoViewTest, APictureInGpuMemoryIsDrawnAsFromMemory) {
+    // Of a size the codecs code in more lines (120 in 128): the picture's
+    // part of its buffer drawn, no more — here pixel for pixel.
+    const std::optional<VideoFrame> gpu = in_gpu_memory(
+        quadrants(256, 120, PixelFormat::NV12, {ColorMatrix::BT709, ColorRange::Limited}));
+    if (!gpu) GTEST_SKIP() << "no decoder here hands out pictures in GPU memory";
+    Result<VideoFrame> read = download_frame(*gpu);
+    ASSERT_TRUE(read);
+    window_->resize(256, 120);
+    view_->setSize(QSizeF(256, 120));
+
+    const uint64_t before = pictures_drawn_in_place();
+    show(*gpu);
+    const QImage image = draw();
+    const uint64_t in_place = pictures_drawn_in_place() - before;
+    show(*read);
+    const QImage expected = draw();
+
+    // Where Qt Quick draws through EGL (Wayland's), from the GPU's memory.
+    if (QGuiApplication::platformName() == QStringLiteral("wayland") &&
+        window_->rendererInterface()->graphicsApi() == QSGRendererInterface::OpenGL) {
+        EXPECT_GT(in_place, 0u) << "read into memory where it could be drawn in place";
+    }
+    for (int y = 2; y < 120; y += 4) {
+        for (int x = 2; x < 256; x += 4) {
+            ASSERT_TRUE(near(image.pixel(x, y), expected.pixel(x, y))) << "at " << x << "," << y;
+        }
+    }
+    EXPECT_TRUE(near(image.pixel(64, 30), kQuadrants[0]));
+    EXPECT_TRUE(near(image.pixel(192, 30), kQuadrants[1]));
+    EXPECT_TRUE(near(image.pixel(64, 90), kQuadrants[2]));
+    EXPECT_TRUE(near(image.pixel(192, 90), kQuadrants[3]));
+    EXPECT_EQ(view_->pictureSize(), QSize(256, 120));
 }
 
 TEST(VideoView, ItsSinkOutlivesIt) {
