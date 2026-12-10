@@ -22,6 +22,17 @@ if(NOT RATCAST_WITH_OPENH264 STREQUAL "OFF")
     endif()
     if(RATCAST_LIBOPENH264_FOUND)
         set(RATCAST_OPENH264_FOUND TRUE)
+        # Its static build names the C++ runtime it was built with (-lc++,
+        # -lstdc++), which pkg-config's module turns into whatever file of that
+        # name it finds first: with the NDK, the host's libc++.so among the
+        # toolchain's own. The compiler links the runtime itself (on Android
+        # the one ANDROID_STL asks for), so it is left out.
+        get_target_property(libraries PkgConfig::RATCAST_LIBOPENH264 INTERFACE_LINK_LIBRARIES)
+        if(libraries)
+            list(FILTER libraries EXCLUDE REGEX "(^-l|^|/)(lib)?(c|stdc)\\+\\+(\\.[^/]*)?$")
+            set_target_properties(PkgConfig::RATCAST_LIBOPENH264 PROPERTIES
+                INTERFACE_LINK_LIBRARIES "${libraries}")
+        endif()
         add_library(ratcast::openh264 ALIAS PkgConfig::RATCAST_LIBOPENH264)
         ratcast_pkg_config_per_config(PkgConfig::RATCAST_LIBOPENH264)
         message(STATUS "OpenH264: ${RATCAST_LIBOPENH264_VERSION}")
