@@ -178,7 +178,9 @@ TEST_P(VideoCodecTest, ABitrateChangeTakesEffect) {
 // each would send 24/60 of it. Measured against what it sends at 60, as some
 // encoders run over on noise alike at any rate.
 TEST_P(VideoCodecTest, SpendsTheBitrateOnPicturesFewerThanItsFrameRate) {
-    encoder_->set_bitrate(600'000);
+    // No lower at this size: asked for 600 kbit/s of noise at 60, SVT-AV1 sends
+    // twice that, too much to measure what it sends at 24 against.
+    encoder_->set_bitrate(864'000);
     using Spacing = std::vector<std::chrono::microseconds>;
     Timestamp at{1s};
     uint64_t index = 0;
