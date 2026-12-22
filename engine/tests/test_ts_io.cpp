@@ -291,6 +291,7 @@ TEST(TsIoTest, PlaysAFileInRealTimeByItsPcr) {
     Result<std::unique_ptr<TsInput>> input = open_ts_input(path.string());
     ASSERT_TRUE(input);
     Received received;
+    const Timestamp began = SteadyClock::instance().now();
     // Quiet after 5 ms: between every two blocks, 20 ms apart.
     ASSERT_TRUE((*input)->start(received.sink(), received.end(), 5ms));
     {
@@ -302,8 +303,10 @@ TEST(TsIoTest, PlaysAFileInRealTimeByItsPcr) {
 
     EXPECT_EQ(received.bytes, written);
     ASSERT_EQ(received.at.size(), 10u);
-    const Duration took = received.at.back() - received.at.front();
-    EXPECT_GE(took, 175ms);
+    // From the start, not the first block: that one may come late, the last
+    // on time.
+    const Duration took = received.at.back() - began;
+    EXPECT_GE(took, 180ms);
     EXPECT_LE(took, 400ms + kWakeSlack);  // a slow machine's sleeps
     // A notice in every gap of 5 ms between two blocks, and only there. A sleep
     // that made a block more than 15 ms late leaves none before the next: due

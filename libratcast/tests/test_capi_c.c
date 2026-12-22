@@ -68,6 +68,23 @@ static int wait_until(atomic_int* flag, int value) {
     return 0;
 }
 
+/* Where the frames of a failed run went: the network or the playout. */
+static void report(rats_t sender_node, rats_t viewer_node, ratcast_t viewer) {
+    ratcast_incoming_stats_t in = {0};
+    rats_path_stats_t path = {0};
+    if (!sender_node || !viewer_node || !viewer) return;
+    if (ratcast_incoming_stats(viewer, rats_local_id(sender_node), kStream, &in) == RATCAST_OK) {
+        fprintf(stderr, "viewer: received %llu, played %llu, play_lost %llu, play_late %llu\n",
+                (unsigned long long)in.frames_received, (unsigned long long)in.played,
+                (unsigned long long)in.play_lost, (unsigned long long)in.play_late);
+    }
+    if (rats_path_stats(sender_node, rats_local_id(viewer_node), &path) == RATS_OK) {
+        fprintf(stderr, "sender: live_sent %llu, live_expired %llu, bytes_lost %llu, srtt %u us\n",
+                (unsigned long long)path.live_sent, (unsigned long long)path.live_expired,
+                (unsigned long long)path.bytes_lost, (unsigned)path.srtt_us);
+    }
+}
+
 #define CHECK(condition)                                                    \
     do {                                                                    \
         if (!(condition)) {                                                 \
@@ -141,6 +158,7 @@ int main(void) {
            atomic_load(&v.frames));
 
 done:
+    if (failed) report(sender_node, viewer_node, v.media);
     if (viewer_node) rats_destroy(viewer_node);
     if (sender_node) rats_destroy(sender_node);
     return failed;
