@@ -71,9 +71,11 @@ TEST(AAudioTest, APlaybackIsPulledWithPlayTimesAheadThatRunOn) {
     Tone tone;
     if (!tone.play()) GTEST_SKIP() << "no sound output here";
     std::this_thread::sleep_for(500ms);
+    // Before it is stopped: a pull made as the device stops is heard by nobody,
+    // and its play time is no more than now.
+    const std::vector<Tone::Pull> pulls = tone.pulls();
     tone.stop();
 
-    const std::vector<Tone::Pull> pulls = tone.pulls();
     ASSERT_GT(pulls.size(), 10u);
     // Pulled in real time once it runs, which some devices take a good while
     // to after the first pulls: as much in the second half of the pulls as

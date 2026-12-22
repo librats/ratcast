@@ -179,8 +179,11 @@ TEST_P(VideoCodecTest, ABitrateChangeTakesEffect) {
 // encoders run over on noise alike at any rate.
 TEST_P(VideoCodecTest, SpendsTheBitrateOnPicturesFewerThanItsFrameRate) {
     // No lower at this size: asked for 600 kbit/s of noise at 60, SVT-AV1 sends
-    // twice that, too much to measure what it sends at 24 against.
-    encoder_->set_bitrate(864'000);
+    // twice that, too much to measure what it sends at 24 against. Qualcomm's
+    // HEVC keeps to its bitrate on noise only from about 4 Mbit/s: at 864 kbit/s
+    // it swings between next to none and 2 Mbit/s for as long as it runs.
+    const bool swings_low = GetParam().name == "hevc_mediacodec";
+    encoder_->set_bitrate(swings_low ? 4'000'000 : 864'000);
     using Spacing = std::vector<std::chrono::microseconds>;
     Timestamp at{1s};
     uint64_t index = 0;
