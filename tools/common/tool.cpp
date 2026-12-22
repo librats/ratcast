@@ -9,8 +9,7 @@
 #include "ratcast/client/simulcast.h"
 #include "ratcast/engine/pattern_source.h"
 #include "ratcast/engine/video_codec.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::tools {
 namespace {
@@ -91,8 +90,7 @@ void catch_interrupts() {
 bool interrupted() noexcept { return g_interrupted.load(); }
 
 void set_verbose(bool verbose) {
-    librats::Logger::getInstance().set_log_level(verbose ? librats::LogLevel::DEBUG
-                                                         : librats::LogLevel::WARN);
+    log_to_console(verbose ? degitx::log::Level::debug : degitx::log::Level::warn);
     set_codec_logging(verbose);
 }
 

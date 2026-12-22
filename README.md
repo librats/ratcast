@@ -192,7 +192,8 @@ ctest --preset debug
 
 If you already cloned without `--recursive`, run `git submodule update --init --recursive`.
 
-**Requirements:** CMake 3.22+, Ninja and a C++20 compiler. The media libraries are optional:
+**Requirements:** CMake 3.25+, Ninja and a C++20 compiler: GCC 14+, Clang 19+, Apple Clang 16+ or
+MSVC 19.44+ (Visual Studio 2022 17.14). The media libraries are optional:
 FFmpeg, OpenH264 (H.264 in software on its own API: without it, FFmpeg's `libopenh264` if it
 has it, which makes keyframes of its own), libopus, PipeWire (Linux), XCB (`xcb-shm`,
 `xcb-randr`, `xcb-xfixes`, `xcb-composite`: a screen or a window under X11), VA-API (`libva`,
@@ -211,7 +212,7 @@ Programs are built into `build/<preset>/bin`.
 <details>
 <summary><b>Windows</b></summary>
 
-You need Visual Studio 2022 (MSVC) and the Windows SDK. The media libraries come from
+You need Visual Studio 2022 17.14 or newer (MSVC) and the Windows SDK. The media libraries come from
 [vcpkg](https://vcpkg.io), and WebRTC's AudioProcessing comes from the overlay port in this
 repository:
 
@@ -253,7 +254,7 @@ DLLs, Qt and MSVC's runtime.
 <details>
 <summary><b>macOS</b></summary>
 
-You need macOS 14 or newer and Xcode's command-line tools. FFmpeg, OpenH264, Opus and SDL3 come from
+You need macOS 14 or newer and Xcode 16's command-line tools or newer. FFmpeg, OpenH264, Opus and SDL3 come from
 Homebrew. WebRTC's AudioProcessing isn't in Homebrew, so it comes from the overlay port in this
 repository through [vcpkg](https://vcpkg.io):
 

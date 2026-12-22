@@ -54,7 +54,7 @@ public:
     ~MediaService() override;
 
     void attach(librats::NodeContext& ctx) override;
-    void start() override;
+    librats::Status start() override;
     void stop() override;
 
     /// The session, usable from construction on; it reaches peers once the

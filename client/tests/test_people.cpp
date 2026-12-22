@@ -12,10 +12,12 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -58,7 +60,7 @@ public:
         EXPECT_TRUE(node_.start());
     }
     ~Server() { node_.stop(); }
-    librats::HostEndpoint address() const { return {"127.0.0.1", node_.listen_port()}; }
+    librats::HostAddress address() const { return {"127.0.0.1", node_.listen_port()}; }
 
 private:
     static librats::NodeConfig node_config() {
@@ -79,7 +81,7 @@ public:
         config.bind_address = "127.0.0.1";
         config.data_dir = dir.string();
         // Nothing answers there: not the internet's.
-        config.bootstrap_nodes = {librats::HostEndpoint("127.0.0.1", 9)};
+        config.bootstrap_nodes = {librats::HostAddress{"127.0.0.1", 9}};
         config.discover_external_ip = false;
         auto dht = std::make_unique<librats::DhtDiscovery>(config);
         dht->set_keys(std::vector<std::string>{});
@@ -88,7 +90,7 @@ public:
         EXPECT_TRUE(wait_for([&] { return dht_->dht_port() != 0; }, 5s));
     }
     ~Seed() { node_.stop(); }
-    librats::HostEndpoint address() const { return {"127.0.0.1", dht_->dht_port()}; }
+    librats::HostAddress address() const { return {"127.0.0.1", dht_->dht_port()}; }
 
 private:
     static librats::NodeConfig node_config() {
@@ -103,8 +105,8 @@ private:
 
 /// Where home nodes meet: at servers, or through a DHT (none: not so).
 struct Meeting {
-    std::vector<librats::HostEndpoint> servers;
-    std::vector<librats::HostEndpoint> dht;
+    std::vector<librats::HostAddress> servers;
+    std::vector<librats::HostAddress> dht;
 };
 
 /// A person's device: its People, its data directory, what it was told.
@@ -278,7 +280,7 @@ protected:
         return device;
     }
 
-    librats::HostEndpoint server_address() const { return server_.address(); }
+    librats::HostAddress server_address() const { return server_.address(); }
 
     Folder folder_;
     Server server_;
@@ -596,6 +598,29 @@ TEST_F(PeopleTest, ADeviceRefusedOrWithoutTheLinkBecomesNobody) {
     EXPECT_EQ(tablet->joined_.load(), -1);
 }
 
+TEST_F(PeopleTest, ANameCutInsideACharacterDoesNotLoseTheBook) {
+    auto ann = device("Ann");
+    auto bob = device("Bob");
+    ASSERT_NO_FATAL_FAILURE(befriend(*ann, *bob));
+    const std::string link = bob->people->link();
+    bob->stop();
+
+    // As versions up to 1.0.35 wrote a name of over 128 bytes: the first byte
+    // of a character, and not the rest.
+    const std::filesystem::path book = folder_.of("Bob", {}) / "people.json";
+    std::stringstream text;
+    text << std::ifstream(book, std::ios::binary).rdbuf();
+    std::string written = text.str();
+    const size_t name = written.find("\"Ann\"");
+    ASSERT_NE(name, std::string::npos) << written;
+    written.insert(name + 4, "\xD0");
+    std::ofstream(book, std::ios::binary | std::ios::trunc) << written;
+
+    bob->start();
+    EXPECT_TRUE(bob->has_friend(*ann->people));
+    EXPECT_EQ(bob->people->link(), link);
+}
+
 TEST_F(PeopleTest, ABackupBringsThePersonBack) {
     auto ann = device("Ann");
     auto bob = device("Bob");
@@ -664,7 +689,7 @@ namespace {
 /// under the room's key.
 class InTheRoom {
 public:
-    InTheRoom(const librats::HostEndpoint& server, const std::string& key) : node_(node_config()) {
+    InTheRoom(const librats::HostAddress& server, const std::string& key) : node_(node_config()) {
         librats::Rendezvous::Config meeting;
         meeting.servers = {server};
         meeting.keys = {key};

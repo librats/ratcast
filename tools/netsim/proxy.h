@@ -13,7 +13,7 @@
  *
  * One thread runs it all: it reads what comes, hands each datagram to its
  * link, and sends it on when the link says it leaves — to the millisecond the
- * poller waits in, so a little later than netem's timers.
+ * loop waits in, so a little later than netem's timers.
  */
 
 #include <atomic>
@@ -30,9 +30,10 @@
 #include "netsim/link.h"
 #include "ratcast/core/time.h"
 
+#include <degitx/async/event_loop.hpp>
+#include <degitx/net/udp.hpp>
+
 #include "librats/core/address.h"
-#include "librats/core/io_poller.h"
-#include "librats/core/socket.h"
 
 namespace ratcast::netsim {
 
@@ -88,7 +89,7 @@ private:
     struct Departure {
         Timestamp at;
         uint64_t order;  ///< ties leave as they came
-        librats::socket_t socket;
+        degitx::net::UdpSocket* socket;
         librats::Address to;
         std::vector<uint8_t> bytes;
         bool forward;
@@ -100,23 +101,30 @@ private:
 
     explicit Proxy(ProxyConfig config);
 
-    void read(librats::socket_t socket, std::vector<uint8_t>& buffer, Timestamp now);
-    /// The socket toward the target for `dialer`, opened on its first datagram.
-    librats::socket_t upstream(const librats::Address& dialer);
-    void schedule(Link& link, bool forward, librats::socket_t socket, const librats::Address& to,
-                  std::span<const uint8_t> bytes, Timestamp now);
+    /// A socket on `at`, its datagrams handed to `read` while run() waits.
+    degitx::Result<degitx::net::UdpSocket> open_socket(const librats::Address& at);
+    /// Everything `socket` holds, each datagram given to `take(bytes, from)`.
+    template <typename Take>
+    void read(degitx::net::UdpSocket& socket, const Take& take);
+    void read_dialers();
+    void read_target(degitx::net::UdpSocket& socket, const librats::Address& dialer);
+    /// The socket toward the target for `dialer`, opened on its first
+    /// datagram; null if it cannot be.
+    degitx::net::UdpSocket* upstream(const librats::Address& dialer);
+    void schedule(Link& link, bool forward, degitx::net::UdpSocket& socket,
+                  const librats::Address& to, std::span<const uint8_t> bytes, Timestamp now);
     void send_due(Timestamp now);
     void apply_changes(Timestamp now);
 
     const ProxyConfig config_;
-    std::unique_ptr<librats::IOPoller> poller_;
-    librats::socket_t listen_ = RATS_INVALID_SOCKET;
+    std::unique_ptr<degitx::async::EventLoop> loop_;  ///< outlives the sockets
+    degitx::net::UdpSocket listen_;
     uint16_t port_ = 0;
     std::atomic<bool> stopping_{false};
 
     // The thread's own.
-    std::map<librats::Address, librats::socket_t> upstream_;   ///< by dialer
-    std::map<librats::socket_t, librats::Address> dialer_of_;  ///< by upstream socket
+    std::map<librats::Address, degitx::net::UdpSocket> upstream_;  ///< by dialer
+    std::vector<uint8_t> buffer_;
     std::priority_queue<Departure, std::vector<Departure>, std::greater<>> departures_;
     uint64_t order_ = 0;
     std::optional<Timestamp> first_;  ///< the first datagram

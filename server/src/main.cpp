@@ -15,9 +15,8 @@
 #include <string_view>
 #include <thread>
 
+#include "ratcast/log.h"
 #include "ratcast/server/server.h"
-
-#include "librats/util/logger.h"
 
 namespace {
 
@@ -97,8 +96,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    librats::Logger::getInstance().set_log_level(verbose ? librats::LogLevel::DEBUG
-                                                         : librats::LogLevel::WARN);
+    ratcast::log_to_console(verbose ? degitx::log::Level::debug : degitx::log::Level::warn);
     std::signal(SIGINT, on_interrupt);
     std::signal(SIGTERM, on_interrupt);
 #ifdef SIGPIPE

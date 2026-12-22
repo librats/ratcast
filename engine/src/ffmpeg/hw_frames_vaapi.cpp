@@ -11,6 +11,7 @@
 
 #include "ffmpeg/hw_decoding.h"
 #include "ffmpeg/hw_frames.h"
+#include "ratcast/log.h"
 
 extern "C" {
 #include <libavutil/hwcontext.h>
@@ -18,8 +19,6 @@ extern "C" {
 }
 
 #include "linux/vaapi.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast::av {
 namespace {

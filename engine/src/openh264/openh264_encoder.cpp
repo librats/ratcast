@@ -17,10 +17,9 @@
 #include <utility>
 
 #include "ratcast/engine/video_convert.h"
+#include "ratcast/log.h"
 #include "ratcast/stream/frame.h"
 #include "video/picture_spacing.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast::openh264 {
 namespace {

@@ -37,7 +37,7 @@
 
 #include "ratcast/session/media_network.h"
 
-#include "librats/core/host_endpoint.h"
+#include "librats/core/address.h"
 
 namespace ratcast {
 
@@ -56,7 +56,7 @@ struct RoomSecret {
 /// secret, which it does not tell.
 std::string room_key(const RoomSecret& room);
 
-using RatsUrl = std::variant<librats::HostEndpoint, PeerId, RoomSecret>;
+using RatsUrl = std::variant<librats::HostAddress, PeerId, RoomSecret>;
 
 /// Nullopt for anything that is no kind of them.
 std::optional<RatsUrl> parse_rats_url(std::string_view url);
@@ -67,7 +67,7 @@ std::string to_string(const RatsUrl& url);
 /// of: "?via=…", one or more joined by '&' (any other parameter passed over).
 struct RatsLink {
     RatsUrl url;
-    std::vector<librats::HostEndpoint> via = {};
+    std::vector<librats::HostAddress> via = {};
 
     bool operator==(const RatsLink&) const = default;
 };
@@ -92,6 +92,6 @@ inline constexpr uint16_t kServerPort = 7700;
 /// A server as a user writes one: "HOST", "HOST:PORT" or "rats://HOST[:PORT]"
 /// ("[IPV6]" for an IPv6 address), the port kServerPort if none is given.
 /// Nullopt for anything else.
-std::optional<librats::HostEndpoint> parse_server(std::string_view text);
+std::optional<librats::HostAddress> parse_server(std::string_view text);
 
 }  // namespace ratcast

@@ -200,7 +200,7 @@ struct ratcast_media final : public librats::Subsystem {
         : handlers_(handlers), service_(session_handlers(), config) {}
 
     void attach(librats::NodeContext& ctx) override { service_.attach(ctx); }
-    void start() override { service_.start(); }
+    librats::Status start() override { return service_.start(); }
     void stop() override { service_.stop(); }
 
     MediaSession& session() noexcept { return service_.session(); }

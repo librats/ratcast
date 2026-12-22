@@ -15,8 +15,7 @@
 #include <type_traits>
 
 #include "macos/pixel_buffer.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast {
 namespace {

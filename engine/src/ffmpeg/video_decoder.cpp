@@ -13,9 +13,8 @@
 #include "ffmpeg/av.h"
 #include "ffmpeg/hw_decoding.h"
 #include "ratcast/engine/video_codec.h"
+#include "ratcast/log.h"
 #include "video/codec_backend.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace {

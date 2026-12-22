@@ -1,5 +1,6 @@
 #include "session/sframe.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <random>
@@ -8,8 +9,10 @@
 
 #include "ratcast/stream/frame.h"
 
-#include "librats/crypto/chachapoly.h"
-#include "librats/crypto/hkdf.h"
+#include <degitx/crypto/chacha20_poly1305.hpp>
+#include <degitx/crypto/hkdf.hpp>
+#include <degitx/crypto/memory.hpp>
+#include <degitx/crypto/sha256.hpp>
 
 namespace ratcast::sframe {
 namespace {
@@ -20,7 +23,10 @@ constexpr uint8_t kExtendedCtr = 0x08;  // Y
 constexpr uint8_t kValueBits = 0x07;
 constexpr uint64_t kShortLimit = 8;  // a value below fits in the config byte
 
-static_assert(kKeySize == RATS_CHACHAPOLY_KEY_SIZE && kTagSize == RATS_CHACHAPOLY_TAG_SIZE);
+using degitx::crypto::Sha256;
+using Aead = degitx::crypto::ChaCha20Poly1305;
+
+static_assert(kKeySize == Aead::kKeySize && kTagSize == Aead::kTagSize);
 
 /// Bytes of `value`, big-endian, the fewest it fits in: 1 to 8.
 size_t length_of(uint64_t value) noexcept {
@@ -34,12 +40,16 @@ void put_be(uint64_t value, size_t n, uint8_t* out) noexcept {
 }
 
 /// HKDF-Expand(secret, label | KID | suite, n), RFC 9605 §4.4.2.
-void expand(const uint8_t* secret, std::string_view label, uint64_t kid, uint8_t* out, size_t n) {
+void expand(const Sha256::Digest& secret, std::string_view label, uint64_t kid,
+            std::span<uint8_t> out) {
     std::vector<uint8_t> info(label.begin(), label.end());
     info.resize(label.size() + 8 + 2);
     put_be(kid, 8, info.data() + label.size());
     put_be(kCipherSuite, 2, info.data() + label.size() + 8);
-    rats_hkdf_sha256_expand(secret, info.data(), info.size(), out, n);
+    // Fails only for more than 255 digests of output.
+    [[maybe_unused]] const degitx::Status expanded = degitx::crypto::hkdf_expand<Sha256>(
+        secret, std::as_bytes(std::span(info)), std::as_writable_bytes(out));
+    assert(expanded);
 }
 
 /// The SFrame header, then the metadata — a frame's header, which fits in
@@ -53,8 +63,9 @@ public:
         std::memcpy(bytes_.data() + header.size(), metadata.data(), metadata.size());
     }
     bool fits() const noexcept { return size_ <= bytes_.size(); }
-    const uint8_t* data() const noexcept { return bytes_.data(); }
-    size_t size() const noexcept { return size_; }
+    std::span<const std::byte> bytes() const noexcept {
+        return std::as_bytes(std::span(bytes_).first(size_));
+    }
 
 private:
     std::array<uint8_t, kMaxHeaderSize + kFrameHeadroom> bytes_;
@@ -117,11 +128,12 @@ Result<ReadHeader> read_header(std::span<const uint8_t> sealed) {
 }
 
 Key::Key(uint64_t kid, const BaseKey& base) : kid_(kid) {
-    uint8_t secret[RATS_HKDF_SHA256_HASH_LEN];
-    rats_hkdf_sha256_extract(nullptr, 0, base.data(), base.size(), secret);
-    expand(secret, "SFrame 1.0 Secret key ", kid, key_.data(), key_.size());
-    expand(secret, "SFrame 1.0 Secret salt ", kid, salt_.data(), salt_.size());
-    std::memset(secret, 0, sizeof secret);
+    Sha256::Digest secret =
+        degitx::crypto::hkdf_extract<Sha256>({}, std::as_bytes(std::span(base)));
+    expand(secret, "SFrame 1.0 Secret key ", kid, key_);
+    expand(secret, "SFrame 1.0 Secret salt ", kid, salt_);
+    std::fill_n(salt_.begin(), 4, uint8_t{0});  // as on the wire since the first: sframe.h
+    degitx::crypto::secure_zero(secret);
 }
 
 std::array<uint8_t, 12> Key::nonce(uint64_t ctr) const noexcept {
@@ -140,8 +152,9 @@ MutableBuffer Key::seal(uint64_t ctr, std::span<const uint8_t> metadata,
     const Aad aad(std::span(out, size), metadata);
     assert(aad.fits());
     const std::array<uint8_t, 12> iv = nonce(ctr);
-    rats_chachapoly_encrypt(key_.data(), iv.data(), aad.data(), aad.size(), plaintext.data(),
-                            plaintext.size(), out + size);
+    Aead(std::as_bytes(std::span(key_)))
+        .seal(std::as_bytes(std::span(iv)), aad.bytes(), std::as_bytes(plaintext),
+              std::as_writable_bytes(std::span(out + size, plaintext.size() + kTagSize)));
     return sealed;
 }
 
@@ -156,8 +169,9 @@ Result<Buffer> Key::open(const ReadHeader& header, std::span<const uint8_t> meta
     const Aad aad(sealed.first(header.size), metadata);
     const std::array<uint8_t, 12> iv = nonce(header.header.ctr);
     if (!aad.fits() ||
-        rats_chachapoly_decrypt(key_.data(), iv.data(), aad.data(), aad.size(), ciphertext.data(),
-                                ciphertext.size(), out) == RATS_CHACHAPOLY_DECRYPT_FAILED) {
+        !Aead(std::as_bytes(std::span(key_)))
+             .open(std::as_bytes(std::span(iv)), aad.bytes(), std::as_bytes(ciphertext),
+                   std::as_writable_bytes(std::span(out, ciphertext.size() - kTagSize)))) {
         return fail(Errc::Malformed);
     }
     return std::move(plain).freeze();

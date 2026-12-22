@@ -6,8 +6,7 @@
 #include <utility>
 
 #include "ratcast/client/chat_files.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast {
 namespace {
@@ -88,9 +87,9 @@ void FileExchange::stop(const FileId& id) {
         if (it == fetches_.end()) return;
         Fetch& fetch = it->second;
         if (fetch.transfer && fetch.asking) {
-            // Ends as its progress says, Cancelled.
+            // Ends as its progress says, Cancelled — or as it ended already.
             fetch.stopping = true;
-            transfer_.cancel(*fetch.asking, *fetch.transfer);
+            static_cast<void>(transfer_.cancel(*fetch.asking, *fetch.transfer));
             return;
         }
         end(id, fail(Errc::Cancelled));
@@ -154,7 +153,7 @@ void FileExchange::run(std::stop_token stop) {
 
 void FileExchange::on_asked(const PeerId& peer, const FileId& id) {
     if (const std::optional<std::string> path = held(id)) {
-        if (transfer_.send_file(peer, *path) != 0) {
+        if (transfer_.send_file(peer, *path)) {
             LOG_INFO("files", "sending " << short_of(id) << " to " << peer.short_hex());
             return;
         }
@@ -226,7 +225,7 @@ FileExchange::Fetch* FileExchange::awaiting(const PeerId& peer, std::optional<ui
 void FileExchange::on_offer(const Transfer::Offer& offer) {
     Fetch* fetch = offer.is_directory ? nullptr : awaiting(offer.from, offer.size);
     if (!fetch) {
-        transfer_.reject(offer.from, offer.id);
+        static_cast<void>(transfer_.reject(offer.from, offer.id));  // or gone by itself
         return;
     }
     // Under its name as this system can have it, in a folder of its id: no
@@ -236,7 +235,14 @@ void FileExchange::on_offer(const Transfer::Offer& offer) {
     fs::create_directories(folder, error);
     fetch->transfer = offer.id;
     fetch->path = utf8_of(folder / path_of(local_file_name(fetch->file.name)));
-    transfer_.accept(offer.from, offer.id, fetch->path);
+    if (const librats::Status accepted = transfer_.accept(offer.from, offer.id, fetch->path);
+        !accepted) {
+        // Taken back meanwhile, or its sender gone: no progress tells of it.
+        const FileId id = fetch->file.id;
+        LOG_INFO("files", short_of(id) << " of " << offer.from.short_hex()
+                                       << " not taken: " << accepted.error().message());
+        ask_next(id);
+    }
 }
 
 void FileExchange::on_progress(const Transfer::Progress& progress) {
@@ -247,9 +253,9 @@ void FileExchange::on_progress(const Transfer::Progress& progress) {
     const FileId id = it->first;
     Fetch& fetch = it->second;
     switch (progress.status) {
-        case Transfer::Status::Pending:
-        case Transfer::Status::Active:
-        case Transfer::Status::Paused: {
+        case Transfer::State::Pending:
+        case Transfer::State::Active:
+        case Transfer::State::Paused: {
             const auto now = std::chrono::steady_clock::now();
             if (now - fetch.told_at < kProgressEvery) return;
             fetch.told_at = now;
@@ -257,7 +263,7 @@ void FileExchange::on_progress(const Transfer::Progress& progress) {
                 handlers_.progress(id, progress.bytes_transferred, progress.total_bytes);
             return;
         }
-        case Transfer::Status::Completed: {
+        case Transfer::State::Completed: {
             const std::string path = fetch.path;
             // Whatever it sent, it is kept only as what was asked for.
             const Result<FileId> came = file_id(path, &stopping_);
@@ -274,12 +280,12 @@ void FileExchange::on_progress(const Transfer::Progress& progress) {
             ask_next(id);
             return;
         }
-        case Transfer::Status::Failed:
-        case Transfer::Status::Cancelled:
+        case Transfer::State::Failed:
+        case Transfer::State::Cancelled:
             LOG_INFO("files", short_of(id)
                                   << " from " << progress.peer.short_hex()
-                                  << (progress.status == Transfer::Status::Failed ? " failed"
-                                                                                  : " stopped"));
+                                  << (progress.status == Transfer::State::Failed ? " failed"
+                                                                                 : " stopped"));
             ask_next(id);
             return;
     }

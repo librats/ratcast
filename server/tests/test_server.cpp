@@ -56,7 +56,7 @@ std::unique_ptr<librats::Node> call_node(const std::string& key, uint16_t port) 
     if (!key.empty()) {
         librats::Rendezvous::Config meeting;
         meeting.keys = {key};
-        meeting.servers = {librats::HostEndpoint("127.0.0.1", port)};
+        meeting.servers = {librats::HostAddress{"127.0.0.1", port}};
         node->add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
     }
     node->add_subsystem(std::make_unique<librats::HolePunch>());
@@ -197,13 +197,12 @@ TEST(Server, ForwardsAShareToTheViewersItCarries) {
 // Servers that announce themselves find each other in the DHT and connect;
 // a call is told of the others by the one it meets at.
 TEST(Server, ServersThatAnnounceKnowEachOtherAndTellACall) {
-    const auto announcing = [](std::vector<librats::HostEndpoint> bootstrap) {
+    const auto announcing = [](std::vector<librats::HostAddress> bootstrap) {
         ServerConfig config = server_config();
         config.announce = true;
         // A DHT of their own on loopback, which the first enters nowhere.
-        config.dht.bootstrap = bootstrap.empty()
-                                   ? std::vector{librats::HostEndpoint("127.0.0.1", 1)}
-                                   : std::move(bootstrap);
+        config.dht.bootstrap = bootstrap.empty() ? std::vector{librats::HostAddress{"127.0.0.1", 1}}
+                                                 : std::move(bootstrap);
         config.dht.stun = false;
         config.dht.search_every = 500ms;
         return start_server(config);
@@ -211,7 +210,7 @@ TEST(Server, ServersThatAnnounceKnowEachOtherAndTellACall) {
     const auto first = announcing({});
     ASSERT_TRUE(first);
     ASSERT_TRUE(wait_for([&] { return first->dht_port() != 0; }, 5s));
-    const librats::HostEndpoint entry("127.0.0.1", first->dht_port());
+    const librats::HostAddress entry{"127.0.0.1", first->dht_port()};
     const auto second = announcing({entry});
     const auto third = announcing({entry});
     ASSERT_TRUE(second && third);
@@ -230,7 +229,7 @@ TEST(Server, ServersThatAnnounceKnowEachOtherAndTellACall) {
     librats::Node call(config);
     librats::Rendezvous::Config meeting;
     meeting.keys = {"ratcast/stream/room"};
-    meeting.servers = {librats::HostEndpoint("127.0.0.1", first->port())};
+    meeting.servers = {librats::HostAddress{"127.0.0.1", first->port()}};
     auto* rendezvous = call.add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
     std::mutex mutex;
     std::vector<uint16_t> told;

@@ -11,7 +11,7 @@
 using namespace ratcast;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
-using librats::HostEndpoint;
+using librats::HostAddress;
 
 namespace {
 
@@ -42,9 +42,9 @@ protected:
     const KnownServers::Clock::time_point t0 = KnownServers::Clock::time_point(1'800'000'000s);
 };
 
-const HostEndpoint kBuilt("builtin.example", 7700);
-const HostEndpoint kFirst("192.0.2.1", 7700);
-const HostEndpoint kSecond("2001:db8::2", 7701);
+const HostAddress kBuilt("builtin.example", 7700);
+const HostAddress kFirst("192.0.2.1", 7700);
+const HostAddress kSecond("2001:db8::2", 7701);
 
 }  // namespace
 
@@ -85,10 +85,10 @@ TEST_F(KnownServersTest, ForgetsOneNotToldOfForAMonth) {
 TEST_F(KnownServersTest, KeepsSoManyTheMostLatelyToldOf) {
     KnownServers servers(path(), {}, t0);
     for (size_t i = 0; i < KnownServers::kMost + 5; ++i) {
-        servers.told({HostEndpoint("192.0.2." + std::to_string(i), 7700)},
+        servers.told({HostAddress{"192.0.2." + std::to_string(i), 7700}},
                      t0 + std::chrono::seconds(i));
     }
-    const std::vector<HostEndpoint> all = servers.all();
+    const std::vector<HostAddress> all = servers.all();
     ASSERT_EQ(all.size(), KnownServers::kMost);
     EXPECT_EQ(all.front().host, "192.0.2." + std::to_string(KnownServers::kMost + 4));
     EXPECT_EQ(all.back().host, "192.0.2.5");
@@ -120,7 +120,7 @@ TEST_F(KnownServersTest, WithoutAFileOrAPath) {
 
 // The build's list: RATCAST_SERVERS, each as a user writes a server.
 TEST_F(KnownServersTest, TheBuildsListIsTheBuildsServers) {
-    for (const HostEndpoint& at : KnownServers::built_in()) {
+    for (const HostAddress& at : KnownServers::built_in()) {
         EXPECT_FALSE(at.host.empty());
         EXPECT_NE(at.port, 0);
     }

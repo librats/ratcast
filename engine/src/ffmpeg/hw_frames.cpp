@@ -9,8 +9,7 @@ extern "C" {
 }
 
 #include "ratcast/engine/video_convert.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::av {
 

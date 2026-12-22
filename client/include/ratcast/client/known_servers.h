@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "librats/core/host_endpoint.h"
+#include "librats/core/address.h"
 
 namespace ratcast {
 
@@ -39,24 +39,24 @@ public:
     static constexpr size_t kMost = 64;
 
     /// The build's list (RATCAST_SERVERS).
-    static std::vector<librats::HostEndpoint> built_in();
+    static std::vector<librats::HostAddress> built_in();
 
     /// Kept in `path`, read from it now; "": nowhere.
     explicit KnownServers(std::string path,
-                          std::vector<librats::HostEndpoint> build = KnownServers::built_in(),
+                          std::vector<librats::HostAddress> build = KnownServers::built_in(),
                           Clock::time_point now = Clock::now());
 
     /// Every one: the build's first, then those told of, the most lately
     /// first.
-    std::vector<librats::HostEndpoint> all() const;
+    std::vector<librats::HostAddress> all() const;
 
     /// `servers` were told of at `now`: kept, and written out.
-    void told(const std::vector<librats::HostEndpoint>& servers,
+    void told(const std::vector<librats::HostAddress>& servers,
               Clock::time_point now = Clock::now());
 
 private:
     struct Told {
-        librats::HostEndpoint at;
+        librats::HostAddress at;
         Clock::time_point when;
     };
 
@@ -65,7 +65,7 @@ private:
     void save() const;
 
     const std::string path_;
-    const std::vector<librats::HostEndpoint> built_in_;
+    const std::vector<librats::HostAddress> built_in_;
     mutable std::mutex mutex_;
     std::vector<Told> told_;
 };

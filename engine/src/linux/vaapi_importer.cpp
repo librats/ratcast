@@ -6,8 +6,7 @@
 
 #include "linux/dma_buf.h"
 #include "linux/vaapi.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::dmabuf {
 namespace {

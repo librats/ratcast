@@ -22,8 +22,7 @@
 #include <utility>
 
 #include "ratcast/core/function_ref.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::portal {
 namespace {

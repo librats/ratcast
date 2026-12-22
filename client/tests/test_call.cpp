@@ -165,7 +165,7 @@ public:
 
     Call& operator*() { return *call_; }
     Call* operator->() { return call_.get(); }
-    librats::HostEndpoint address() const { return {"127.0.0.1", call_->port()}; }
+    librats::HostAddress address() const { return {"127.0.0.1", call_->port()}; }
 
     size_t pictures() {
         std::lock_guard lock(mutex_);
@@ -1174,7 +1174,7 @@ public:
     }
 
     const PeerId& id() const { return node_.local_id(); }
-    librats::HostEndpoint address() const { return {"127.0.0.1", node_.listen_port()}; }
+    librats::HostAddress address() const { return {"127.0.0.1", node_.listen_port()}; }
 
 private:
     static librats::NodeConfig node_config() {
@@ -1222,8 +1222,7 @@ TEST_F(CallTest, AMemberWhoseNetworkGoesIsAwayAndComesBackByItself) {
     ann.start(quick_to_lose(), false, false);
     test::UdpPath path(ann->port());
     Side bob;
-    bob.start(quick_to_lose(RatsUrl{librats::HostEndpoint{"127.0.0.1", path.port()}}), false,
-              false);
+    bob.start(quick_to_lose(RatsUrl{librats::HostAddress{"127.0.0.1", path.port()}}), false, false);
     meet(ann, bob);
     ann.publish_voice();  // something Bob answers, even silent
     EXPECT_FALSE(ann->interrupted(bob->id()));
@@ -1252,8 +1251,7 @@ TEST_F(CallTest, AMemberLostWhileAwayIsShownAwayByNameAndLeftInTime) {
               false, false);
     test::UdpPath path(ann->port());
     Side bob;
-    bob.start(quick_to_lose(RatsUrl{librats::HostEndpoint{"127.0.0.1", path.port()}}), false,
-              false);
+    bob.start(quick_to_lose(RatsUrl{librats::HostAddress{"127.0.0.1", path.port()}}), false, false);
     meet(ann, bob);
     const PeerId bob_id = bob->id();
 
@@ -1450,7 +1448,7 @@ TEST_F(CallTest, WhatWasSaidWhileAMemberWasAwayIsToldItOnItsReturn) {
     ann.start(quick_to_lose(std::nullopt, std::chrono::milliseconds(1500)), false, false);
     test::UdpPath path(ann->port());
     Side bob;
-    bob.start(quick_to_lose(RatsUrl{librats::HostEndpoint{"127.0.0.1", path.port()}},
+    bob.start(quick_to_lose(RatsUrl{librats::HostAddress{"127.0.0.1", path.port()}},
                             std::chrono::milliseconds(1500)),
               false, false);
     meet(ann, bob);
@@ -1517,8 +1515,8 @@ TEST_F(CallTest, ACallKeepsTheServersItIsToldOfForTheNext) {
     const std::filesystem::path folder =
         std::filesystem::temp_directory_path() / "ratcast_call_known_servers";
     std::filesystem::remove_all(folder);
-    const auto knows = [](Side& side, const librats::HostEndpoint& at) {
-        const std::vector<librats::HostEndpoint> known = side->known_servers();
+    const auto knows = [](Side& side, const librats::HostAddress& at) {
+        const std::vector<librats::HostAddress> known = side->known_servers();
         return std::ranges::find(known, at) != known.end();
     };
     const auto knows_other = [&](Side& side) { return knows(side, other.address()); };
@@ -1545,7 +1543,7 @@ TEST_F(CallTest, ACallKeepsTheServersItIsToldOfForTheNext) {
 // host, whose first given is the one chosen.
 TEST_F(CallTest, CallsMeetAtAServerTheyChoseOfThoseTheyKnow) {
     StandInServer only_host, both, only_guest;
-    const auto knowing = [](CallConfig config, std::vector<librats::HostEndpoint> servers) {
+    const auto knowing = [](CallConfig config, std::vector<librats::HostAddress> servers) {
         config.dht = false;
         config.chosen_servers = 2;
         config.built_in_servers = std::move(servers);

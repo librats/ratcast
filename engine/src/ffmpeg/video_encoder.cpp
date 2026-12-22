@@ -31,6 +31,7 @@ extern "C" {
 #include "ffmpeg/hw_frames.h"
 #include "ratcast/engine/video_codec.h"
 #include "ratcast/engine/video_convert.h"
+#include "ratcast/log.h"
 #include "video/codec_backend.h"
 #include "video/picture_spacing.h"
 
@@ -43,8 +44,6 @@ extern "C" {
 #ifdef RATCAST_HAS_OPENH264
 #include "openh264/openh264_encoder.h"
 #endif
-
-#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace {

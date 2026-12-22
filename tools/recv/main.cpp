@@ -96,7 +96,7 @@ struct Options {
     std::optional<Duration> buffer;
     uint64_t frames = 0;
     uint32_t duration = 0;
-    std::vector<librats::HostEndpoint> servers;
+    std::vector<librats::HostAddress> servers;
     bool dht = true;
     Duration lost_after{};  ///< zero: librats' own
     std::string data_dir;
@@ -122,7 +122,7 @@ std::optional<Options> parse(int argc, char** argv) {
         }
     };
     if (const auto connect = args.text("connect")) {
-        std::optional<librats::HostEndpoint> endpoint = librats::HostEndpoint::parse(*connect);
+        std::optional<librats::HostAddress> endpoint = librats::HostAddress::parse(*connect);
         sender(endpoint ? std::optional<RatsUrl>(std::move(*endpoint)) : std::nullopt, *connect);
     }
     if (const auto peer = args.text("peer")) {
@@ -151,7 +151,7 @@ std::optional<Options> parse(int argc, char** argv) {
         }
     }
     if (const auto server = args.text("server")) {
-        if (std::optional<librats::HostEndpoint> parsed = parse_server(*server)) {
+        if (std::optional<librats::HostAddress> parsed = parse_server(*server)) {
             o.servers.push_back(std::move(*parsed));
         } else {
             std::cerr << "ratcast-recv: --server wants HOST or HOST:PORT\n";
@@ -484,7 +484,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     Call& call = **started;
-    if (const auto* endpoint = std::get_if<librats::HostEndpoint>(&*o.sender)) {
+    if (const auto* endpoint = std::get_if<librats::HostAddress>(&*o.sender)) {
         std::fprintf(g_out, "connecting to %s\n", endpoint->to_string().c_str());
     } else if (o.dht) {
         std::fprintf(g_out, "looking for %s through the DHT%s (can take a minute)\n",

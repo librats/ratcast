@@ -38,8 +38,7 @@
 #include "android/camera_picture.h"
 #include "android/java.h"
 #include "capture/frame_pacer.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::android {
 namespace {

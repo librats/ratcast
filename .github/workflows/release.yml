@@ -265,7 +265,7 @@ jobs:
       # package check.
       - name: Install system packages
         run: >
-          sudo apt-get update && sudo apt-get install -y ninja-build pkg-config nasm
+          sudo apt-get update && sudo apt-get install -y ninja-build g++-14 pkg-config nasm
           autoconf-archive libpipewire-0.3-dev libglib2.0-dev libgl-dev libegl-dev
           libva-dev libdrm-dev libgbm-dev
           libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev
@@ -309,7 +309,11 @@ jobs:
           modules: qtshadertools
           cache: true
 
+      # librats needs GCC 14 or newer; Ubuntu 24.04's own is 13.
       - name: Configure
+        env:
+          CC: gcc-14
+          CXX: g++-14
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
@@ -649,8 +653,9 @@ jobs:
     env:
       VCPKG_TRIPLET: arm64-android-release
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
-      # The NDK Qt 6.10 for Android is built with (r27c).
-      NDK_VERSION: '27.2.12479018'
+      # librats needs Clang 19 or newer, which the NDK Qt 6.10 for Android is
+      # built with (r27c) is not; librats' own CI builds with this one.
+      NDK_VERSION: '30.0.16248370'
       # FFmpeg for what the hardware does not: dav1d for AV1, OpenH264 to send
       # (MediaCodec's encoders come in stage 13.5); a shared library each.
       FFMPEG_ANDROID: ffmpeg[core,avcodec,avformat,swscale,dav1d,openh264]
@@ -675,7 +680,7 @@ jobs:
           # The website offers it by this name (website/src/lib/release.ts).
           echo "name=ratcast-$version-android-arm64" >> "$GITHUB_OUTPUT"
 
-      # The SDK is the runner's; the NDK the one Qt wants, beside it. vcpkg
+      # The SDK is the runner's; the NDK the one librats wants, beside it. vcpkg
       # finds it by ANDROID_NDK_HOME, CMake's preset by ANDROID_NDK_ROOT.
       - name: Android NDK
         run: |

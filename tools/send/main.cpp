@@ -110,7 +110,7 @@ struct Options {
     AudioEncoderConfig audio_encoder;
     uint16_t port = 7700;
     bool announce = false;
-    std::vector<librats::HostEndpoint> servers;
+    std::vector<librats::HostAddress> servers;
     bool dht = true;
     Duration lost_after{};  ///< zero: librats' own
     bool relays = true;
@@ -170,7 +170,7 @@ std::optional<Options> parse(int argc, char** argv) {
     o.port = static_cast<uint16_t>(args.number("port", 0, 65535).value_or(7700));
     o.announce = args.flag("announce");
     if (const auto server = args.text("server")) {
-        if (std::optional<librats::HostEndpoint> parsed = parse_server(*server)) {
+        if (std::optional<librats::HostAddress> parsed = parse_server(*server)) {
             o.servers.push_back(std::move(*parsed));
         } else {
             std::cerr << "ratcast-send: --server wants HOST or HOST:PORT\n";
@@ -496,7 +496,7 @@ int main(int argc, char** argv) {
     std::cout << "peer " << call.id().to_hex() << "\n";
     std::vector<std::string> invites = call.invites();
     if (invites.empty())
-        invites.push_back(to_string(RatsUrl{librats::HostEndpoint{"<this host>", call.port()}}));
+        invites.push_back(to_string(RatsUrl{librats::HostAddress{"<this host>", call.port()}}));
     const char* lead = "viewers connect with: ";
     for (const std::string& invite : invites) {
         std::cout << lead << "ratcast-recv " << invite << "\n";

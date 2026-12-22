@@ -16,6 +16,7 @@
 #include "bytes.h"
 #include "key_link.h"
 #include "ratcast/client/known_servers.h"
+#include "ratcast/log.h"
 
 #include "librats/node/node.h"
 #include "librats/subsystems/dht_discovery.h"
@@ -23,7 +24,6 @@
 #include "librats/subsystems/port_mapping_service.h"
 #include "librats/subsystems/relay.h"
 #include "librats/subsystems/rendezvous.h"
-#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace {
@@ -1183,7 +1183,10 @@ Result<std::unique_ptr<People>> People::start(PeopleConfig config, PeopleHandler
     std::unique_ptr<People> people(new People(std::move(config), std::move(handlers)));
     if (!people->state_) return fail(Errc::Malformed);
     State& s = *people->state_;
-    if (!s.node.start()) return fail(Errc::Unavailable);
+    if (const librats::Status started = s.node.start(); !started) {
+        LOG_WARN("people", "the home node did not start: " << started.error().message());
+        return fail(Errc::Unavailable);
+    }
     s.timer = std::thread([&s] { s.keep_time(); });
     LOG_INFO("people", "home node " << s.node.local_id().short_hex() << " up, " << s.key.id().tag()
                                     << ", " << s.book.friends.size() << " friend(s) known");
@@ -1224,7 +1227,7 @@ People::People(PeopleConfig config, PeopleHandlers handlers) {
         s.config.built_in_servers);
     librats::Rendezvous::Config meeting;
     meeting.servers = s.config.servers;
-    for (const librats::HostEndpoint& at : known.all())
+    for (const librats::HostAddress& at : known.all())
         if (std::ranges::find(meeting.servers, at) == meeting.servers.end())
             meeting.servers.push_back(at);
     meeting.keys = s.server_keys();

@@ -92,7 +92,7 @@
 #include "ratcast/core/result.h"
 #include "ratcast/ratcast.h"
 
-#include "librats/core/host_endpoint.h"
+#include "librats/core/address.h"
 
 namespace ratcast {
 
@@ -201,8 +201,8 @@ struct PeopleConfig {
     std::string data_dir;
     /// The servers met at: those given, and those KnownServers keeps in the
     /// data directory ("servers"), after the build's.
-    std::vector<librats::HostEndpoint> servers = {};
-    std::vector<librats::HostEndpoint> built_in_servers = {};
+    std::vector<librats::HostAddress> servers = {};
+    std::vector<librats::HostAddress> built_in_servers = {};
     std::string known_servers_file = {};
     /// The name told to those met, until set_name().
     std::string name;
@@ -217,7 +217,7 @@ struct PeopleConfig {
     /// The DHT's nodes to start from; none: the internet's — the router then
     /// asked to forward a port, and STUN where the node is seen. Given: a DHT
     /// of one's own (tests).
-    std::vector<librats::HostEndpoint> dht_bootstrap = {};
+    std::vector<librats::HostAddress> dht_bootstrap = {};
     /// How often the DHT is searched for those sought: whoever an outgoing
     /// request is to, the device a link opened here is of, the person's own.
     std::chrono::milliseconds dht_search_interval = std::chrono::seconds(30);

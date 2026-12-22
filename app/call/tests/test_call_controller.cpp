@@ -492,7 +492,7 @@ TEST_F(CallControllerTest, AMemberCutOffIsListedByNameReconnectingUntilBack) {
     bob_.setName("Bob");
     const std::optional<RatsLink> invite = parse_rats_link(make_room().toStdString());
     ASSERT_TRUE(invite);
-    test::UdpPath path(std::get<librats::HostEndpoint>(invite->url).port);
+    test::UdpPath path(std::get<librats::HostAddress>(invite->url).port);
     bob_.join(QString("rats://127.0.0.1:%1").arg(path.port()));
     ASSERT_TRUE(wait_for([&] { return !member(ann_, "Bob").isEmpty(); }));
     EXPECT_FALSE(member(ann_, "Bob").value("reconnecting").toBool());

@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,7 +28,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-const librats::Address kLoopback{"127.0.0.1", 0};
+const librats::Address kLoopback{librats::IpAddress::loopback(librats::IpFamily::v4), 0};
 
 template <typename Predicate>
 bool wait_for(Predicate predicate, std::chrono::milliseconds timeout = 10s) {
@@ -43,19 +45,10 @@ LinkConfig link(std::string_view options) { return parse_link(options).value(); 
 /// A UDP socket on loopback, polled without blocking.
 class Socket {
 public:
-    Socket() {
-        librats::init_socket_library();
-        socket_ = librats::create_udp_socket(0, "127.0.0.1", librats::AddressFamily::IPv4);
-        librats::set_socket_nonblocking(socket_);
-    }
-    ~Socket() { librats::close_socket(socket_); }
-
-    librats::Address address() const {
-        return {"127.0.0.1", static_cast<uint16_t>(librats::get_bound_port(socket_))};
-    }
+    librats::Address address() const { return socket_.local_address().value(); }
 
     void send(const std::vector<uint8_t>& bytes, const librats::Address& to) {
-        librats::send_udp_to(socket_, bytes.data(), bytes.size(), to, librats::AddressFamily::IPv4);
+        EXPECT_TRUE(socket_.try_send_to(std::as_bytes(std::span(bytes)), to));
     }
 
     /// The next datagram and who sent it, if one comes within `timeout`.
@@ -64,12 +57,10 @@ public:
         std::vector<uint8_t> buffer(2048);
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         while (std::chrono::steady_clock::now() < deadline) {
-            librats::Address from;
-            const std::ptrdiff_t size =
-                librats::recv_udp_from(socket_, buffer.data(), buffer.size(), from);
-            if (size >= 0) {
-                buffer.resize(static_cast<size_t>(size));
-                return std::pair{buffer, from};
+            const auto came = socket_.try_receive_from(std::as_writable_bytes(std::span(buffer)));
+            if (came && *came) {
+                buffer.resize((*came)->size);
+                return std::pair{buffer, (*came)->from};
             }
             std::this_thread::sleep_for(200us);
         }
@@ -77,7 +68,10 @@ public:
     }
 
 private:
-    librats::socket_t socket_;
+    /// The socket's own; never run, as nothing here waits on it.
+    const std::unique_ptr<degitx::async::EventLoop> loop_ =
+        degitx::async::EventLoop::create().value();
+    degitx::net::UdpSocket socket_ = degitx::net::UdpSocket::bind(*loop_, kLoopback).value();
 };
 
 /// A proxy running on a thread of its own.
@@ -96,7 +90,7 @@ public:
         thread_.join();
     }
 
-    librats::Address address() const { return {"127.0.0.1", proxy_->port()}; }
+    librats::Address address() const { return {kLoopback.ip, proxy_->port()}; }
     Proxy& operator*() { return *proxy_; }
     Proxy* operator->() { return proxy_.get(); }
 
@@ -228,7 +222,7 @@ TEST(NetsimProxyTest, RatcastRepairsTheLossOfAnEmulatedPath) {
     ASSERT_TRUE(sender_node.start());
     ASSERT_TRUE(viewer_node.start());
 
-    Running proxy({.target = {"127.0.0.1", sender_node.listen_port()},
+    Running proxy({.target = {kLoopback.ip, sender_node.listen_port()},
                    .forward = link("delay 25ms loss 5%"),
                    .backward = link("delay 25ms")});
     viewer_node.connect(proxy.address());

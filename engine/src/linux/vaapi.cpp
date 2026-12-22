@@ -1,6 +1,7 @@
 #include "linux/vaapi.h"
 
 #include "ratcast/engine/dma_buf.h"
+#include "ratcast/log.h"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -17,8 +18,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-
-#include "librats/util/logger.h"
 
 namespace ratcast::vaapi {
 namespace {

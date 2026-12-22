@@ -13,8 +13,7 @@
 #include "call_controller.h"
 #include "ratcast/client/known_servers.h"
 #include "ratcast/client/rats_url.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::app {
 namespace {
@@ -42,7 +41,7 @@ PeopleController::Environment PeopleController::Environment::system() {
     environment.people.built_in_servers = KnownServers::built_in();
     environment.people.known_servers_file =
         (std::filesystem::path(data) / KnownServers::kFile).string();
-    if (const std::optional<librats::HostEndpoint> server = parse_server(RATCAST_DEFAULT_SERVER))
+    if (const std::optional<librats::HostAddress> server = parse_server(RATCAST_DEFAULT_SERVER))
         environment.people.servers.push_back(*server);
     environment.people.device_name = QSysInfo::machineHostName().toStdString();
     // The name the window kept before people were known (CallController's).

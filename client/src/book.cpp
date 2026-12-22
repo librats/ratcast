@@ -7,9 +7,13 @@
 #include <system_error>
 #include <vector>
 
-#include "librats/util/json.h"
+#include <degitx/core/utf8.hpp>
+#include <degitx/json/parse.hpp>
+#include <degitx/json/writer.hpp>
 
 namespace ratcast {
+
+namespace json = degitx::json;
 
 uint64_t seconds_now() {
     return uint64_t(std::chrono::duration_cast<std::chrono::seconds>(
@@ -46,19 +50,19 @@ Book Book::fresh(std::string name) {
 
 namespace {
 
-librats::Json json_of(const Book& book) {
-    librats::Json json = librats::Json::object();
-    json["version"] = 1;
-    json["name"] = book.name;
-    json["name_at"] = book.name_at;
-    json["link"] = to_base64url(book.link);
-    json["link_at"] = book.link_at;
+json::Value json_of(const Book& book) {
+    json::Value doc = json::Object();
+    doc["version"] = 1;
+    doc["name"] = book.name;
+    doc["name_at"] = book.name_at;
+    doc["link"] = to_base64url(book.link);
+    doc["link_at"] = book.link_at;
     // As it was first called: the room's secret, the card's now.
-    json["room"] = to_base64url(book.card_secret);
-    json["room_at"] = book.card_secret_at;
-    librats::Json friends = librats::Json::array();
+    doc["room"] = to_base64url(book.card_secret);
+    doc["room_at"] = book.card_secret_at;
+    json::Value friends = json::Array();
     for (const auto& [person, entry] : book.friends) {
-        librats::Json f = librats::Json::object();
+        json::Value f = json::Object();
         f["person"] = person.to_hex();
         f["name"] = entry.name;
         f["shared"] = to_base64url(entry.shared);
@@ -68,10 +72,10 @@ librats::Json json_of(const Book& book) {
         f["removed"] = entry.removed;
         friends.push_back(std::move(f));
     }
-    json["friends"] = std::move(friends);
-    librats::Json requests = librats::Json::array();
+    doc["friends"] = std::move(friends);
+    json::Value requests = json::Array();
     for (const auto& [person, entry] : book.requests) {
-        librats::Json r = librats::Json::object();
+        json::Value r = json::Object();
         r["person"] = person.to_hex();
         r["name"] = entry.name;
         r["incoming"] = entry.incoming;
@@ -84,16 +88,16 @@ librats::Json json_of(const Book& book) {
         r["delivered"] = entry.delivered;
         requests.push_back(std::move(r));
     }
-    json["requests"] = std::move(requests);
-    librats::Json groups = librats::Json::array();
+    doc["requests"] = std::move(requests);
+    json::Value groups = json::Array();
     for (const auto& [group, entry] : book.groups) {
-        librats::Json g = librats::Json::object();
+        json::Value g = json::Object();
         g["group"] = group.to_hex();
         g["secret"] = to_base64url(entry.secret);
         if (entry.previous) g["previous"] = to_base64url(*entry.previous);
         if (entry.key) g["key"] = to_base64url(*entry.key);
         g["log"] = to_base64url(encode(entry.log));
-        librats::Json members = librats::Json::array();
+        json::Value members = json::Array();
         for (const PersonId& member : entry.members) members.push_back(member.to_hex());
         g["members"] = std::move(members);
         g["since"] = entry.since;
@@ -101,32 +105,26 @@ librats::Json json_of(const Book& book) {
         g["left"] = entry.left;
         groups.push_back(std::move(g));
     }
-    json["groups"] = std::move(groups);
-    return json;
+    doc["groups"] = std::move(groups);
+    return doc;
 }
 
 template <size_t N>
-bool read_secret(const librats::Json& json, const char* key, std::array<uint8_t, N>& out) {
-    if (!json.contains(key) || !json[key].is_string()) return false;
-    const std::optional<std::vector<uint8_t>> bytes =
-        from_base64url(json[key].get<std::string>(), N);
+bool read_secret(const json::Value& from, const char* key, std::array<uint8_t, N>& out) {
+    const std::optional<std::string_view> text = from.get(key).get_string();
+    if (!text) return false;
+    const std::optional<std::vector<uint8_t>> bytes = from_base64url(*text, N);
     if (!bytes) return false;
     std::copy(bytes->begin(), bytes->end(), out.begin());
     return true;
 }
 
-uint64_t read_u64(const librats::Json& json, const char* key) {
-    if (!json.contains(key) || !json[key].is_number_integer()) return 0;
-    return json[key].get<uint64_t>();
-}
+uint64_t read_u64(const json::Value& from, const char* key) { return from.value(key, uint64_t{0}); }
 
-bool read_bool(const librats::Json& json, const char* key) {
-    return json.contains(key) && json[key].is_boolean() && json[key].get<bool>();
-}
+bool read_bool(const json::Value& from, const char* key) { return from.value(key, false); }
 
-std::string read_text(const librats::Json& json, const char* key) {
-    if (!json.contains(key) || !json[key].is_string()) return {};
-    return told_name(json[key].get<std::string>());
+std::string read_text(const json::Value& from, const char* key) {
+    return told_name(std::string(from.value(key, "")));
 }
 
 Result<void> write_file(const std::filesystem::path& path, std::string_view text) {
@@ -156,86 +154,76 @@ std::optional<std::string> read_file(const std::filesystem::path& path) {
 }  // namespace
 
 std::string to_json(const Book& book, bool pretty) {
-    return pretty ? json_of(book).dump(2) : json_of(book).dump();
+    return json::write(json_of(book), {.indent = pretty ? 2u : 0u});
 }
 
 std::optional<Book> book_from(std::string_view text) {
-    const librats::Json json = librats::Json::parse(std::string(text), nullptr, false);
-    if (json.is_discarded() || !json.is_object()) return std::nullopt;
+    const json::ParseOptions options{.duplicate_keys = json::DuplicateKeys::keep_last};
+    degitx::Result<json::Value> parsed = json::parse(text, options);
+    // A name cut inside a character, as earlier versions wrote it: a book
+    // is not lost for one.
+    if (!parsed) parsed = json::parse(degitx::utf8_sanitize(text), options);
+    if (!parsed || !parsed->is_object()) return std::nullopt;
+    const json::Value& doc = *parsed;
     Book book;
-    book.name = read_text(json, "name");
-    book.name_at = read_u64(json, "name_at");
-    if (!read_secret(json, "link", book.link) || !read_secret(json, "room", book.card_secret))
+    book.name = read_text(doc, "name");
+    book.name_at = read_u64(doc, "name_at");
+    if (!read_secret(doc, "link", book.link) || !read_secret(doc, "room", book.card_secret))
         return std::nullopt;
-    book.link_at = read_u64(json, "link_at");
-    book.card_secret_at = read_u64(json, "room_at");
-    if (json.contains("friends") && json["friends"].is_array()) {
-        for (const librats::Json& f : json["friends"]) {
-            if (!f.is_object() || !f.contains("person") || !f["person"].is_string()) continue;
-            const std::optional<PersonId> person =
-                PersonId::from_hex(f["person"].get<std::string>());
-            FriendEntry entry;
-            if (!person || !read_secret(f, "shared", entry.shared)) continue;
-            entry.name = read_text(f, "name");
-            read_secret(f, "presence", entry.presence);
-            entry.since = read_u64(f, "since");
-            entry.at = read_u64(f, "at");
-            entry.removed = read_bool(f, "removed");
-            book.friends[*person] = std::move(entry);
-        }
+    book.link_at = read_u64(doc, "link_at");
+    book.card_secret_at = read_u64(doc, "room_at");
+    // What is absent or of another kind reads as empty, whatever it is read as.
+    for (const json::Value& f : doc.get("friends").elements()) {
+        const std::optional<PersonId> person = PersonId::from_hex(f.value("person", ""));
+        FriendEntry entry;
+        if (!person || !read_secret(f, "shared", entry.shared)) continue;
+        entry.name = read_text(f, "name");
+        read_secret(f, "presence", entry.presence);
+        entry.since = read_u64(f, "since");
+        entry.at = read_u64(f, "at");
+        entry.removed = read_bool(f, "removed");
+        book.friends[*person] = std::move(entry);
     }
-    if (json.contains("requests") && json["requests"].is_array()) {
-        for (const librats::Json& r : json["requests"]) {
-            if (!r.is_object() || !r.contains("person") || !r["person"].is_string()) continue;
-            const std::optional<PersonId> person =
-                PersonId::from_hex(r["person"].get<std::string>());
-            if (!person) continue;
-            RequestEntry entry;
-            entry.name = read_text(r, "name");
-            entry.incoming = read_bool(r, "incoming");
-            entry.declined = read_bool(r, "declined");
-            entry.via = read_u64(r, "via") == 1 ? Via::Card : Via::Link;
-            read_secret(r, "secret", entry.secret);
-            entry.made = read_u64(r, "made");
-            entry.at = read_u64(r, "at");
-            entry.gone = read_bool(r, "gone");
-            entry.delivered = read_bool(r, "delivered");
-            book.requests[*person] = std::move(entry);
-        }
+    for (const json::Value& r : doc.get("requests").elements()) {
+        const std::optional<PersonId> person = PersonId::from_hex(r.value("person", ""));
+        if (!person) continue;
+        RequestEntry entry;
+        entry.name = read_text(r, "name");
+        entry.incoming = read_bool(r, "incoming");
+        entry.declined = read_bool(r, "declined");
+        entry.via = read_u64(r, "via") == 1 ? Via::Card : Via::Link;
+        read_secret(r, "secret", entry.secret);
+        entry.made = read_u64(r, "made");
+        entry.at = read_u64(r, "at");
+        entry.gone = read_bool(r, "gone");
+        entry.delivered = read_bool(r, "delivered");
+        book.requests[*person] = std::move(entry);
     }
-    if (json.contains("groups") && json["groups"].is_array()) {
-        for (const librats::Json& g : json["groups"]) {
-            if (!g.is_object() || !g.contains("group") || !g["group"].is_string()) continue;
-            const std::optional<GroupId> group = GroupId::from_hex(g["group"].get<std::string>());
-            GroupEntry entry;
-            if (!group || !read_secret(g, "secret", entry.secret)) continue;
-            if (Secret previous{}; read_secret(g, "previous", previous)) entry.previous = previous;
-            if (std::array<uint8_t, 32> seed{}; read_secret(g, "key", seed)) {
-                // Only the group's own.
-                if (GroupId::of(PersonKey::from_seed(seed)) == *group) entry.key = seed;
-            }
-            if (g.contains("log") && g["log"].is_string()) {
-                const std::string written = g["log"].get<std::string>();
-                const size_t size = written.size() * 3 / 4;  // as base64url has it, unpadded
-                if (const std::optional<std::vector<uint8_t>> bytes =
-                        from_base64url(written, size)) {
-                    if (std::optional<GroupLog> log = decode_group_log(*group, *bytes))
-                        entry.log = std::move(*log);
-                }
-            }
-            if (g.contains("members") && g["members"].is_array()) {
-                for (const librats::Json& member : g["members"]) {
-                    if (!member.is_string()) continue;
-                    if (const std::optional<PersonId> person =
-                            PersonId::from_hex(member.get<std::string>()))
-                        entry.members.insert(*person);
-                }
-            }
-            entry.since = read_u64(g, "since");
-            entry.at = read_u64(g, "at");
-            entry.left = read_bool(g, "left");
-            book.groups[*group] = std::move(entry);
+    for (const json::Value& g : doc.get("groups").elements()) {
+        const std::optional<GroupId> group = GroupId::from_hex(g.value("group", ""));
+        GroupEntry entry;
+        if (!group || !read_secret(g, "secret", entry.secret)) continue;
+        if (Secret previous{}; read_secret(g, "previous", previous)) entry.previous = previous;
+        if (std::array<uint8_t, 32> seed{}; read_secret(g, "key", seed)) {
+            // Only the group's own.
+            if (GroupId::of(PersonKey::from_seed(seed)) == *group) entry.key = seed;
         }
+        if (const std::optional<std::string_view> written = g.get("log").get_string()) {
+            const size_t size = written->size() * 3 / 4;  // as base64url has it, unpadded
+            if (const std::optional<std::vector<uint8_t>> bytes = from_base64url(*written, size)) {
+                if (std::optional<GroupLog> log = decode_group_log(*group, *bytes))
+                    entry.log = std::move(*log);
+            }
+        }
+        for (const json::Value& member : g.get("members").elements()) {
+            if (const std::optional<PersonId> person =
+                    PersonId::from_hex(member.get_string().value_or("")))
+                entry.members.insert(*person);
+        }
+        entry.since = read_u64(g, "since");
+        entry.at = read_u64(g, "at");
+        entry.left = read_bool(g, "left");
+        book.groups[*group] = std::move(entry);
     }
     return book;
 }

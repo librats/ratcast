@@ -12,8 +12,10 @@
 
 #include "file_exchange.h"
 #include "ratcast/client/camera_choice.h"
+#include "ratcast/log.h"
 #include "ratcast/session/media_service.h"
 
+#include "librats/core/network.h"
 #include "librats/subsystems/dht_discovery.h"
 #include "librats/subsystems/file_transfer.h"
 #include "librats/subsystems/hole_punch.h"
@@ -22,8 +24,6 @@
 #include "librats/subsystems/reconnection.h"
 #include "librats/subsystems/relay.h"
 #include "librats/subsystems/rendezvous.h"
-#include "librats/util/logger.h"
-#include "librats/util/network_utils.h"
 
 namespace ratcast {
 namespace {
@@ -76,10 +76,8 @@ librats::NodeConfig node_config(const CallConfig& config) {
 
 /// An address the other side may reach: not loopback, not link-local (which
 /// would need an interface to go with it).
-bool invitable(std::string_view address) {
-    return !address.starts_with("127.") && address != "::1" && !address.starts_with("169.254.") &&
-           !address.starts_with("fe80:") && !address.starts_with("FE80:") &&
-           address.find('%') == std::string_view::npos;
+bool invitable(const librats::IpAddress& address) {
+    return !address.is_loopback() && !address.is_link_local() && address.scope_id() == 0;
 }
 
 bool is_ipv6(std::string_view address) { return address.find(':') != std::string_view::npos; }
@@ -305,13 +303,13 @@ void Call::notify(const Handler& handler, const Args&... args) const {
 
 Result<std::unique_ptr<Call>> Call::start(CallConfig config, CallHandlers handlers) {
     std::unique_ptr<Call> call(new Call(std::move(config), std::move(handlers)));
-    if (!call->node_.start()) {
-        LOG_WARN("call", "the node did not start");
+    if (const librats::Status started = call->node_.start(); !started) {
+        LOG_WARN("call", "the node did not start: " << started.error().message());
         return fail(Errc::Unavailable);
     }
     const CallConfig& made = call->config_;
     std::ostringstream servers;
-    for (const librats::HostEndpoint& server : made.servers) servers << " " << server.to_string();
+    for (const librats::HostAddress& server : made.servers) servers << " " << server.to_string();
     LOG_INFO("call", (made.mesh ? "room" : "call")
                          << " started as " << call->id().short_hex() << ", port " << call->port()
                          << (made.dht ? "" : ", no DHT")
@@ -321,10 +319,10 @@ Result<std::unique_ptr<Call>> Call::start(CallConfig config, CallHandlers handle
     } else if (dialed_room(made)) {
         LOG_INFO("call", "meeting the room's members");
     } else if (made.dial) {
-        LOG_INFO("call", "dialing " << std::get<librats::HostEndpoint>(*made.dial).to_string());
+        LOG_INFO("call", "dialing " << std::get<librats::HostAddress>(*made.dial).to_string());
     }
     if (call->config_.dial) {
-        if (const auto* endpoint = std::get_if<librats::HostEndpoint>(&*call->config_.dial)) {
+        if (const auto* endpoint = std::get_if<librats::HostAddress>(&*call->config_.dial)) {
             call->node_.connect(endpoint->host, endpoint->port);
         }
     }
@@ -432,9 +430,9 @@ Call::Call(CallConfig config, CallHandlers handlers)
             [this](const PeerId& server, const std::vector<librats::Address>& told) {
                 LOG_DEBUG("call", "server " << server.short_hex() << " told of " << told.size()
                                             << " other server(s)");
-                std::vector<librats::HostEndpoint> servers;
+                std::vector<librats::HostAddress> servers;
                 for (const librats::Address& at : told)
-                    servers.emplace_back(at.ip.to_string(), at.port);
+                    servers.push_back({at.ip.to_string(), at.port});
                 known_servers_.told(servers);
             });
         node_.add_subsystem(std::make_unique<librats::HolePunch>());
@@ -569,17 +567,15 @@ std::vector<std::string> Call::invites() const {
     if (!bound.empty() && bound != "::" && bound != "0.0.0.0") {
         hosts.push_back(bound);
     } else {
-        for (std::string& address : librats::network_utils::get_local_interface_addresses()) {
-            if (!invitable(address) || (bound == "0.0.0.0" && is_ipv6(address)) ||
-                std::ranges::find(hosts, address) != hosts.end()) {
-                continue;
-            }
-            hosts.push_back(std::move(address));
+        for (const librats::IpAddress& address : librats::local_addresses()) {
+            if (!invitable(address) || (bound == "0.0.0.0" && address.is_v6())) continue;
+            std::string host = address.to_string();
+            if (std::ranges::find(hosts, host) == hosts.end()) hosts.push_back(std::move(host));
         }
         std::ranges::stable_partition(hosts, [](const std::string& h) { return !is_ipv6(h); });
     }
     for (std::string& host : hosts) {
-        links.push_back(to_string(RatsUrl{librats::HostEndpoint{std::move(host), listening}}));
+        links.push_back(to_string(RatsUrl{librats::HostAddress{std::move(host), listening}}));
     }
     return links;
 }
@@ -609,7 +605,7 @@ std::vector<PeerId> Call::servers() const {
     return rendezvous_ ? rendezvous_->servers() : std::vector<PeerId>{};
 }
 
-std::vector<librats::HostEndpoint> Call::known_servers() const { return known_servers_.all(); }
+std::vector<librats::HostAddress> Call::known_servers() const { return known_servers_.all(); }
 
 bool Call::is_server(const PeerId& peer) const {
     return rendezvous_ && rendezvous_->is_server(peer);

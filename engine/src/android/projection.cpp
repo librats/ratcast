@@ -8,8 +8,7 @@
 #include <mutex>
 
 #include "android/java.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::android {
 namespace {

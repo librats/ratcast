@@ -36,6 +36,14 @@ jobs:
           libpipewire-0.3-dev libglib2.0-dev dbus libwebrtc-audio-processing-dev
           libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev xvfb
 
+      # librats needs GCC 14 or newer; Ubuntu 24.04's own is 13.
+      - name: GCC 14 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y g++-14
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+
       # The sound tests tap other applications: without the leave given, each
       # tap waits three minutes to be refused (the script says why).
       - name: Let the tests hear other applications (macOS)
@@ -181,16 +189,17 @@ jobs:
       fail-fast: false
       matrix:
         preset: [asan, tsan]
+    # librats needs Clang 19 or newer; Ubuntu 24.04's own is 18.
     env:
-      CC: clang
-      CXX: clang++
+      CC: clang-19
+      CXX: clang++-19
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       # Sanitizer options and suppressions come with the test presets.
       - run: >
-          sudo apt-get update && sudo apt-get install -y ninja-build pkg-config
+          sudo apt-get update && sudo apt-get install -y ninja-build pkg-config clang-19
           libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libopus-dev libopenh264-dev
           libpipewire-0.3-dev libglib2.0-dev dbus libwebrtc-audio-processing-dev
           libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-composite0-dev xvfb
@@ -201,6 +210,10 @@ jobs:
   app:
     name: Desktop app (Linux)
     runs-on: ubuntu-24.04
+    # librats needs GCC 14 or newer; Ubuntu 24.04's own is 13.
+    env:
+      CC: gcc-14
+      CXX: g++-14
     steps:
       - uses: actions/checkout@v4
         with:
@@ -211,7 +224,7 @@ jobs:
           modules: 'qtshadertools'
           cache: true
       - run: >
-          sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev xvfb
+          sudo apt-get update && sudo apt-get install -y ninja-build g++-14 libgl-dev xvfb
           libgl1-mesa-dri
       - run: cmake --preset release -DRATCAST_BUILD_APP=ON -DRATCAST_BUILD_TESTS=ON
       - run: cmake --build --preset release

@@ -72,6 +72,23 @@ TEST(SFrame, WhatIsSealedOpensBehindTheSameMetadata) {
     EXPECT_EQ(std::vector<uint8_t>(opened->bytes().begin(), opened->bytes().end()), kPlaintext);
 }
 
+TEST(SFrame, SealsAsTheVersionsBeforeDid) {
+    // Sealed by ratcast 1.0.35's code over librats 3: what other people's
+    // versions send, and have to open of ours.
+    const std::vector<uint8_t> metadata = {7, 8, 9};
+    const std::vector<uint8_t> plaintext = {'a', ' ', 'f', 'r', 'a', 'm', 'e'};
+    const std::vector<uint8_t> sealed = {0x9a, 0x12, 0x34, 0x01, 0x02, 0x03, 0x55, 0x1a, 0xce, 0xf2,
+                                         0x01, 0x70, 0xee, 0x0d, 0x12, 0x06, 0x33, 0x28, 0x73, 0x10,
+                                         0x6e, 0x60, 0xaa, 0xf0, 0x57, 0xcd, 0x01, 0x04, 0xe4};
+    const Key key(0x1234, key_of(0));
+    EXPECT_EQ(bytes_of(key.seal(0x010203, metadata, plaintext)), sealed);
+    const Result<ReadHeader> header = read_header(sealed);
+    ASSERT_TRUE(header);
+    const Result<Buffer> opened = key.open(*header, metadata, sealed);
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(std::vector<uint8_t>(opened->bytes().begin(), opened->bytes().end()), plaintext);
+}
+
 TEST(SFrame, NothingAlteredOpens) {
     const Key key(3, key_of(1));
     const std::vector<uint8_t> sealed = bytes_of(key.seal(9, kMetadata, kPlaintext));

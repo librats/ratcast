@@ -40,12 +40,14 @@ endif()
 # ratcast_add_test(<name> SOURCES <files...> LIBS <targets...> [OWN_MAIN]
 #                  [EXCLUSIVE <gtest filter>])
 # OWN_MAIN: the sources have main() (a Qt test makes its application first).
+# What the tests log goes to stderr (test_log.cpp), so that a failure shows it.
 # EXCLUSIVE: the tests that use what the machine has one of — its sound
 # devices, its desktop, its GPU's encoder sessions — which run one at a time,
 # never beside each other, whichever executable they are in.
 function(ratcast_add_test name)
     cmake_parse_arguments(ARG "OWN_MAIN" "EXCLUSIVE" "SOURCES;LIBS" ${ARGN})
-    add_executable(${name} ${ARG_SOURCES})
+    add_executable(${name} ${ARG_SOURCES} "${PROJECT_SOURCE_DIR}/cmake/test_log.cpp")
+    target_link_libraries(${name} PRIVATE ratcast::ratcast)  # test_log.cpp's
     if(ARG_OWN_MAIN)
         target_link_libraries(${name} PRIVATE ${ARG_LIBS} GTest::gtest)
     else()

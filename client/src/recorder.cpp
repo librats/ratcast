@@ -7,10 +7,10 @@
 #include <map>
 #include <utility>
 
-#include "librats/util/logger.h"
 #include "ratcast/engine/audio_codec.h"
 #include "ratcast/engine/audio_frame.h"
 #include "ratcast/engine/media_writer.h"
+#include "ratcast/log.h"
 
 namespace ratcast {
 namespace {

@@ -18,7 +18,7 @@ ratcast is two things built together:
 | Scope, first stages | Calls and streams; text chat in a room (7.1) |
 | Identity | A person is a key of their own, each device a librats node whose key the person's signs; friends and groups kept by their members (14, 15); an account (a name, a login) optional, on a service, pointing at the key (16) |
 | License | MIT, open source. No GPL dependencies (no x264) |
-| Language | C++20 for ratcast, librats stays C++17 |
+| Language | C++20 for ratcast and librats |
 
 ## Layers
 

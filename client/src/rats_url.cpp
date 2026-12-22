@@ -89,7 +89,7 @@ std::optional<RatsUrl> parse_rats_url(std::string_view url) {
     if (url.starts_with(kRoomPath)) {
         url.remove_prefix(kRoomPath.size());  // a room's, nothing else
     } else {
-        if (auto endpoint = librats::HostEndpoint::parse(url)) return RatsUrl{std::move(*endpoint)};
+        if (auto endpoint = librats::HostAddress::parse(url)) return RatsUrl{std::move(*endpoint)};
         if (auto peer = PeerId::from_hex(url)) return RatsUrl{*peer};
     }
     // Neither a port nor 64 hex digits: 22 of base64url (as written before
@@ -103,7 +103,7 @@ std::optional<RatsUrl> parse_rats_url(std::string_view url) {
 }
 
 std::string to_string(const RatsUrl& url) {
-    if (const auto* endpoint = std::get_if<librats::HostEndpoint>(&url)) {
+    if (const auto* endpoint = std::get_if<librats::HostAddress>(&url)) {
         return std::string(kScheme) + endpoint->to_string();
     }
     if (const auto* room = std::get_if<RoomSecret>(&url)) {
@@ -129,7 +129,7 @@ std::optional<RatsLink> parse_rats_link(std::string_view link) {
         const std::string_view parameter = rest.substr(0, amp);
         rest = amp == std::string_view::npos ? std::string_view() : rest.substr(amp + 1);
         if (!parameter.starts_with(kVia)) continue;
-        std::optional<librats::HostEndpoint> server = parse_server(parameter.substr(kVia.size()));
+        std::optional<librats::HostAddress> server = parse_server(parameter.substr(kVia.size()));
         if (!server) return std::nullopt;
         parsed.via.push_back(std::move(*server));
     }
@@ -139,7 +139,7 @@ std::optional<RatsLink> parse_rats_link(std::string_view link) {
 std::string to_string(const RatsLink& link) {
     std::string text = to_string(link.url);
     char separator = '?';
-    for (const librats::HostEndpoint& server : link.via) {
+    for (const librats::HostAddress& server : link.via) {
         text += separator;
         text += kVia;
         text += server.to_string();
@@ -156,10 +156,10 @@ std::string to_web_link(const RatsLink& link) {
     return std::string(kWebLinkPrefix) + text.substr(carried);
 }
 
-std::optional<librats::HostEndpoint> parse_server(std::string_view text) {
+std::optional<librats::HostAddress> parse_server(std::string_view text) {
     if (text.starts_with(kScheme)) text.remove_prefix(kScheme.size());
     if (text.ends_with('/')) text.remove_suffix(1);
-    if (auto endpoint = librats::HostEndpoint::parse(text)) return endpoint;
+    if (auto endpoint = librats::HostAddress::parse(text)) return endpoint;
     // No port: a name, an IPv4 address, or an IPv6 one in brackets.
     if (text.empty() || text.find('/') != std::string_view::npos) return std::nullopt;
     if (text.front() == '[') {
@@ -168,7 +168,7 @@ std::optional<librats::HostEndpoint> parse_server(std::string_view text) {
     } else if (text.find(':') != std::string_view::npos) {
         return std::nullopt;
     }
-    return librats::HostEndpoint(std::string(text), kServerPort);
+    return librats::HostAddress{std::string(text), kServerPort};
 }
 
 }  // namespace ratcast

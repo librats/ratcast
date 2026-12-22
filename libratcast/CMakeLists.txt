@@ -6,6 +6,7 @@
 add_library(ratcast
     src/capi/ratcast.cpp
     src/core/buffer.cpp
+    src/core/log.cpp
     src/core/result.cpp
     src/core/time.cpp
     src/core/version.cpp

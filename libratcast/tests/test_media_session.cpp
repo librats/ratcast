@@ -10,18 +10,14 @@
 #include <algorithm>
 #include <array>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
-#include <sstream>
 #include <string>
 #include <vector>
 
-#include "librats/util/logger.h"
-
+#include "ratcast/log.h"
 #include "wire/control_codec.h"
 #include "wire/frame_codec.h"
 #include "wire/message.h"
@@ -47,32 +43,26 @@ struct Message {
     std::optional<Timestamp> deadline = std::nullopt;
 };
 
-/// What the process logs while it lives, read back from a file of its own.
+/// What the process logs while it lives.
 class LogCapture {
 public:
-    LogCapture()
-        : path_(std::filesystem::path(::testing::TempDir()) /
-                (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) +
-                 ".log")) {
-        std::filesystem::remove(path_);
-        librats::Logger& logger = librats::Logger::getInstance();
-        logger.set_log_file_path(path_.string());
-        logger.set_file_logging_enabled(true);
-    }
-    ~LogCapture() {
-        librats::Logger::getInstance().set_file_logging_enabled(false);
-        std::filesystem::remove(path_);
-    }
+    LogCapture() { degitx::log::add_sink(sink_); }
+    ~LogCapture() { degitx::log::remove_sink(*sink_); }
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
 
-    std::string text() const {
-        std::ifstream file(path_);
-        std::stringstream text;
-        text << file.rdbuf();
-        return text.str();
-    }
+    /// The sessions of these tests log on the test's own thread.
+    const std::string& text() const { return sink_->text; }
 
 private:
-    std::filesystem::path path_;
+    struct Text final : degitx::log::Sink {
+        void write(const degitx::log::Record& record) noexcept override {
+            degitx::log::append_line(text, record);
+        }
+        std::string text;
+    };
+
+    const std::shared_ptr<Text> sink_ = std::make_shared<Text>();
 };
 
 /// The number of the frame a live message carries.

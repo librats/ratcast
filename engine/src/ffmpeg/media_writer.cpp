@@ -10,13 +10,12 @@
 #include <cstring>
 
 #include "ffmpeg/av.h"
+#include "ratcast/log.h"
 
 extern "C" {
 #include <libavcodec/bsf.h>
 #include <libavformat/avformat.h>
 }
-
-#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace {

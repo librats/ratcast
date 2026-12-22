@@ -1,7 +1,7 @@
 #include "system_log.h"
 
-#include "librats/util/logger.h"
 #include "ratcast/client/system_info.h"
+#include "ratcast/log.h"
 
 #include <rhi/qrhi.h>
 #include <QGuiApplication>

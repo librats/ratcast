@@ -28,8 +28,7 @@
 
 #include "audio/sample_clock.h"
 #include "macos/host_time.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::core_audio {
 namespace {

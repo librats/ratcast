@@ -1,8 +1,8 @@
 #include "links.h"
 
-#include "librats/util/logger.h"
 #include "ratcast/client/people.h"
 #include "ratcast/client/rats_url.h"
+#include "ratcast/log.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>

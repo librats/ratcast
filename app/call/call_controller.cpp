@@ -29,7 +29,7 @@
 #include <utility>
 
 #include "attachments.h"
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::app {
 namespace {
@@ -372,7 +372,7 @@ void CallController::setServer(const QString& server) {
 bool CallController::meet_at_server(CallConfig& config) {
     const std::string server = server_.trimmed().toStdString();
     if (server.empty()) return true;
-    const std::optional<librats::HostEndpoint> parsed = parse_server(server);
+    const std::optional<librats::HostAddress> parsed = parse_server(server);
     if (!parsed) {
         set_notice(tr("'%1' is no server: HOST or HOST:PORT, please.").arg(server_.trimmed()));
         return false;

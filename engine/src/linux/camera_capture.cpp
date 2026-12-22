@@ -3,9 +3,9 @@
 
 #include "capture/camera_backend.h"
 
-#include "librats/util/logger.h"
 #include "linux/pipewire_capture.h"
 #include "linux/pipewire_registry.h"
+#include "ratcast/log.h"
 
 namespace ratcast::backend {
 

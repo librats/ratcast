@@ -27,9 +27,8 @@
 #include "linux/x11_windows.h"
 #include "linux/xcb.h"
 #include "ratcast/engine/video_convert.h"
+#include "ratcast/log.h"
 #include "sleeper.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast::x11 {
 namespace {

@@ -18,8 +18,7 @@
 #include "android/mediacodec.h"
 #include "android/surface_drawer.h"
 #include "ratcast/engine/video_convert.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::android {
 namespace {

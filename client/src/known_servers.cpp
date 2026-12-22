@@ -17,10 +17,10 @@ namespace {
 using Seconds = std::chrono::seconds;
 
 /// "HOST:PORT SECONDS"; nullopt for anything else.
-std::optional<std::pair<librats::HostEndpoint, Seconds>> parse_line(std::string_view line) {
+std::optional<std::pair<librats::HostAddress, Seconds>> parse_line(std::string_view line) {
     const size_t space = line.rfind(' ');
     if (space == std::string_view::npos) return std::nullopt;
-    std::optional<librats::HostEndpoint> at = librats::HostEndpoint::parse(line.substr(0, space));
+    std::optional<librats::HostAddress> at = librats::HostAddress::parse(line.substr(0, space));
     const std::string_view number = line.substr(space + 1);
     int64_t seconds = 0;
     const auto [end, error] =
@@ -31,13 +31,13 @@ std::optional<std::pair<librats::HostEndpoint, Seconds>> parse_line(std::string_
 
 }  // namespace
 
-std::vector<librats::HostEndpoint> KnownServers::built_in() {
-    std::vector<librats::HostEndpoint> servers;
+std::vector<librats::HostAddress> KnownServers::built_in() {
+    std::vector<librats::HostAddress> servers;
     const std::string_view list = RATCAST_SERVERS;
     size_t start = 0;
     while (start <= list.size()) {
         const size_t comma = std::min(list.find(',', start), list.size());
-        if (std::optional<librats::HostEndpoint> at =
+        if (std::optional<librats::HostAddress> at =
                 parse_server(list.substr(start, comma - start))) {
             servers.push_back(std::move(*at));
         }
@@ -46,7 +46,7 @@ std::vector<librats::HostEndpoint> KnownServers::built_in() {
     return servers;
 }
 
-KnownServers::KnownServers(std::string path, std::vector<librats::HostEndpoint> build,
+KnownServers::KnownServers(std::string path, std::vector<librats::HostAddress> build,
                            Clock::time_point now)
     : path_(std::move(path)), built_in_(std::move(build)) {
     if (path_.empty()) return;
@@ -59,17 +59,17 @@ KnownServers::KnownServers(std::string path, std::vector<librats::HostEndpoint> 
     tidy(now);
 }
 
-std::vector<librats::HostEndpoint> KnownServers::all() const {
-    std::vector<librats::HostEndpoint> servers = built_in_;
+std::vector<librats::HostAddress> KnownServers::all() const {
+    std::vector<librats::HostAddress> servers = built_in_;
     std::lock_guard lock(mutex_);
     for (const Told& told : told_)
         if (std::ranges::find(servers, told.at) == servers.end()) servers.push_back(told.at);
     return servers;
 }
 
-void KnownServers::told(const std::vector<librats::HostEndpoint>& servers, Clock::time_point now) {
+void KnownServers::told(const std::vector<librats::HostAddress>& servers, Clock::time_point now) {
     std::lock_guard lock(mutex_);
-    for (const librats::HostEndpoint& at : servers) {
+    for (const librats::HostAddress& at : servers) {
         const auto known = std::ranges::find(told_, at, &Told::at);
         if (known == told_.end()) {
             told_.push_back({at, now});

@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
-#include "librats/util/logger.h"
 #include "ratcast/engine/real_time.h"
+#include "ratcast/log.h"
 
 namespace ratcast {
 namespace {

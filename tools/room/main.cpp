@@ -83,7 +83,7 @@ struct Options {
     VideoEncoderConfig encoder;
     uint16_t port = 7700;
     uint32_t duration = 0;
-    std::vector<librats::HostEndpoint> servers;
+    std::vector<librats::HostAddress> servers;
     bool dht = true;
     std::string data_dir;
     bool verbose = false;
@@ -128,7 +128,7 @@ std::optional<Options> parse(int argc, char** argv) {
     o.port = static_cast<uint16_t>(args.number("port", 0, 65535).value_or(7700));
     o.duration = args.number("duration", 1, 1'000'000).value_or(0);
     if (const auto server = args.text("server")) {
-        if (std::optional<librats::HostEndpoint> parsed = parse_server(*server)) {
+        if (std::optional<librats::HostAddress> parsed = parse_server(*server)) {
             o.servers.push_back(std::move(*parsed));
         } else {
             std::cerr << "ratcast-room: --server wants HOST or HOST:PORT\n";
@@ -412,7 +412,7 @@ int main(int argc, char** argv) {
                 o.room ? "joining" : "a room of its own");
     std::vector<std::string> invites = call.invites();
     if (invites.empty())
-        invites.push_back(to_string(RatsUrl{librats::HostEndpoint{"<this host>", call.port()}}));
+        invites.push_back(to_string(RatsUrl{librats::HostAddress{"<this host>", call.port()}}));
     const char* lead = "members join with: ";
     for (const std::string& invite : invites) {
         std::printf("%sratcast-room %s\n", lead, invite.c_str());

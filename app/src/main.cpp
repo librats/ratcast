@@ -1,9 +1,9 @@
 #include "call_controller.h"
 #include "install.h"
 #include "language.h"
-#include "librats/util/logger.h"
 #include "links.h"
 #include "ratcast/client/log_file.h"
+#include "ratcast/log.h"
 #include "ratcast/version.h"
 #include "system_log.h"
 
@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 // Our QML modules, linked in statically.
 Q_IMPORT_QML_PLUGIN(Ratcast_VideoPlugin)
@@ -47,16 +48,17 @@ namespace {
 /// Qt's messages, QML's warnings among them, logged with the rest: in the log
 /// file too.
 void log_qt_message(QtMsgType type, const QMessageLogContext& context, const QString& text) {
-    using librats::LogLevel;
-    LogLevel level = LogLevel::ERROR;  // critical and fatal
-    switch (type) {
-        case QtDebugMsg: level = LogLevel::DEBUG; break;
-        case QtInfoMsg: level = LogLevel::INFO; break;
-        case QtWarningMsg: level = LogLevel::WARN; break;
-        default: break;
-    }
+    // Qt's own category (qt.qpa.…, qml) before the text: ratcast's are fixed
+    // as it is built.
     const bool named = context.category && std::strcmp(context.category, "default") != 0;
-    librats::Logger::getInstance().log(level, named ? context.category : "qt", text.toStdString());
+    const std::string line =
+        (named ? std::string(context.category) + ": " : std::string()) + text.toStdString();
+    switch (type) {
+        case QtDebugMsg: LOG_DEBUG("qt", line); break;
+        case QtInfoMsg: LOG_INFO("qt", line); break;
+        case QtWarningMsg: LOG_WARN("qt", line); break;
+        default: LOG_ERROR("qt", line); break;  // critical and fatal
+    }
 }
 
 /// What the window asks of Android's activity; elsewhere nothing. Its
@@ -188,6 +190,7 @@ int main(int argc, char* argv[]) {
                      &ratcast::app::SingleInstance::stop);
 
     ratcast::app::forget_rooms_nodes(data);
+    ratcast::log_to_console(degitx::log::Level::info);
     const ratcast::LogFile log(
         {.path = QDir(data).filePath(QStringLiteral("ratcast.log")).toStdString()});
     qInstallMessageHandler(log_qt_message);

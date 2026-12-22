@@ -41,7 +41,7 @@
 #include "ratcast/ratcast.h"
 #include "ratcast/session/media_network.h"
 
-#include "librats/core/host_endpoint.h"
+#include "librats/core/address.h"
 
 namespace librats {
 class DhtDiscovery;
@@ -82,7 +82,7 @@ struct ServerConfig {
     /// its own (servers on one network, tests).
     struct Dht {
         /// Where it is entered; none: the internet's well-known nodes.
-        std::vector<librats::HostEndpoint> bootstrap = {};
+        std::vector<librats::HostAddress> bootstrap = {};
         /// Ask STUN where the server is seen from — its public address, and
         /// a NAT's port — for its DHT id and what it announces; off in a DHT
         /// of its own, where the internet's view is no use.

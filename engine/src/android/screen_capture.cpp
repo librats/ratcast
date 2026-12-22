@@ -40,8 +40,7 @@
 #include "android/projection.h"
 #include "capture/frame_pacer.h"
 #include "ratcast/engine/video_convert.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast {
 namespace {

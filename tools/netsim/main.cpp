@@ -71,9 +71,12 @@ std::optional<Options> parse(int argc, char** argv) {
             errors.push_back("--" + std::string(name) + " HOST:PORT, please");
             return std::nullopt;
         }
-        std::optional<librats::Address> parsed = librats::Address::parse(*text);
-        if (!parsed) errors.push_back("--" + std::string(name) + ": not a numeric HOST:PORT");
-        return parsed;
+        const degitx::Result<librats::Address> parsed = librats::Address::parse(*text);
+        if (!parsed) {
+            errors.push_back("--" + std::string(name) + ": not a numeric HOST:PORT");
+            return std::nullopt;
+        }
+        return *parsed;
     };
     if (const auto listen = address("listen")) o.proxy.listen = *listen;
     if (const auto to = address("to")) o.proxy.target = *to;

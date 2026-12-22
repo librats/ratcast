@@ -25,10 +25,9 @@
 #include <utility>
 
 #include "audio/sample_clock.h"
+#include "ratcast/log.h"
 #include "windows/com.h"
 #include "windows/qpc.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast::wasapi {
 namespace {

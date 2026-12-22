@@ -200,7 +200,7 @@ struct CallConfig {
     /// Servers a call met by peer id (this discoverable, or dialing one) meets
     /// at too, and a room's member at all, dialed and kept while the call
     /// lasts: "host:port".
-    std::vector<librats::HostEndpoint> servers = {};
+    std::vector<librats::HostAddress> servers = {};
     /// A call met by peer id is looked for, and announced, through the DHT as
     /// well as at the servers; false: at the servers alone.
     bool dht = true;
@@ -212,7 +212,7 @@ struct CallConfig {
     /// The servers known from the start (KnownServers::built_in(): the
     /// build's), and where those servers tell of are kept from one run to the
     /// next — "": `servers` in the data directory, if there is one.
-    std::vector<librats::HostEndpoint> built_in_servers = KnownServers::built_in();
+    std::vector<librats::HostAddress> built_in_servers = KnownServers::built_in();
     std::string known_servers_file = {};
     /// Nodes of another protocol never connect: another version, or a test.
     std::string protocol = RATCAST_PROTOCOL;
@@ -368,7 +368,7 @@ public:
     std::vector<PeerId> servers() const;
     /// The servers this side knows of: the build's, and those servers told it
     /// of — in this call or, kept in the data directory, an earlier one.
-    std::vector<librats::HostEndpoint> known_servers() const;
+    std::vector<librats::HostAddress> known_servers() const;
     /// Say who this side is — a name, muted, deafened — to every peer now and
     /// to each as it connects; what it decodes is the call's own
     /// (CallPlayback::decodes), told from the start, and whether it records

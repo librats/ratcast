@@ -130,9 +130,9 @@ bool MediaService::passes(const PeerId& peer) const {
     return in_session_.contains(peer);
 }
 
-void MediaService::start() {
-    if (running_.exchange(true)) return;
-    thread_ = std::thread(&MediaService::run, this);
+librats::Status MediaService::start() {
+    if (!running_.exchange(true)) thread_ = std::thread(&MediaService::run, this);
+    return {};
 }
 
 void MediaService::stop() {

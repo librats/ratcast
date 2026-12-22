@@ -32,12 +32,11 @@
 #include <utility>
 
 #include "capture/frame_pacer.h"
+#include "ratcast/log.h"
 #include "windows/com.h"
 #include "windows/d3d11.h"
 #include "windows/qpc.h"
 #include "windows/texture_reader.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast::wgc {
 namespace {

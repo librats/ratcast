@@ -1,10 +1,9 @@
 #include "ratcast/engine/camera_capture.h"
 
 #include "capture/camera_backend.h"
+#include "ratcast/log.h"
 
 #include <algorithm>
-
-#include "librats/util/logger.h"
 
 namespace ratcast {
 

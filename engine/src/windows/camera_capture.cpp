@@ -18,11 +18,10 @@
 
 #include "capture/frame_pacer.h"
 #include "ratcast/engine/video_convert.h"
+#include "ratcast/log.h"
 #include "windows/com.h"
 #include "windows/media_foundation_camera.h"
 #include "windows/qpc.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast {
 namespace mf {

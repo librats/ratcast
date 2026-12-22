@@ -4,13 +4,16 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
-#include <string>
+#include <memory>
+#include <optional>
+#include <span>
 #include <thread>
 #include <vector>
 
-#include "librats/core/address.h"
-#include "librats/core/socket.h"
+#include <degitx/async/event_loop.hpp>
+#include <degitx/net/udp.hpp>
 
 namespace ratcast::test {
 
@@ -19,56 +22,60 @@ namespace ratcast::test {
 /// nothing passes either way: the network gone, with neither end told.
 class UdpPath {
 public:
-    explicit UdpPath(uint16_t to)
-        : to_(*librats::Address::parse("127.0.0.1:" + std::to_string(to))),
-          front_(open()),
-          back_(open()),
-          thread_([this] { run(); }) {}
+    explicit UdpPath(uint16_t to) : to_{kLoopback, to}, thread_([this] { run(); }) {}
     ~UdpPath() {
         running_ = false;
         thread_.join();
-        librats::close_socket(front_);
-        librats::close_socket(back_);
     }
     UdpPath(const UdpPath&) = delete;
     UdpPath& operator=(const UdpPath&) = delete;
 
-    uint16_t port() const { return static_cast<uint16_t>(librats::get_bound_port(front_)); }
+    uint16_t port() const { return front_.local_address().value().port; }
 
     std::atomic<bool> dead{false};
 
 private:
-    static librats::socket_t open() {
-        return librats::create_udp_socket(0, "127.0.0.1", librats::AddressFamily::IPv4,
-                                          librats::UdpPortMode::Exclusive);
+    using Address = degitx::net::Address;
+    using UdpSocket = degitx::net::UdpSocket;
+
+    static constexpr degitx::net::IpAddress kLoopback =
+        degitx::net::IpAddress::loopback(degitx::net::IpFamily::v4);
+
+    UdpSocket open() { return UdpSocket::bind(*loop_, {kLoopback, 0}).value(); }
+
+    /// The next datagram `socket` holds, in `buffer`, and who sent it.
+    static std::optional<Address> receive(UdpSocket& socket, std::vector<std::byte>& buffer) {
+        buffer.resize(65536);
+        const auto came = socket.try_receive_from(buffer);
+        if (!came || !*came) return std::nullopt;
+        buffer.resize((*came)->size);
+        return (*came)->from;
     }
 
     void run() {
-        using librats::AddressFamily;
-        librats::Address client;
+        std::optional<Address> client;
+        std::vector<std::byte> bytes;
         while (running_) {
             bool moved = false;
-            librats::Address from;
-            const std::vector<uint8_t> out = librats::receive_udp_data(front_, 65536, from, 0);
-            if (!out.empty()) {
+            if (const std::optional<Address> from = receive(front_, bytes)) {
                 moved = true;
                 client = from;
-                if (!dead) librats::send_udp_data(back_, out, to_, AddressFamily::IPv4);
+                if (!dead) static_cast<void>(back_.try_send_to(bytes, to_));
             }
-            const std::vector<uint8_t> in = librats::receive_udp_data(back_, 65536, from, 0);
-            if (!in.empty()) {
+            if (receive(back_, bytes)) {
                 moved = true;
-                if (!dead && client.port != 0) {
-                    librats::send_udp_data(front_, in, client, AddressFamily::IPv4);
-                }
+                if (!dead && client) static_cast<void>(front_.try_send_to(bytes, *client));
             }
             if (!moved) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
 
-    const librats::Address to_;
-    const librats::socket_t front_;
-    const librats::socket_t back_;
+    const Address to_;
+    /// The sockets' own; never run, as nothing here waits on them.
+    const std::unique_ptr<degitx::async::EventLoop> loop_ =
+        degitx::async::EventLoop::create().value();
+    UdpSocket front_ = open();
+    UdpSocket back_ = open();
     std::atomic<bool> running_{true};
     std::thread thread_;
 };

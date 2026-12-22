@@ -281,8 +281,7 @@ TEST(VoiceChannel, TwoSidesTalkAndAMutedOneIsNotHeard) {
     CallConfig host_config = config();
     host_config.playback.sound = host.speaker.get();
     host.call = std::move(*Call::start(host_config));
-    CallConfig guest_config =
-        config(RatsUrl{librats::HostEndpoint{"127.0.0.1", host.call->port()}});
+    CallConfig guest_config = config(RatsUrl{librats::HostAddress{"127.0.0.1", host.call->port()}});
     guest_config.playback.sound = guest.speaker.get();
     guest.call = std::move(*Call::start(guest_config));
     ASSERT_TRUE(publish_voice(*host.call, std::move(host.microphone)));

@@ -13,9 +13,8 @@ extern "C" {
 #include <libavutil/hwcontext_d3d11va.h>
 }
 
+#include "ratcast/log.h"
 #include "windows/d3d11.h"
-
-#include "librats/util/logger.h"
 
 namespace ratcast::av {
 namespace {

@@ -1,6 +1,6 @@
 #include "ratcast/client/log_file.h"
 
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 #include <gtest/gtest.h>
 
@@ -44,7 +44,7 @@ TEST_F(LogFileTest, KeepsWhatIsLoggedWhileItLives) {
     LOG_WARN("test", "after");
 
     const std::string text = read(path());
-    EXPECT_NE(text.find("[test] kept"), std::string::npos) << text;
+    EXPECT_NE(text.find("test: kept"), std::string::npos) << text;
     EXPECT_EQ(text.find("after"), std::string::npos) << text;
 }
 

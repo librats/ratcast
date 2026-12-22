@@ -33,8 +33,7 @@
 #include "macos/host_time.h"
 #include "macos/pixel_buffer.h"
 #include "ratcast/engine/video_convert.h"
-
-#include "librats/util/logger.h"
+#include "ratcast/log.h"
 
 namespace ratcast::macos {
 class CameraStream;

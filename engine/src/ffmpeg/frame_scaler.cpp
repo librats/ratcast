@@ -14,8 +14,8 @@ extern "C" {
 }
 
 #include "ffmpeg/av.h"
-#include "librats/util/logger.h"
 #include "ratcast/engine/video_convert.h"
+#include "ratcast/log.h"
 #include "video/gpu_scaler.h"
 
 namespace ratcast {

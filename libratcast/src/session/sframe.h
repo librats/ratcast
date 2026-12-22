@@ -21,11 +21,14 @@
  *   secret          HKDF-Extract("", base key)
  *   key, salt       HKDF-Expand(secret, "SFrame 1.0 Secret key " | KID | suite,
  *                   32), the same with "…salt…", 12 — KID u64, suite u16
- *   nonce           salt XOR CTR, CTR as the last 8 of 12 bytes
+ *   nonce           salt XOR CTR, CTR as the last 8 of 12 bytes; the first 4
+ *                   zero, not the salt's as RFC 9605 has them: librats' AEAD
+ *                   left them out before 4.0, and frames are sealed the same
+ *                   between all versions. CTR alone makes each nonce its own
  *   AAD             the SFrame header, then the metadata: the frame's header
  *                   as the wire carries it
  *
- * with an AEAD RFC 9605 does not list — ChaCha20-Poly1305, librats' own, under
+ * with an AEAD RFC 9605 does not list — ChaCha20-Poly1305, as librats has it, under
  * a suite of the range it leaves to private use (kCipherSuite) — so that no
  * other cryptographic library is needed. Interworking with another SFrame is
  * not the aim; a well-reviewed format and key schedule are.

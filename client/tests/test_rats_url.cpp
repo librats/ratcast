@@ -9,13 +9,12 @@ namespace {
 TEST(RatsUrl, AnAddressToDial) {
     const std::optional<RatsUrl> v6 = parse_rats_url("rats://[::1]:7700/");
     ASSERT_TRUE(v6);
-    EXPECT_EQ(std::get<librats::HostEndpoint>(*v6), (librats::HostEndpoint{"::1", 7700}));
+    EXPECT_EQ(std::get<librats::HostAddress>(*v6), (librats::HostAddress{"::1", 7700}));
     EXPECT_EQ(to_string(*v6), "rats://[::1]:7700");
 
     const std::optional<RatsUrl> named = parse_rats_url("rats://example.org:7700");
     ASSERT_TRUE(named);
-    EXPECT_EQ(std::get<librats::HostEndpoint>(*named),
-              (librats::HostEndpoint{"example.org", 7700}));
+    EXPECT_EQ(std::get<librats::HostAddress>(*named), (librats::HostAddress{"example.org", 7700}));
     EXPECT_EQ(to_string(*named), "rats://example.org:7700");
 }
 
@@ -45,7 +44,7 @@ TEST(RatsUrl, ARoomBySecret) {
     }
     // As the website gives it, with the servers it is met at: the page's path
     // the room's.
-    const RatsLink link{room, {librats::HostEndpoint{"degitx.com", 7700}}};
+    const RatsLink link{room, {librats::HostAddress{"degitx.com", 7700}}};
     EXPECT_EQ(to_web_link(link), "https://ratcast.app/r/#" + secret + "?via=degitx.com:7700");
     EXPECT_EQ(parse_rats_link(to_web_link(link)), link);
     EXPECT_EQ(parse_rats_link(to_string(link)), link);
@@ -63,17 +62,17 @@ TEST(RatsUrl, RefusesTheRest) {
 }
 
 TEST(RatsUrl, ALinkNamesTheServersTheRoomIsMetAt) {
-    using librats::HostEndpoint;
+    using librats::HostAddress;
     const PeerId peer = PeerId::from_public_key(reinterpret_cast<const uint8_t*>("key"), 3);
     const RatsLink link{RatsUrl{peer},
-                        {HostEndpoint{"degitx.com", 7700}, HostEndpoint{"2001:db8::1", 7701}}};
+                        {HostAddress{"degitx.com", 7700}, HostAddress{"2001:db8::1", 7701}}};
     const std::string text = to_string(link);
     EXPECT_EQ(text, "rats://" + peer.to_hex() + "?via=degitx.com:7700&via=[2001:db8::1]:7701");
     EXPECT_EQ(parse_rats_link(text), link);
 
     const std::optional<RatsLink> plain = parse_rats_link("rats://example.org:7700/");
     ASSERT_TRUE(plain);
-    EXPECT_EQ(plain->url, RatsUrl{(HostEndpoint{"example.org", 7700})});
+    EXPECT_EQ(plain->url, RatsUrl{(HostAddress{"example.org", 7700})});
     EXPECT_TRUE(plain->via.empty());
     EXPECT_EQ(to_string(*plain), "rats://example.org:7700");
 
@@ -82,7 +81,7 @@ TEST(RatsUrl, ALinkNamesTheServersTheRoomIsMetAt) {
     const std::optional<RatsLink> short_via =
         parse_rats_link("rats://" + peer.to_hex() + "/?key=abc&via=degitx.com&");
     ASSERT_TRUE(short_via);
-    EXPECT_EQ(short_via->via, (std::vector{HostEndpoint{"degitx.com", kServerPort}}));
+    EXPECT_EQ(short_via->via, (std::vector{HostAddress{"degitx.com", kServerPort}}));
 
     for (const std::string bad : {"rats://nonsense?via=degitx.com", "rats://host:7700?via=",
                                   "rats://host:7700?via=a/b", "?via=degitx.com"}) {
@@ -92,9 +91,9 @@ TEST(RatsUrl, ALinkNamesTheServersTheRoomIsMetAt) {
 }
 
 TEST(RatsUrl, ALinkGoesAboutAsAWebLink) {
-    using librats::HostEndpoint;
+    using librats::HostAddress;
     const PeerId peer = PeerId::from_public_key(reinterpret_cast<const uint8_t*>("key"), 3);
-    const RatsLink link{RatsUrl{peer}, {HostEndpoint{"2001:db8::1", 7701}}};
+    const RatsLink link{RatsUrl{peer}, {HostAddress{"2001:db8::1", 7701}}};
     const std::string web = to_web_link(link);
     EXPECT_EQ(web, "https://ratcast.app/r/#" + peer.to_hex() + "?via=[2001:db8::1]:7701");
     EXPECT_EQ(parse_rats_link(web), link);
@@ -104,7 +103,7 @@ TEST(RatsUrl, ALinkGoesAboutAsAWebLink) {
     EXPECT_EQ(parse_rats_link("https://ratcast.app/r/#" + peer.to_hex() +
                               "%3Fvia%3D%5B2001%3Adb8%3A%3A1%5D%3A7701"),
               link);
-    const RatsLink address{RatsUrl{HostEndpoint{"192.168.0.5", 7700}}};
+    const RatsLink address{RatsUrl{HostAddress{"192.168.0.5", 7700}}};
     EXPECT_EQ(to_web_link(address), "https://ratcast.app/r/#192.168.0.5:7700");
     for (const char* text :
          {"https://ratcast.app/r/#192.168.0.5:7700", "HTTPS://RatCast.App/r#192.168.0.5:7700",
@@ -123,13 +122,13 @@ TEST(RatsUrl, ALinkGoesAboutAsAWebLink) {
 }
 
 TEST(RatsUrl, AServerAsAUserWritesOne) {
-    using librats::HostEndpoint;
-    EXPECT_EQ(parse_server("degitx.com"), (HostEndpoint{"degitx.com", kServerPort}));
-    EXPECT_EQ(parse_server("degitx.com:9000"), (HostEndpoint{"degitx.com", 9000}));
-    EXPECT_EQ(parse_server("rats://degitx.com/"), (HostEndpoint{"degitx.com", kServerPort}));
-    EXPECT_EQ(parse_server("rats://203.0.113.5:7701"), (HostEndpoint{"203.0.113.5", 7701}));
-    EXPECT_EQ(parse_server("[2001:db8::1]"), (HostEndpoint{"2001:db8::1", kServerPort}));
-    EXPECT_EQ(parse_server("[2001:db8::1]:7701"), (HostEndpoint{"2001:db8::1", 7701}));
+    using librats::HostAddress;
+    EXPECT_EQ(parse_server("degitx.com"), (HostAddress{"degitx.com", kServerPort}));
+    EXPECT_EQ(parse_server("degitx.com:9000"), (HostAddress{"degitx.com", 9000}));
+    EXPECT_EQ(parse_server("rats://degitx.com/"), (HostAddress{"degitx.com", kServerPort}));
+    EXPECT_EQ(parse_server("rats://203.0.113.5:7701"), (HostAddress{"203.0.113.5", 7701}));
+    EXPECT_EQ(parse_server("[2001:db8::1]"), (HostAddress{"2001:db8::1", kServerPort}));
+    EXPECT_EQ(parse_server("[2001:db8::1]:7701"), (HostAddress{"2001:db8::1", 7701}));
     for (const char* text : {"", "rats://", "2001:db8::1", "host:0", "host:port", "a/b", "[]"}) {
         EXPECT_FALSE(parse_server(text)) << text;
     }
