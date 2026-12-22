@@ -32,6 +32,10 @@
         <translation>Исходный код</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>Что нового</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>Эта сборка не обновляется сама. Новые версии — на странице релизов.</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>Готова версия %1</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>Что нового</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>Перезапустить</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>Что нового</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>Страница загрузки</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>Обновлять автоматически</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>Что нового</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>Все релизы</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>Описаний релизов пока нет.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Версия %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>ваша версия</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>новее</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>Восстановлено: это устройство снова %1.</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>не удалось прочитать ответ GitHub</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>Не удалось загрузить описания релизов: %1</translation>
     </message>
 </context>
 <context>

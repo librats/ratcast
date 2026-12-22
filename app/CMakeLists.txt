@@ -166,6 +166,7 @@ qt_add_qml_module(ratcast_app
         qml/RatLogo.qml
         qml/SettingsDialog.qml
         qml/UpdatePanel.qml
+        qml/WhatsNewDialog.qml
         qml/logo.js
     # The buttons' icons: Lucide's (ISC, qml/icons/LICENSE), drawn by Qt SVG's
     # image plugin.

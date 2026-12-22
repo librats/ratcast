@@ -4,7 +4,6 @@
 #include <QDir>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QProcess>
 #include <QSettings>
 
@@ -12,25 +11,17 @@
 #include <utility>
 
 #include "ratcast/version.h"
+#include "request.h"
 
 namespace ratcast::app {
 
 namespace {
 
 const QString kAutomaticKey = QStringLiteral("updates/automatic");
-/// Of a request that has stopped moving.
-constexpr int kCheckTimeoutMs = 30'000;
+/// Of a download that has stopped moving.
 constexpr int kDownloadTimeoutMs = 60'000;
 /// Unpacking the zip: Windows' own tar (Windows 10 1803 and later), macOS's ditto.
 constexpr int kUnpackTimeoutMs = 5 * 60'000;
-
-QNetworkRequest request_to(const QUrl& url, int timeout_ms) {
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("ratcast/%1").arg(QString::fromLatin1(ratcast::version())));
-    request.setTransferTimeout(timeout_ms);
-    return request;
-}
 
 }  // namespace
 
@@ -84,10 +75,7 @@ void Updater::begin(bool asked) {
     }
     setNotice({});
     setState(State::Checking);
-    QNetworkRequest request = request_to(environment_.latest, kCheckTimeoutMs);
-    request.setRawHeader("Accept", "application/vnd.github+json");
-    request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
-    QNetworkReply* const reply = network_->get(request);
+    QNetworkReply* const reply = network_->get(update::api_request(environment_.latest));
     reply_ = reply;
     connect(reply, &QNetworkReply::finished, this, &Updater::checked);
 }
@@ -143,7 +131,8 @@ void Updater::fetch() {
     setProgress(0);
     setNotice({});
     setState(State::Downloading);
-    QNetworkReply* const reply = network_->get(request_to(release_->url, kDownloadTimeoutMs));
+    QNetworkReply* const reply =
+        network_->get(update::request_to(release_->url, kDownloadTimeoutMs));
     reply_ = reply;
     connect(reply, &QNetworkReply::readyRead, this, &Updater::received);
     connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 total) {

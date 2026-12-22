@@ -1,10 +1,12 @@
 // A GitHub release as the updater reads it: the version from its tag, the one
 // package for this system (never the symbols beside it), its SHA-256; nothing
-// from a prerelease, a draft, or a tag that is no version.
+// from a prerelease, a draft, or a tag that is no version. And what a list of
+// them says each changed.
 
 #include "release.h"
 
 #include <gtest/gtest.h>
+#include <QTimeZone>
 
 using namespace ratcast::app::update;
 
@@ -70,4 +72,32 @@ TEST(ReleaseTest, NothingFromAPrereleaseOrATagThatIsNoVersion) {
 
 TEST(ReleaseTest, NothingWithoutThePackage) {
     EXPECT_FALSE(parse_release(release_json("v0.2.0"), u"-macos-arm64.zip"));
+}
+
+TEST(ReleaseTest, WhatEachReleaseChangedNewestFirst) {
+    const auto notes = parse_notes(R"([
+        {"tag_name": "v1.0.9", "published_at": "2026-11-01T10:00:00Z",
+         "html_url": "https://github.com/x/v1.0.9",
+         "body": "### Fixed\r\n\r\n- A thing\r\n\r\n**Full Changelog**: https://github.com/x"},
+        {"tag_name": "v1.0.10", "published_at": "2026-11-02T10:00:00Z", "body": "- Another"},
+        {"tag_name": "v1.0.11-rc1", "prerelease": true, "body": "- Not for everybody"},
+        {"tag_name": "v1.0.12", "draft": true, "body": "- Not out"},
+        {"tag_name": "v1.0.8", "body": "**Full Changelog**: https://github.com/x"},
+        {"tag_name": "v1.0.7", "body": null}
+    ])");
+    ASSERT_TRUE(notes);
+    ASSERT_EQ(notes->size(), 2u);
+    EXPECT_EQ(notes->at(0).version, QVersionNumber(1, 0, 10));
+    EXPECT_EQ(notes->at(0).text, "- Another");
+    EXPECT_EQ(notes->at(1).version, QVersionNumber(1, 0, 9));
+    EXPECT_EQ(notes->at(1).text, "### Fixed\r\n\r\n- A thing");
+    EXPECT_EQ(notes->at(1).page, QUrl("https://github.com/x/v1.0.9"));
+    EXPECT_EQ(notes->at(1).published, QDateTime(QDate(2026, 11, 1), QTime(10, 0), QTimeZone::UTC));
+}
+
+TEST(ReleaseTest, NoReleasesAreNoNotesAndNoListIsNone) {
+    ASSERT_TRUE(parse_notes("[]"));
+    EXPECT_TRUE(parse_notes("[]")->empty());
+    EXPECT_FALSE(parse_notes(R"({"message": "API rate limit exceeded"})"));
+    EXPECT_FALSE(parse_notes("not json"));
 }

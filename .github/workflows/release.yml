@@ -4,7 +4,8 @@ name: Release
 # zipped, and an installer of it; on Linux an AppImage; on macOS (Apple Silicon) the bundle in a DMG,
 # and zipped for the updater; on Android (arm64) an APK. Every push to main leaves them as artifacts (and
 # keeps vcpkg's caches warm for the tags, which may read only main's); a v* tag
-# makes them a GitHub release.
+# makes them a GitHub release, its notes from the commits since the one before
+# (scripts/release-notes.py), which the app shows under "What's new".
 
 on:
   push:
@@ -868,9 +869,31 @@ jobs:
           compression-level: 0  # compressed already
           retention-days: 30
 
+  # On a push to main, in the run's summary: what the next release would say.
+  notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # every commit and tag
+
+      - id: notes
+        env:
+          REF: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'HEAD' }}
+        run: |
+          python3 .github/scripts/release-notes.py "$REF" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          end="end-$(openssl rand -hex 16)"
+          { echo "notes<<$end"; cat notes.md; echo "$end"; } >> "$GITHUB_OUTPUT"
+
   release:
     name: GitHub release
-    needs: [windows, linux, macos, android]
+    needs: [windows, linux, macos, android, notes]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -884,5 +907,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
-          generate_release_notes: true
+          body: ${{ needs.notes.outputs.notes }}
           prerelease: ${{ contains(github.ref_name, '-') }}

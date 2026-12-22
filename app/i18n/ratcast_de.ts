@@ -32,6 +32,10 @@
         <translation>Quellcode</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>Neuigkeiten</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>Dieser Build aktualisiert sich nicht selbst. Neue Versionen gibt es auf der Release-Seite.</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>Version %1 ist bereit</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>Neuigkeiten</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>Jetzt neu starten</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>Neuigkeiten</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>Download-Seite</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>Automatisch aktualisieren</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>Neuigkeiten</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>Alle Releases</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>Es gibt noch keine Versionshinweise.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>deine Version</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>neuer</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>Wiederhergestellt: Dieses Gerät ist wieder %1.</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>Die Antwort von GitHub war nicht lesbar</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>Die Versionshinweise konnten nicht geladen werden: %1</translation>
     </message>
 </context>
 <context>

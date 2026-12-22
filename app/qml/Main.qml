@@ -356,6 +356,12 @@ ApplicationWindow {
         ratcastVersion: root.ratcastVersion
         libratsVersion: root.libratsVersion
         systemInfo: root.systemInfo
+        onWhatsNew: whatsNewDialog.open()
+    }
+
+    WhatsNewDialog {
+        id: whatsNewDialog
+        updater: updater
     }
 
     /// The About dialog, a check for a newer version under way in it.
@@ -380,8 +386,8 @@ ApplicationWindow {
     }
 
     // The app's own menu, from the start and from the room: the settings, a
-    // newer version, a problem told or a feature asked for on GitHub, and
-    // what this ratcast is.
+    // newer version, what each changed, a problem told or a feature asked for
+    // on GitHub, and what this ratcast is.
     FittedMenu {
         id: appMenu
 
@@ -400,6 +406,11 @@ ApplicationWindow {
                   ? qsTr("Version %1 is ready").arg(updater.version) : qsTr("Check for updates")
             icon.source: "icons/refresh-cw.svg"
             onTriggered: root.checkForUpdates()
+        }
+        AppMenuItem {
+            text: qsTr("What's new")
+            icon.source: "icons/history.svg"
+            onTriggered: whatsNewDialog.open()
         }
         AppMenuItem {
             text: qsTr("Open log folder")
@@ -1476,6 +1487,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         updater: updater
                         controls: false
+                        onWhatsNew: whatsNewDialog.open()
                     }
                 }
 
@@ -3395,6 +3407,11 @@ ApplicationWindow {
                               ? qsTr("Version %1 is ready").arg(updater.version) : qsTr("Check for updates")
                         icon.source: "icons/refresh-cw.svg"
                         onTriggered: root.checkForUpdates()
+                    }
+                    MoreItem {
+                        text: qsTr("What's new")
+                        icon.source: "icons/history.svg"
+                        onTriggered: whatsNewDialog.open()
                     }
                     MoreItem {
                         text: qsTr("Report a problem")

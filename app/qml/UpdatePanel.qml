@@ -5,7 +5,8 @@ import Ratcast.Update
 
 // What the updater does, said, and what to do about it: a new version on its
 // way, or in place and to restart into; a newer one waiting for the call to
-// end; a check asked for. The start shows it, and the About dialog.
+// end; a check asked for; and what the new one changes. The start shows it,
+// and the About dialog.
 ColumnLayout {
     id: panel
 
@@ -13,12 +14,16 @@ ColumnLayout {
     /// A check offered even while the updater checks by itself.
     property bool alwaysOfferCheck: false
     /// The check and whether to update by itself offered: the start leaves
-    /// them to the About dialog, saying only what goes on.
+    /// them to the About dialog, saying only what goes on — and offering what
+    /// the new version changes, which that dialog has a button of its own for.
     property bool controls: true
     /// Something to say: a version on its way, in place, or a notice. By its
     /// text: the start hides the panel while there is none, and an item
     /// inside one hidden is never visible itself.
     readonly property bool news: status.text.length > 0
+
+    /// What the releases changed is asked for.
+    signal whatsNew()
 
     spacing: 4
 
@@ -66,6 +71,14 @@ ColumnLayout {
             highlighted: true
             visible: panel.updater.state === Updater.Installed
             onClicked: panel.updater.restart()
+        }
+        Button {
+            Layout.alignment: Qt.AlignHCenter
+            text: qsTr("What's new")
+            icon.source: "icons/history.svg"
+            flat: true
+            visible: !panel.controls && panel.updater.version.length > 0
+            onClicked: panel.whatsNew()
         }
         Button {
             Layout.alignment: Qt.AlignHCenter

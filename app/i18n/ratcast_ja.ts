@@ -32,6 +32,10 @@
         <translation>ソースコード</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>新機能と変更点</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>このビルドは自動で更新されません。新しいバージョンはリリースページにあります。</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>バージョン %1 の準備ができました</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>新機能と変更点</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>今すぐ再起動</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>新機能と変更点</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>ダウンロードページ</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>自動でアップデート</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>新機能と変更点</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>すべてのリリース</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>閉じる</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>リリースノートはまだありません。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試行</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>バージョン %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>使用中のバージョン</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>新しいバージョン</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>復元しました：このデバイスは再び %1 です。</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>GitHub の応答を読み取れませんでした</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>リリースノートを読み込めませんでした: %1</translation>
     </message>
 </context>
 <context>

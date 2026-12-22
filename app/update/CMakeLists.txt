@@ -1,14 +1,19 @@
 # Ratcast.Update: Updater, the app keeping itself at GitHub's latest release —
 # the release's package for this system fetched, checked and put in place of
-# the one running (install.h). A static QML module: the app links its plugin.
+# the one running (install.h); and ReleaseHistory, what each release changed.
+# A static QML module: the app links its plugin.
 # Only a package made with RATCAST_UPDATES updates itself; any other build
 # says it cannot.
 
 qt_add_library(ratcast_update STATIC
+    history.cpp
+    history.h
     install.cpp
     install.h
     release.cpp
     release.h
+    request.cpp
+    request.h
     updater.cpp
     updater.h
 )

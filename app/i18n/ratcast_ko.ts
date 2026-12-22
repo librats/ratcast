@@ -32,6 +32,10 @@
         <translation>소스 코드</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>새로운 기능</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>이 빌드는 스스로 업데이트되지 않아요. 새 버전은 릴리스 페이지에 있어요.</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>버전 %1 준비 완료</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>새로운 기능</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>지금 다시 시작</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>새로운 기능</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>다운로드 페이지</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>자동으로 업데이트</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>새로운 기능</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>모든 릴리스</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>닫기</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>아직 릴리스 노트가 없어요.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>버전 %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>현재 버전</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>새 버전</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>복원됨: 이 기기는 다시 %1입니다.</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>GitHub의 응답을 읽을 수 없어요</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>릴리스 노트를 불러오지 못했어요: %1</translation>
     </message>
 </context>
 <context>

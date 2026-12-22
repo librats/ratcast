@@ -32,6 +32,10 @@
         <translation>الشيفرة المصدرية</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>ما الجديد</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>هذا الإصدار لا يحدّث نفسه. الإصدارات الجديدة في صفحة الإصدارات.</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>الإصدار %1 جاهز</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>ما الجديد</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>إعادة التشغيل الآن</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>ما الجديد</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>صفحة التنزيل</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>التحديث تلقائيًا</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>ما الجديد</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>كل الإصدارات</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>إغلاق</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>لا توجد ملاحظات إصدار بعد.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>إعادة المحاولة</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>الإصدار %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>إصدارك</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>أحدث</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>تمت الاستعادة: هذا الجهاز هو %1 مرة أخرى.</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>تعذرت قراءة رد GitHub</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>تعذر تحميل ملاحظات الإصدار: %1</translation>
     </message>
 </context>
 <context>

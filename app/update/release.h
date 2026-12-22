@@ -3,7 +3,7 @@
 /**
  * @file release.h
  * @brief A GitHub release as the updater reads it: its version and the one
- * package in it for this system.
+ * package in it for this system; and what the releases say they changed.
  *
  * The packages are named as .github/workflows/release.yml names them:
  * `ratcast-<version>-windows-x64.zip`, `ratcast-<version>-linux-x86_64.AppImage`,
@@ -15,6 +15,7 @@
  */
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QString>
 #include <QStringView>
 #include <QUrl>
@@ -22,6 +23,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace ratcast::app::update {
 
@@ -41,5 +43,18 @@ struct Release {
 /// whose name ends in `suffix`; none for a draft or a prerelease, a tag that
 /// is no version, or a release with no such package.
 std::optional<Release> parse_release(const QByteArray& json, QStringView suffix);
+
+/// What a release says it changed.
+struct Notes {
+    QVersionNumber version;
+    QDateTime published;
+    /// Markdown, without GitHub's link to the full list of commits.
+    QString text;
+    QUrl page;
+};
+
+/// Those `json` lists (GitHub's `releases`), the newest version first: no
+/// draft or prerelease, nor one that says nothing. None if it is no list.
+std::optional<std::vector<Notes>> parse_notes(const QByteArray& json);
 
 }  // namespace ratcast::app::update

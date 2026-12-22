@@ -5,8 +5,8 @@ import Ratcast.Call
 import Ratcast.Update
 
 // What this ratcast is: the rat, its version and what it stands on — to copy
-// into a report —, whether a newer one is on its way (UpdatePanel), and where
-// the project is.
+// into a report —, whether a newer one is on its way (UpdatePanel), what each
+// changed, and where the project is.
 Dialog {
     id: dialog
 
@@ -17,6 +17,9 @@ Dialog {
     required property string libratsVersion
     /// Qt's version, the system and its processor.
     required property string systemInfo
+
+    /// What the releases changed is asked for.
+    signal whatsNew()
 
     /// Everything a report wants to know of this one.
     readonly property string versions: "ratcast " + dialog.ratcastVersion + " · librats "
@@ -90,7 +93,7 @@ Dialog {
             // Narrow — a phone — one under another.
             GridLayout {
                 Layout.alignment: Qt.AlignHCenter
-                columns: dialog.availableWidth < 400 ? 1 : 3
+                columns: dialog.availableWidth < 400 ? 1 : 2
                 columnSpacing: 4
                 rowSpacing: 0
 
@@ -124,6 +127,13 @@ Dialog {
                     icon.source: "icons/external-link.svg"
                     flat: true
                     onClicked: Qt.openUrlExternally(dialog.updater.repository)
+                }
+                Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: qsTr("What's new")
+                    icon.source: "icons/history.svg"
+                    flat: true
+                    onClicked: dialog.whatsNew()
                 }
             }
 

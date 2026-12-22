@@ -32,6 +32,10 @@
         <translation>Kaynak kodu</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>Yenilikler</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>Bu derleme kendini güncellemez. Yeni sürümler yayınlar sayfasında.</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>%1 sürümü hazır</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>Yenilikler</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>Şimdi yeniden başlat</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>Yenilikler</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>İndirme sayfası</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>Otomatik güncelle</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>Yenilikler</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>Tüm yayınlar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Kapat</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>Henüz sürüm notu yok.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Yeniden dene</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Sürüm %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>sizin sürümünüz</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>daha yeni</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>Geri yüklendi: bu cihaz yeniden %1.</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>GitHub&apos;ın yanıtı okunamadı</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>Sürüm notları yüklenemedi: %1</translation>
     </message>
 </context>
 <context>

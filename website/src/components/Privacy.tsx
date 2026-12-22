@@ -5,7 +5,7 @@ import { Footer } from "./Footer";
 import { Logo } from "./Nav";
 
 /** When the policy last changed: change it with the text. */
-export const PRIVACY_UPDATED = "December 1, 2026";
+export const PRIVACY_UPDATED = "December 22, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -219,11 +219,12 @@ export function Privacy() {
           <p>
             The Android app is updated through the store or the package you installed; it does not check for updates
             itself. The Windows, Linux and macOS packages ask GitHub for the latest release every few hours and download
-            it from there, which GitHub sees as a request from your IP address (
+            it from there. On every system, opening "What's new" asks GitHub for the releases' notes. GitHub sees these as
+            requests from your IP address (
             <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">
               GitHub's privacy statement
             </a>
-            ). You can turn this off in the app's settings.
+            ). You can turn the checks off in the app's settings.
           </p>
         </Section>
 

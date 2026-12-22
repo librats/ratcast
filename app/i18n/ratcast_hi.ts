@@ -32,6 +32,10 @@
         <translation>सोर्स कोड</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>नया क्या है</translation>
+    </message>
+    <message>
         <source>This build does not update itself. The new versions are on the releases page.</source>
         <translation>यह बिल्ड अपने-आप अपडेट नहीं होता। नए वर्शन रिलीज़ पेज पर हैं।</translation>
     </message>
@@ -470,6 +474,10 @@
     <message>
         <source>Version %1 is ready</source>
         <translation>वर्शन %1 तैयार है</translation>
+    </message>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>नया क्या है</translation>
     </message>
     <message>
         <source>Report a problem</source>
@@ -1322,6 +1330,10 @@
         <translation>अभी रीस्टार्ट करें</translation>
     </message>
     <message>
+        <source>What&apos;s new</source>
+        <translation>नया क्या है</translation>
+    </message>
+    <message>
         <source>Download page</source>
         <translation>डाउनलोड पेज</translation>
     </message>
@@ -1332,6 +1344,41 @@
     <message>
         <source>Update automatically</source>
         <translation>अपने-आप अपडेट करें</translation>
+    </message>
+</context>
+<context>
+    <name>WhatsNewDialog</name>
+    <message>
+        <source>What&apos;s new</source>
+        <translation>नया क्या है</translation>
+    </message>
+    <message>
+        <source>All releases</source>
+        <translation>सभी रिलीज़</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>बंद करें</translation>
+    </message>
+    <message>
+        <source>There are no release notes yet.</source>
+        <translation>अभी कोई रिलीज़ नोट नहीं है।</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>फिर कोशिश करें</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>वर्शन %1</translation>
+    </message>
+    <message>
+        <source>your version</source>
+        <translation>आपका वर्शन</translation>
+    </message>
+    <message>
+        <source>newer</source>
+        <translation>नया</translation>
     </message>
 </context>
 <context>
@@ -1570,6 +1617,17 @@
     <message>
         <source>Restored: this device is %1 again.</source>
         <translation>पुनर्स्थापित: यह डिवाइस फिर से %1 है।</translation>
+    </message>
+</context>
+<context>
+    <name>ratcast::app::ReleaseHistory</name>
+    <message>
+        <source>GitHub&apos;s answer could not be read</source>
+        <translation>GitHub का जवाब पढ़ा नहीं जा सका</translation>
+    </message>
+    <message>
+        <source>Could not load the release notes: %1</source>
+        <translation>रिलीज़ नोट लोड नहीं हो सके: %1</translation>
     </message>
 </context>
 <context>

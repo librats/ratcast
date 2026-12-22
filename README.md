@@ -88,6 +88,7 @@ ratcast is built on [librats](https://github.com/librats/librats). It comes in t
 - **Gets through NATs.** It tries port mapping and hole punching first, then falls back to a
   relay through another member of the room or a `ratcast-server` when nothing else works.
 - **Updates itself.** The app installs new releases from GitHub, but never while a call is on.
+  **What's new** in its menu tells what each release changed.
 
 ## Download
 
@@ -297,6 +298,12 @@ hoc, not notarized. The version comes from `-DRATCAST_VERSION`, or else from the
 shortly after start and then every six hours, and verify each download against its SHA-256. The
 AppImage is replaced at once. The Windows folder and the macOS bundle are replaced at the next
 start, or at once with **Restart now**.
+
+A release's notes are written from the commits since the one before
+([`release-notes.py`](.github/scripts/release-notes.py)), and the app shows them under **What's
+new**. A commit is told by its subject if it touches what is shipped; it says it better with
+trailers, `Changelog: new: …` (or `fixed:`, `changed:`), one for each thing to tell, or
+`Changelog: none`. Notes edited on GitHub show in the app as edited.
 
 </details>
 
