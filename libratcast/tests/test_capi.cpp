@@ -413,7 +413,15 @@ TEST_F(CApiTest, AFeedSubscribedWithADelayPlaysOutInOrderThenEnds) {
         ASSERT_EQ(ratcast_send_frame(sender_, &f), RATCAST_OK);
         std::this_thread::sleep_for(2ms);
     }
-    // Withdrawn at once, but told only once what was held is played.
+    // Every frame there before the stream goes: withdrawn at once, it could
+    // overtake the last ones, which the viewer would then drop. Those of the
+    // last kDelay are still held, and it is told only once they are played.
+    ratcast_incoming_stats_t in{};
+    ASSERT_TRUE(wait_for([&] {
+        return ratcast_incoming_stats(viewer_, sender_id_.c_str(), s.id, &in) == RATCAST_OK &&
+               in.frames_received == kFrames;
+    })) << "received "
+        << in.frames_received << ", played " << in.played;
     ratcast_remove_stream(sender_, s.id);
     ASSERT_TRUE(wait_for([&] { return viewer_seen_.withdrawn_count() == 1; }));
     {
