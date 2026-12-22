@@ -32,6 +32,7 @@ extern "C" {
 #include "ratcast/engine/video_codec.h"
 #include "ratcast/engine/video_convert.h"
 #include "ratcast/log.h"
+#include "sleeper.h"
 #include "video/codec_backend.h"
 #include "video/picture_spacing.h"
 
@@ -77,6 +78,12 @@ constexpr Duration kRepaceHeld = std::chrono::seconds(2);
 constexpr Duration kRepaceLowerHeld = std::chrono::milliseconds(250);
 constexpr Duration kRepaceEvery = std::chrono::seconds(10);
 
+/// An encoder asked until its picture is done (Candidate::asked_until_done):
+/// how often, and for how long at most — one that dropped the picture, or a GPU
+/// kept from it, holds nobody up longer; it comes out with the next, then.
+constexpr auto kAskEvery = std::chrono::microseconds(250);
+constexpr auto kAskFor = std::chrono::milliseconds(100);
+
 /// Held while an encoder opens or closes. SVT-AV1 keeps state of its own
 /// across encoders, and opening one while another closes races on it
 /// (ThreadSanitizer saw it): one at a time, whichever threads they are on.
@@ -116,6 +123,10 @@ struct Candidate {
     /// NVENC wrapper resets the encoder with an IDR at every change. Told
     /// what it spends by as seldom as one opened anew (kRepaceByOpening).
     bool bitrate_costs_keyframe = false;
+    /// FFmpeg's wrapper does not wait for the picture it was given: it says
+    /// "not yet" while the GPU is at it, and would hand it back only as the
+    /// next goes in. Asked again until it is done (drain()).
+    bool asked_until_done = false;
 };
 
 void tune_nvenc(const VideoEncoderConfig&, AVCodecContext&, av::Dictionary& options) {
@@ -134,10 +145,14 @@ void tune_qsv(const VideoEncoderConfig&, AVCodecContext&, av::Dictionary& option
     options.set("forced_idr", "1");
 }
 
-void tune_amf(const VideoEncoderConfig&, AVCodecContext&, av::Dictionary& options) {
+void tune_amf(const VideoEncoderConfig&, AVCodecContext& context, av::Dictionary& options) {
     options.set("usage", "ultralowlatency");
     options.set("rc", "cbr");
     options.set("quality", "speed");
+    // Else a keyframe asked for is an intra picture no viewer can start at.
+    options.set("forced_idr", "1");
+    // Without it FFmpeg does not ask for a picture before the next is in.
+    context.flags |= AV_CODEC_FLAG_LOW_DELAY;
 }
 
 void tune_svtav1(const VideoEncoderConfig& config, AVCodecContext& context,
@@ -195,7 +210,7 @@ void tune_openh264(const VideoEncoderConfig&, AVCodecContext& context, av::Dicti
 constexpr Candidate kCandidates[] = {
     {"av1_nvenc", Codec::AV1, true, true, true, tune_nvenc, false, nullptr, false, true},
     {"av1_qsv", Codec::AV1, true, true, true, tune_qsv},
-    {"av1_amf", Codec::AV1, true, false, true, tune_amf},
+    {"av1_amf", Codec::AV1, true, false, true, tune_amf, false, nullptr, false, false, true},
     {"av1_vaapi", Codec::AV1, true, false, true, tune_vaapi},
     // Before 2.3 (Ubuntu 24.04 has 1.7) it never waits for a picture in low
     // delay, and FFmpeg asks for one only as it hands in the next: each comes
@@ -204,7 +219,7 @@ constexpr Candidate kCandidates[] = {
     {"libaom-av1", Codec::AV1, false, false, false, tune_aom, false, nullptr, true},
     {"hevc_nvenc", Codec::H265, true, true, true, tune_nvenc, false, nullptr, false, true},
     {"hevc_qsv", Codec::H265, true, true, true, tune_qsv},
-    {"hevc_amf", Codec::H265, true, false, true, tune_amf},
+    {"hevc_amf", Codec::H265, true, false, true, tune_amf, false, nullptr, false, false, true},
     {"hevc_vaapi", Codec::H265, true, false, true, tune_vaapi},
 #ifdef __APPLE__
     {"hevc_videotoolbox", Codec::H265, true, true, false, nullptr, false,
@@ -216,7 +231,7 @@ constexpr Candidate kCandidates[] = {
 #endif
     {"h264_nvenc", Codec::H264, true, true, true, tune_nvenc, false, nullptr, false, true},
     {"h264_qsv", Codec::H264, true, true, true, tune_qsv},
-    {"h264_amf", Codec::H264, true, false, true, tune_amf},
+    {"h264_amf", Codec::H264, true, false, true, tune_amf, false, nullptr, false, false, true},
     {"h264_vaapi", Codec::H264, true, false, true, tune_vaapi},
 #ifdef __APPLE__
     {"h264_videotoolbox", Codec::H264, true, true, false, nullptr, false,
@@ -356,7 +371,7 @@ public:
             LOG_WARN("engine", info_.name << " refused a picture: " << av::describe(error));
             return fail(av::errc_of(error));
         }
-        return drain(sink);
+        return drain(sink, candidate_.asked_until_done);
     }
 
     void set_bitrate(uint32_t bits_per_second) override {
@@ -567,9 +582,19 @@ private:
         return {};
     }
 
-    Result<void> drain(Sink sink) {
+    /// Hand out every frame the codec has done; with `wait`, once there is one.
+    Result<void> drain(Sink sink, bool wait = false) {
+        const auto give_up = std::chrono::steady_clock::now() + kAskFor;
+        std::optional<Sleeper> sleeper;
         for (;;) {
             const int error = avcodec_receive_packet(context_.get(), packet_.get());
+            if (error == AVERROR(EAGAIN) && wait) {
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= give_up) return {};
+                if (!sleeper) sleeper.emplace();
+                sleeper->until(now + kAskEvery);
+                continue;
+            }
             if (error == AVERROR(EAGAIN) || error == AVERROR_EOF) return {};
             if (error < 0) {
                 LOG_WARN("engine", info_.name << " failed: " << av::describe(error));
@@ -597,6 +622,7 @@ private:
             out.payload = allocate_frame_payload(size);
             out.payload.append(std::span(packet_->data, size));
             av_packet_unref(packet_.get());
+            wait = false;
             sink(std::move(out));
         }
     }

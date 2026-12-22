@@ -30,7 +30,10 @@ using namespace std::chrono_literals;
 namespace {
 
 constexpr AudioFormat kMono{48'000, 1};
-const ToneConfig kTone{kMono, 440.0f, 0.25f};
+/// Played in two channels, as the app plays: one channel's sound some outputs
+/// play 3 dB quieter on each side (a Bluetooth headset), others as it is.
+constexpr AudioFormat kStereo{48'000, 2};
+const ToneConfig kTone{kStereo, 440.0f, 0.25f};
 
 uint32_t this_process() { return GetCurrentProcessId(); }
 
@@ -76,7 +79,7 @@ protected:
         tone_.frequency = pitch;
         return bool(playback_.start(
             [this](std::span<float> out, Timestamp play_time) {
-                const size_t length = out.size();
+                const size_t length = out.size() / kStereo.channels;
                 const AudioFrame tone = draw_tone(tone_, played_, length, play_time);
                 std::copy(tone.samples().begin(), tone.samples().end(), out.begin());
                 played_ += length;
@@ -86,7 +89,7 @@ protected:
     }
 
     ToneConfig tone_ = kTone;
-    wasapi::AudioPlayback playback_{AudioOutputOptions{kMono}};
+    wasapi::AudioPlayback playback_{AudioOutputOptions{kStereo}};
     uint64_t played_ = 0;  ///< on the playback's thread
     std::atomic<bool> early_{false};
 };
@@ -169,8 +172,8 @@ protected:
 };
 
 TEST_F(WasapiApplicationsTest, AreHeardOnBothSidesIfThisProcessIsNotLeftOut) {
-    // This process plays the tone, in mono; leaving out another, which plays
-    // nothing, it is heard, in both channels.
+    // This process plays the tone; leaving out another, which plays nothing,
+    // it is heard, in both channels.
     constexpr double kPitch = 1250;
     if (!play(kPitch)) GTEST_SKIP() << "no sound output here";
     Bystander bystander;
@@ -257,10 +260,11 @@ TEST_F(WasapiAudioTest, APlaybackToADeviceChosenIsHeard) {
     ASSERT_TRUE(outputs);
     ASSERT_FALSE(outputs->empty());
     wasapi::AudioPlayback chosen({.format = kMono, .device = outputs->back().id});
+    const ToneConfig mono{kMono, kTone.frequency, kTone.level};
     uint64_t played = 0;  // on the playback's thread
     ASSERT_TRUE(chosen.start(
         [&](std::span<float> out, Timestamp play_time) {
-            const AudioFrame tone = draw_tone(kTone, played, out.size(), play_time);
+            const AudioFrame tone = draw_tone(mono, played, out.size(), play_time);
             std::copy(tone.samples().begin(), tone.samples().end(), out.begin());
             played += out.size();
         },

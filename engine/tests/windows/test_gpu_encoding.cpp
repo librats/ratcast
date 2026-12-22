@@ -1,10 +1,13 @@
 // Every encoder, given pictures in Direct3D 11's memory: a hardware encoder
 // that takes the device's textures reads them where they are, the others
 // download them; either way what goes in comes out. Pictures in memory go into
-// an encoder opened for the GPU as well. Skipped where an encoder's hardware,
-// or the GPU's video API, is not here.
+// an encoder opened for the GPU as well, and so do another GPU's (a laptop's
+// screen is often on the one, the encoder chosen on the other). Skipped where
+// an encoder's hardware, or the GPU's video API, is not here.
 
 #include <gtest/gtest.h>
+
+#include <dxgi.h>
 
 #include <cctype>
 #include <ostream>
@@ -44,16 +47,50 @@ std::string case_name(const ::testing::TestParamInfo<EncoderCase>& info) {
     return name;
 }
 
+/// The PCI vendor whose GPUs `encoder` is of; 0 for a software one.
+UINT vendor_of(const std::string& encoder) {
+    if (encoder.ends_with("_nvenc")) return 0x10DE;
+    if (encoder.ends_with("_amf")) return 0x1002;
+    if (encoder.ends_with("_qsv")) return 0x8086;
+    return 0;
+}
+
+/// A device with the video API on the first adapter that is `vendor`'s, or,
+/// with `others`, that is not; null if there is none.
+std::shared_ptr<d3d11::Device> device_of(UINT vendor, bool others = false) {
+    win::ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return nullptr;
+    win::ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, &adapter)); ++i) {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ||
+            (desc.VendorId == vendor) == others) {
+            continue;
+        }
+        Result<std::shared_ptr<d3d11::Device>> device = d3d11::Device::create(adapter.Get());
+        if (device && (*device)->video()) return std::move(*device);
+    }
+    return nullptr;
+}
+
 constexpr uint32_t kWidth = 320;
 constexpr uint32_t kHeight = 240;
 
 class GpuEncodingTest : public ::testing::TestWithParam<EncoderCase> {
 protected:
     void SetUp() override {
-        Result<std::shared_ptr<d3d11::Device>> device = d3d11::Device::create();
-        if (!device || !(*device)->video()) GTEST_SKIP() << "no GPU with the video API here";
-        device_ = std::move(*device);
+        // The encoder's own GPU, which need not be the system's default one.
+        device_ = device_of(vendor_of(GetParam().name));
+        if (!device_) {
+            Result<std::shared_ptr<d3d11::Device>> device = d3d11::Device::create();
+            if (!device || !(*device)->video()) GTEST_SKIP() << "no GPU with the video API here";
+            device_ = std::move(*device);
+        }
+        open();
+    }
 
+    /// Open the encoder for device_'s pictures, and a decoder of its frames.
+    void open() {
         VideoEncoderConfig config;
         config.codec = GetParam().codec;
         config.encoder = GetParam().name;
@@ -130,6 +167,19 @@ TEST_P(GpuEncodingTest, KeepsGoingAfterAFlushAndABitrateChange) {
     EXPECT_EQ(round_trip(on_gpu(pattern(5))), time_of(5));
     encoder_->set_bitrate(1'000'000);
     for (uint64_t i = 6; i < 30; ++i) {
+        EXPECT_EQ(round_trip(on_gpu(pattern(i))), time_of(i)) << "picture " << i;
+    }
+}
+
+TEST_P(GpuEncodingTest, PicturesOfAnotherGpuComeBackToo) {
+    const UINT vendor = vendor_of(GetParam().name);
+    if (vendor == 0) GTEST_SKIP() << "a software encoder: no GPU is its own";
+    device_ = device_of(vendor, true);
+    if (!device_) GTEST_SKIP() << "no other GPU here";
+    open();
+    if (IsSkipped()) return;
+    EXPECT_FALSE(encoder_->info().gpu_input);  // downloaded, on their way
+    for (uint64_t i = 0; i < 5; ++i) {
         EXPECT_EQ(round_trip(on_gpu(pattern(i))), time_of(i)) << "picture " << i;
     }
 }

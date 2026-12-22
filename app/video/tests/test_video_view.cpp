@@ -15,6 +15,7 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <optional>
@@ -102,6 +103,16 @@ protected:
         return window_->grabWindow().convertToFormat(QImage::Format_RGB32);
     }
 
+    /// What is drawn at `x`, `y` in the window's units, of which the display's
+    /// scale makes more pixels than one.
+    static QRgb pixel(const QImage& image, int x, int y) {
+        const qreal ratio = image.devicePixelRatio();
+        return image.pixel(int((x + 0.5) * ratio), int((y + 0.5) * ratio));
+    }
+
+    /// The screen's pixels to one of the window's units.
+    qreal ratio() const { return window_->effectiveDevicePixelRatio(); }
+
     std::unique_ptr<QQuickWindow> window_;
     VideoView* view_ = nullptr;  ///< the window's
 };
@@ -118,12 +129,12 @@ TEST_F(VideoViewTest, DrawsEachLayoutAndColourSpaceInItsColours) {
             show(quadrants(64, 64, format, space));
             const QImage image = draw();
             // A square picture in a 128 x 64 window: from x 32 to 96.
-            EXPECT_TRUE(near(image.pixel(48, 16), kQuadrants[0]));
-            EXPECT_TRUE(near(image.pixel(80, 16), kQuadrants[1]));
-            EXPECT_TRUE(near(image.pixel(48, 48), kQuadrants[2]));
-            EXPECT_TRUE(near(image.pixel(80, 48), kQuadrants[3]));
-            EXPECT_TRUE(near(image.pixel(8, 32), qRgb(0, 0, 0))) << "left of the picture";
-            EXPECT_TRUE(near(image.pixel(120, 32), qRgb(0, 0, 0))) << "right of the picture";
+            EXPECT_TRUE(near(pixel(image, 48, 16), kQuadrants[0]));
+            EXPECT_TRUE(near(pixel(image, 80, 16), kQuadrants[1]));
+            EXPECT_TRUE(near(pixel(image, 48, 48), kQuadrants[2]));
+            EXPECT_TRUE(near(pixel(image, 80, 48), kQuadrants[3]));
+            EXPECT_TRUE(near(pixel(image, 8, 32), qRgb(0, 0, 0))) << "left of the picture";
+            EXPECT_TRUE(near(pixel(image, 120, 32), qRgb(0, 0, 0))) << "right of the picture";
         }
     }
     EXPECT_EQ(view_->pictureSize(), QSize(64, 64));
@@ -135,11 +146,11 @@ TEST_F(VideoViewTest, APictureOfAnotherShapeIsFittedAnew) {
     // Tall, and of odd size: from x 48 to 80, chroma rounded up.
     show(quadrants(31, 63, PixelFormat::NV12, {}));
     const QImage image = draw();
-    EXPECT_TRUE(near(image.pixel(54, 12), kQuadrants[0]));
-    EXPECT_TRUE(near(image.pixel(74, 12), kQuadrants[1]));
-    EXPECT_TRUE(near(image.pixel(54, 52), kQuadrants[2]));
-    EXPECT_TRUE(near(image.pixel(74, 52), kQuadrants[3]));
-    EXPECT_TRUE(near(image.pixel(40, 32), qRgb(0, 0, 0)));
+    EXPECT_TRUE(near(pixel(image, 54, 12), kQuadrants[0]));
+    EXPECT_TRUE(near(pixel(image, 74, 12), kQuadrants[1]));
+    EXPECT_TRUE(near(pixel(image, 54, 52), kQuadrants[2]));
+    EXPECT_TRUE(near(pixel(image, 74, 52), kQuadrants[3]));
+    EXPECT_TRUE(near(pixel(image, 40, 32), qRgb(0, 0, 0)));
     EXPECT_EQ(view_->pictureSize(), QSize(31, 63));
 }
 
@@ -152,15 +163,16 @@ TEST_F(VideoViewTest, AResizedViewFitsThePictureAgain) {
     view_->setSize(QSizeF(64, 128));
     const QImage image = draw();
     // Now from y 32 to 96.
-    EXPECT_TRUE(near(image.pixel(16, 48), kQuadrants[0]));
-    EXPECT_TRUE(near(image.pixel(48, 80), kQuadrants[3]));
-    EXPECT_TRUE(near(image.pixel(32, 8), qRgb(0, 0, 0)));
+    EXPECT_TRUE(near(pixel(image, 16, 48), kQuadrants[0]));
+    EXPECT_TRUE(near(pixel(image, 48, 80), kQuadrants[3]));
+    EXPECT_TRUE(near(pixel(image, 32, 8), qRgb(0, 0, 0)));
 }
 
 TEST_F(VideoViewTest, APictureOfItsSizeIsDrawnPixelForPixelWhereverItLies) {
-    // Its own size, half a pixel in: drawn where it lies, it would be grey.
-    view_->setPosition(QPointF(10.5, 20.25));
-    view_->setSize(QSizeF(64, 32));
+    // Its own size in the screen's pixels, half a pixel in: drawn where it
+    // lies, it would be grey.
+    view_->setPosition(QPointF(10.5, 20.25) / ratio());
+    view_->setSize(QSizeF(64, 32) / ratio());
     show(stripes(64, 32));
     const QImage image = draw();
     // Snapped to whole pixels, it starts at one of the two next to it.
@@ -181,9 +193,9 @@ TEST_F(VideoViewTest, ClearedItDrawsNothing) {
     draw();
     view_->clear();
     EXPECT_TRUE(view_->pictureSize().isEmpty());
-    EXPECT_TRUE(near(draw().pixel(48, 16), qRgb(0, 0, 0)));
+    EXPECT_TRUE(near(pixel(draw(), 48, 16), qRgb(0, 0, 0)));
     show(quadrants(64, 64, PixelFormat::I420, {}));
-    EXPECT_TRUE(near(draw().pixel(48, 16), kQuadrants[0])) << "until the next picture";
+    EXPECT_TRUE(near(pixel(draw(), 48, 16), kQuadrants[0])) << "until the next picture";
 }
 
 /// `picture` through a GPU's encoder and decoder, coming out in GPU memory
@@ -220,8 +232,9 @@ TEST_F(VideoViewTest, APictureInGpuMemoryIsDrawnAsFromMemory) {
     if (!gpu) GTEST_SKIP() << "no decoder here hands out pictures in GPU memory";
     Result<VideoFrame> read = download_frame(*gpu);
     ASSERT_TRUE(read);
-    window_->resize(256, 120);
-    view_->setSize(QSizeF(256, 120));
+    const QSizeF size = QSizeF(256, 120) / ratio();
+    window_->resize(int(std::ceil(size.width())), int(std::ceil(size.height())));
+    view_->setSize(size);
 
     const uint64_t before = pictures_drawn_in_place();
     show(*gpu);

@@ -10,6 +10,7 @@
 #include <ostream>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ratcast/engine/pattern_source.h"
@@ -44,8 +45,10 @@ std::string case_name(const ::testing::TestParamInfo<EncoderCase>& info) {
     return name;
 }
 
-constexpr uint32_t kWidth = 320;
-constexpr uint32_t kHeight = 240;
+/// Small, for the software encoders' sake, but no smaller: at 320 x 240 AMD's AV1
+/// spends up to twice its bitrate; from this size on it keeps to it.
+constexpr uint32_t kWidth = 384;
+constexpr uint32_t kHeight = 288;
 
 class VideoCodecTest : public ::testing::TestWithParam<EncoderCase> {
 protected:
@@ -109,6 +112,12 @@ protected:
         return std::move(frame).freeze(Timestamp{1s + std::chrono::microseconds(index * 16'667)});
     }
 
+    /// Time for an encoder being opened alongside for a new bitrate, which the
+    /// next picture then switches to: it opens in real time, while the pictures
+    /// here go in many times faster than live ones come — a GPU takes a second's
+    /// in less than it needs to open another.
+    static void let_another_open() { std::this_thread::sleep_for(500ms); }
+
     VideoEncoderConfig config_;
     std::unique_ptr<VideoEncoder> encoder_;
     std::unique_ptr<VideoDecoder> decoder_;
@@ -155,6 +164,7 @@ TEST_P(VideoCodecTest, ABitrateChangeTakesEffect) {
 
     const size_t before = average(0, 60);
     encoder_->set_bitrate(500'000);
+    let_another_open();
     // Settling takes some frames, or a new encoder opened alongside does.
     (void)average(60, 90);
     const size_t after = average(90, 150);
@@ -187,11 +197,14 @@ TEST_P(VideoCodecTest, SpendsTheBitrateOnPicturesFewerThanItsFrameRate) {
     const Spacing k60{16'667us};
     const Spacing k24{33'333us, 50'000us};
 
+    let_another_open();
     (void)rate(60, k60);  // settling: the bitrate set, or an encoder opened for it
     const double at_60 = rate(120, k60);
     // Three seconds to settle: an encoder that opens another for a bitrate
-    // waits for the spacing to hold first.
+    // waits for the spacing to hold first. Another to settle in that one.
     (void)rate(72, k24);
+    let_another_open();
+    (void)rate(24, k24);
     const double at_24 = rate(72, k24);
     EXPECT_GT(at_24, at_60 * 0.75) << "at 60: " << at_60 << " bit/s, at 24: " << at_24;
     EXPECT_LT(at_24, at_60 * 1.33) << "at 60: " << at_60 << " bit/s, at 24: " << at_24;
@@ -254,11 +267,15 @@ TEST_P(VideoCodecTest, PicturesComingNearAgainStopSpendingMore) {
     // Settling: the bitrate set, or an encoder opened for it, and a rate
     // control that pays its start back — OpenH264 spends 1.45 of it the first
     // second, 0.77 the next two.
+    let_another_open();
     (void)rate(180, 16'667us);
     const double at_60 = rate(120, 16'667us);
     keyframes = 0;
     (void)rate(40, 100'000us);  // four seconds read: told more
-    (void)rate(30, 16'667us);   // half a second to tell it less, or open another
+    let_another_open();
+    (void)rate(20, 16'667us);  // half a second to tell it less, or open another
+    let_another_open();
+    (void)rate(10, 16'667us);
     const double scrolled = rate(60, 16'667us);
     EXPECT_LT(scrolled, at_60 * 1.33) << "at 60: " << at_60 << " bit/s, scrolled: " << scrolled;
     // Told more once, and less once.
@@ -288,6 +305,7 @@ TEST_P(VideoCodecTest, AKeyframeAskedForAsTheBitrateChangesComesOnce) {
     encoder_->set_bitrate(1'000'000);
     int keyframes = 0;
     for (uint64_t i = 5; i < 40; ++i) {
+        if (i == 20) let_another_open();
         std::vector<EncodedVideo> frames = encode(pattern(i), i == 5);
         ASSERT_EQ(frames.size(), 1u) << "picture " << i;
         keyframes += frames[0].info.keyframe;
