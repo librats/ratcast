@@ -944,6 +944,10 @@
         <translation>Со звуком</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>Только звук окна</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>Показать другой экран</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60 — плавно, для игр и фильмов. 30 — вдвое меньше работы для компьютера, и этого хватает для документов и кода. Применяется со следующего показа.</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>Только звук окна</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>С окном другие слышат лишь то, что играет его приложение, а не всё на этом компьютере; с экраном — всё. Применяется со следующего показа.</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>Сервер</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>Не удаётся показать экран (%1).</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>Звук этого окна не отделить от остального: оно показано без звука.</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

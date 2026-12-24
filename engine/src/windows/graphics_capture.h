@@ -58,6 +58,12 @@ std::vector<HMONITOR> list_monitors();
 /// share of the window it is seen in.
 std::vector<HWND> list_windows(DWORD except = GetCurrentProcessId());
 
+/// The process whose sound, with its children's, is that of `window`'s
+/// application (ScreenCapture::sound_process()); 0 where the window is gone,
+/// or `listener` — this process, which plays a call's voices — is the process
+/// or descends from it.
+DWORD sound_process(HWND window, DWORD listener = GetCurrentProcessId());
+
 /// `monitor` or `window` as the user chooses among them: a screen by its
 /// model ("DELL U2720Q"), or its display device where it says none
 /// ("DISPLAY1"); a window by its title and what its program calls itself

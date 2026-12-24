@@ -3317,7 +3317,7 @@ ApplicationWindow {
                 onClicked: call.choosing ? call.stopSharing()
                                          : call.sharing ? sharingMenu.open() : shareMenu.open()
 
-                Menu {
+                FittedMenu {
                     id: shareMenu
                     y: -height
 
@@ -3340,9 +3340,18 @@ ApplicationWindow {
                         checkable: true
                         checked: true
                     }
+                    MenuItem {
+                        text: qsTr("Only the window's sound")
+                        visible: call.windowSoundAvailable
+                        height: visible ? implicitHeight : 0
+                        enabled: withSound.checked
+                        checkable: true
+                        checked: call.onlyWindowSound
+                        onTriggered: call.onlyWindowSound = checked
+                    }
                 }
                 // Sharing: another in place of what is, the others watching
-                // on, the sound as it is.
+                // on, the sound as it is, or the window's own.
                 Menu {
                     id: sharingMenu
                     y: -height

@@ -944,6 +944,10 @@
         <translation>소리 포함</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>창의 소리만</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>다른 화면 공유</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60은 부드러워서 게임과 영화에 알맞고, 30은 컴퓨터 부담이 절반이며 문서와 코드에는 충분합니다. 다음 공유부터 적용됩니다.</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>창의 소리만</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>창을 공유하면 다른 사람에게 이 컴퓨터의 모든 소리가 아니라 해당 앱의 소리만 들립니다. 화면을 공유하면 모든 소리가 들립니다. 다음 공유부터 적용됩니다.</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>서버</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>화면을 공유할 수 없어요 (%1).</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>이 창의 소리를 나머지와 구분할 수 없어 소리 없이 공유합니다.</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

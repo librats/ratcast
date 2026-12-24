@@ -52,7 +52,7 @@ ratcast is built on [librats](https://github.com/librats/librats). It comes in t
   the sharer's screen. Where the connection or the computer cannot carry that, it steps down to
   1440p, 1080p or 720p, and back up once they can; or it keeps to the resolution and frame rate
   set (Settings, Sharing). Viewers hear what your applications play, but never the call's own
-  voices.
+  voices; with a window, on Windows, only what its application plays, if you like.
 - **Voice that is easy to listen to.** Echo cancellation, noise suppression and automatic gain
   (WebRTC AudioProcessing) are built in. You can mute or deafen yourself and see who is speaking.
 - **Camera.** Each side can show itself next to the share. Without a share, everyone is a tile

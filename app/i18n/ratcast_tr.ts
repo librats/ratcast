@@ -944,6 +944,10 @@
         <translation>Sesiyle birlikte</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>Yalnızca pencerenin sesi</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>Başka bir ekran göster</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60 akıcıdır, oyunlar ve filmler için; 30 bilgisayarın işini yarıya indirir ve belgeler ile kod için yeterlidir. Bir sonraki paylaşımda geçerli olur.</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>Yalnızca pencerenin sesi</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>Bir pencerede diğerleri bu bilgisayardaki her şeyi değil, yalnızca o uygulamanın çaldığını duyar; bir ekranda ise her şeyi. Bir sonraki paylaşımda geçerli olur.</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>Sunucu</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>Ekran paylaşılamıyor (%1).</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>Bu pencerenin sesi diğerlerinden ayrılamıyor: sessiz paylaşılıyor.</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

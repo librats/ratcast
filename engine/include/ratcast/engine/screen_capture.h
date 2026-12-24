@@ -123,6 +123,14 @@ public:
     /// What to pass as ScreenCaptureOptions::restore_token next time to
     /// capture the same thing without asking; empty when there is none.
     virtual const std::string& restore_token() const noexcept = 0;
+
+    /// The process whose sound, with its children's, is that of the window's
+    /// application now: what AudioCaptureOptions::node takes to hear it alone.
+    /// 0 for a screen; for a window whose process is not known (every one but
+    /// on Windows, for now); and where this process is one of those children —
+    /// a file manager's or a terminal's window it was started from —, whose
+    /// own sound would be heard too.
+    virtual uint32_t sound_process() const { return 0; }
 };
 
 /// Let the user choose a screen or window and get ready to capture it. Fails

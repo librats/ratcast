@@ -736,6 +736,79 @@ TEST_F(CallControllerTest, ASharerShowsAnotherWindowAndTheShareGoesOn) {
     EXPECT_TRUE(wait_for([&] { return bob_.watching().isEmpty(); }));
 }
 
+TEST_F(CallControllerTest, AWindowIsSharedWithItsSoundAloneWhereAsked) {
+    CallController::Environment ann = environment();
+    QTemporaryDir kept;
+    ASSERT_TRUE(kept.isValid());
+    ann.settings = [file = kept.filePath("ratcast.conf")] {
+        return std::make_unique<QSettings>(file, QSettings::IniFormat);
+    };
+    ann.window_sound = true;
+    auto asked = std::make_shared<std::vector<ScreenShareConfig>>();
+    auto told_apart = std::make_shared<std::atomic<bool>>(true);
+    ann.open_share = [asked, told_apart, open = ann.open_share](const ScreenShareConfig& config,
+                                                                std::stop_token cancel) {
+        asked->push_back(config);
+        ScreenShareConfig given = config;
+        if (config.only_window_sound && !*told_apart) given.sound = false;
+        return open(given, std::move(cancel));
+    };
+    ann_.setEnvironment(ann);
+    EXPECT_TRUE(ann_.windowSoundAvailable());
+    EXPECT_FALSE(ann_.onlyWindowSound()) << "all of it, until the user says otherwise";
+    make_room();
+    const auto share = [&](bool window, bool sound) {
+        const size_t before = asked->size();
+        ann_.share(window, sound);
+        EXPECT_TRUE(wait_for([&] { return !ann_.choosing(); }));
+        EXPECT_TRUE(ann_.sharing()) << ann_.notice().toStdString();
+        EXPECT_EQ(asked->size(), before + 1);
+        return asked->back();
+    };
+
+    ScreenShareConfig config = share(true, true);
+    EXPECT_TRUE(config.sound);
+    EXPECT_FALSE(config.only_window_sound);
+
+    // Asked for as the share goes: the next window's in place of everything's,
+    // then the one's after it, then a screen's, which is everything's again.
+    ann_.setOnlyWindowSound(true);
+    for (int window = 0; window < 2; ++window) {
+        config = share(true, false);
+        EXPECT_TRUE(config.sound);
+        EXPECT_TRUE(config.only_window_sound);
+    }
+    config = share(false, false);
+    EXPECT_TRUE(config.sound) << "the window's no longer";
+    EXPECT_FALSE(config.only_window_sound);
+    EXPECT_FALSE(share(false, false).sound) << "everything's already";
+
+    // A window whose sound cannot be told apart: shared without, and said so.
+    EXPECT_TRUE(ann_.notice().isEmpty()) << ann_.notice().toStdString();
+    *told_apart = false;
+    share(true, false);
+    EXPECT_FALSE(ann_.notice().isEmpty());
+    EXPECT_TRUE(share(false, false).sound) << "heard again with the screen";
+    EXPECT_TRUE(ann_.notice().isEmpty());
+
+    // Shared without its sound, none comes with another window.
+    ann_.stopSharing();
+    EXPECT_FALSE(share(true, false).sound);
+    EXPECT_FALSE(share(true, false).sound);
+
+    // Kept for another run; of no effect where the system cannot.
+    CallController::Environment elsewhere = ann;
+    elsewhere.window_sound = false;
+    ann_.leave();
+    ann_.setEnvironment(elsewhere);
+    EXPECT_TRUE(ann_.onlyWindowSound());
+    EXPECT_FALSE(ann_.windowSoundAvailable());
+    make_room();
+    config = share(true, true);
+    EXPECT_TRUE(config.sound);
+    EXPECT_FALSE(config.only_window_sound);
+}
+
 TEST_F(CallControllerTest, ASwitchCalledOffLeavesTheShareAsItWas) {
     CallController::Environment once = environment();
     auto opened = std::make_shared<int>(0);

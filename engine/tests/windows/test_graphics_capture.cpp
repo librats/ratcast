@@ -531,6 +531,33 @@ TEST_F(GraphicsCaptureTest, AMinimisedWindowIsOfferedAndSendsPicturesOnceItIsBac
         << seen.last_size();
 }
 
+TEST_F(GraphicsCaptureTest, AWindowsSoundIsItsProcesssUnlessTheListenersIsHeardWithIt) {
+    TestWindow window(RGB(30, 160, 200));
+    constexpr DWORD kSystem = 4;  // started by none of a user's
+    EXPECT_EQ(wgc::sound_process(window.get(), kSystem), GetCurrentProcessId());
+    EXPECT_EQ(wgc::sound_process(window.get()), 0u) << "the listener's own window";
+    auto source = capture(window.get(), {});
+    ASSERT_TRUE(source);
+    EXPECT_EQ(source->sound_process(), 0u);
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION child{};
+    std::wstring command = L"ping.exe -n 60 127.0.0.1";
+    ASSERT_TRUE(CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                               nullptr, nullptr, &startup, &child));
+    const win::Handle process(child.hProcess);
+    const win::Handle thread(child.hThread);
+    EXPECT_EQ(wgc::sound_process(window.get(), child.dwProcessId), 0u)
+        << "a listener started from the window's process";
+    TerminateProcess(process.get(), 0);
+
+    const HWND closed = window.get();
+    window.close();
+    for (int i = 0; i < 100 && IsWindow(closed); ++i) std::this_thread::sleep_for(20ms);
+    EXPECT_EQ(wgc::sound_process(closed, kSystem), 0u);
+}
+
 TEST(ScreenCaptureTest, CalledOffBeforeAskingIsCancelled) {
     std::stop_source stop;
     stop.request_stop();

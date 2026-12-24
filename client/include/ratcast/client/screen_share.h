@@ -9,10 +9,11 @@
  * the desktop has none (X11's), and on Windows, whose own offers screens and
  * windows alike, the application's, `choose` — and
  * opens the computer's sound beside it: what the applications play, never this
- * one's own, so that a call's voices do not go back out with the film; publish_screen_share() puts
- * both on a call. The desktop's choice may be kept in a data directory, so the next share of the
- * same kind asks no more where the desktop allows that (GNOME, KDE, Windows, macOS 15.2 on): for a
- * sender run unattended; the app asks every time.
+ * one's own, so that a call's voices do not go back out with the film — or, beside a window, what
+ * its application alone plays, where asked and the system tells whose the window is (Windows);
+ * publish_screen_share() puts both on a call. The desktop's choice may be kept in a data directory,
+ * so the next share of the same kind asks no more where the desktop allows that (GNOME, KDE,
+ * Windows, macOS 15.2 on): for a sender run unattended; the app asks every time.
  *
  * The pictures go as a rate-controlled video stream (kScreenStream) — in
  * layers, as many as the viewers need (SimulcastPublisher): each viewer
@@ -20,7 +21,8 @@
  * carries — the sound as music: stereo, full band, no DTX or FEC
  * (kScreenSoundStream).
  * switch_screen_share() shows another screen or window in their place as the
- * share goes on — its viewers kept watching, the sound as it was —
+ * share goes on — its viewers kept watching, the sound as it was or that of
+ * what is shown now —
  * and unpublish_screen_share() stops both, and the call goes on.
  */
 
@@ -46,6 +48,10 @@ inline constexpr StreamId kScreenSoundStream = 2;
 struct ScreenShareConfig {
     bool window = false;  ///< a single window, not a whole screen
     bool sound = true;    ///< and what the other applications play
+    /// With `window` and `sound`: what the window's application plays, alone.
+    /// Where that cannot be told from the rest (ScreenCapture::sound_process()
+    /// is 0), no sound: never more than was asked for.
+    bool only_window_sound = false;
     /// The pictures kept in GPU memory, for a hardware encoder to read where
     /// they are, where the system can (ScreenCaptureOptions::gpu).
     bool gpu = true;
@@ -89,7 +95,9 @@ struct ScreenShareConfig {
 /// What is shared: the screen's pictures, and its sound if asked.
 struct ScreenShareSources {
     std::unique_ptr<VideoSource> pictures = {};
-    std::unique_ptr<AudioSource> sound = {};  ///< none: no sound shared
+    /// None: no sound shared, or the window's application cannot be heard
+    /// alone (only_window_sound).
+    std::unique_ptr<AudioSource> sound = {};
 };
 
 /// Ask the desktop for a screen or a window (the dialog, unless the choice
@@ -105,11 +113,14 @@ Result<void> publish_screen_share(Call& call, ScreenShareSources sources,
                                   const ScreenShareConfig& config);
 
 /// Share the pictures of `sources` on `call` in place of those shared, the
-/// share going on: its viewers kept, the sound shared as it was (what the
-/// other applications play is the same whichever window is shown; `sources`'
-/// is let go). Fails as Call::switch_source does — InvalidArgument when
-/// nothing is shared — and the pictures before are still shared.
-Result<void> switch_screen_share(Call& call, ScreenShareSources sources);
+/// share going on, its viewers kept. Without `config.sound`, the sound shared
+/// is as it was: what the other applications play is the same whichever window
+/// is shown. With it, `sources`' is shared in its place, or none where there is
+/// none (one that cannot start leaves the share without). Fails as
+/// Call::switch_source does — InvalidArgument when nothing is shared — and
+/// what was shared before still is.
+Result<void> switch_screen_share(Call& call, ScreenShareSources sources,
+                                 const ScreenShareConfig& config);
 
 /// The pictures shared on `call` sent at no more than `max_lines` lines, and
 /// with `adapt` at fewer as needed, from now on (ScreenShareConfig::max_lines,

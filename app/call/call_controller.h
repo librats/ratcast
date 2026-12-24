@@ -209,6 +209,14 @@ class CallController : public QObject {
     /// by the next share.
     Q_PROPERTY(
         int shareFrameRate READ shareFrameRate WRITE setShareFrameRate NOTIFY shareFrameRateChanged)
+    /// Whether a window shared with its sound is heard alone: what its
+    /// application plays, not all of them. Kept; taken by the next share, or
+    /// the next window shown in its place. Only where windowSoundAvailable.
+    Q_PROPERTY(bool onlyWindowSound READ onlyWindowSound WRITE setOnlyWindowSound NOTIFY
+                   onlyWindowSoundChanged)
+    /// Whether this system can tell a window's sound from the others'.
+    Q_PROPERTY(
+        bool windowSoundAvailable READ windowSoundAvailable NOTIFY windowSoundAvailableChanged)
     /// Whom a share is sent for: "each" — each viewer up to `shareSize`, no
     /// more than its screen shows, its computer decodes and its path
     /// carries, in layers —, "fitted" — one stream for everyone, up to
@@ -297,6 +305,9 @@ public:
         CallConfig call = {};
         std::function<Result<ScreenShareSources>(const ScreenShareConfig&, std::stop_token)>
             open_share = {};
+        /// Whether open_share can share what a window's application plays
+        /// alone (ScreenShareConfig::only_window_sound).
+        bool window_sound = false;
         /// Each opens the device of the id it is given — "" for the
         /// default — or, not there, the default.
         /// The speaker; null: nothing is played.
@@ -387,7 +398,8 @@ public:
     /// Ask the desktop for a screen (or a window) and share it, with the
     /// computer's sound if asked. In a room, while the dialog is not open.
     /// Sharing already, it is shown in place of what is, the share going on
-    /// with its sound as it is.
+    /// with its sound as it is, or with none as it had none — a window's own
+    /// (onlyWindowSound) giving way to that of what is shown now.
     Q_INVOKABLE void share(bool window, bool sound);
     /// Stop sharing; or, while the desktop's dialog is open, call it off,
     /// a share going on as it was.
@@ -499,6 +511,9 @@ public:
     void setShareSize(const QString& size);
     int shareFrameRate() const { return share_frame_rate_; }
     void setShareFrameRate(int frames);
+    bool onlyWindowSound() const { return only_window_sound_; }
+    void setOnlyWindowSound(bool only);
+    bool windowSoundAvailable() const { return environment_.window_sound; }
     QString shareFor() const { return share_for_; }
     void setShareFor(const QString& viewers);
     QString watching() const { return watching_; }
@@ -549,6 +564,8 @@ Q_SIGNALS:
     void screenChoicesChanged();
     void shareSizeChanged();
     void shareFrameRateChanged();
+    void onlyWindowSoundChanged();
+    void windowSoundAvailableChanged();
     void shareForChanged();
     void watchingChanged();
     void watchedChanged();
@@ -578,8 +595,8 @@ private:
     void set_sharing(bool sharing);
     void set_choosing(bool choosing);
     void set_screen_choices(QVariantList choices, std::shared_ptr<ChoicePreviews> previews = {});
-    /// shareSize, shareFrameRate and shareFor as the settings keep
-    /// them.
+    /// shareSize, shareFrameRate, shareFor and onlyWindowSound as the settings
+    /// keep them.
     void load_share_settings();
     /// How the recording goes, each second: its time, its size, a failure.
     void update_recording();
@@ -752,6 +769,9 @@ private:
     QString share_size_ = QStringLiteral("auto");
     int share_frame_rate_ = 60;
     QString share_for_ = QStringLiteral("each");
+    bool only_window_sound_ = false;
+    bool share_sound_ = false;       ///< the share going on was asked with sound
+    bool share_sound_only_ = false;  ///< and that is its window's alone
     int stats_every_ = 0;
     unsigned printed_seconds_ = 0;  ///< into the call, as printed
     QPointer<VideoView> video_;

@@ -944,6 +944,10 @@
         <translation>आवाज़ के साथ</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>केवल विंडो की आवाज़</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>दूसरी स्क्रीन दिखाएँ</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60 सहज है, गेम और फ़िल्मों के लिए; 30 से कंप्यूटर का काम आधा हो जाता है और दस्तावेज़ों व कोड के लिए काफ़ी है। अगली शेयरिंग से लागू होता है।</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>केवल विंडो की आवाज़</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>विंडो के साथ दूसरे केवल उसके ऐप की आवाज़ सुनते हैं, इस कंप्यूटर की हर आवाज़ नहीं; स्क्रीन के साथ सब कुछ। अगली शेयरिंग से लागू होता है।</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>सर्वर</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>स्क्रीन शेयर नहीं हो सकती (%1)।</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>इस विंडो की आवाज़ बाकी से अलग नहीं की जा सकती: इसे बिना आवाज़ के शेयर किया जा रहा है।</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

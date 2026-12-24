@@ -944,6 +944,10 @@
         <translation>音声も共有</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>ウィンドウの音声のみ</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>別の画面に切り替え</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60はなめらかで、ゲームや映画向きです。30はコンピューターの負担が半分になり、文書やコードには十分です。次の共有から反映されます。</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>ウィンドウの音声のみ</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>ウィンドウの共有では、このコンピューターのすべての音ではなく、そのアプリの音だけが相手に聞こえます。画面の共有ではすべての音が聞こえます。次の共有から適用されます。</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>サーバー</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>画面を共有できません（%1）。</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>このウィンドウの音声をほかの音と分けられないため、音声なしで共有しています。</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

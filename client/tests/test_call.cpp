@@ -577,9 +577,11 @@ TEST_F(CallTest, AScreenShareShowsAnotherWindowAndGoesOn) {
     ASSERT_TRUE(wait_for([&] { return guest.pictures() >= 10 && guest.heard() >= 10; }));
 
     // Another window, larger: the guest goes on watching, the sound on playing.
-    ASSERT_TRUE(
-        switch_screen_share(*host, {.pictures = std::make_unique<PatternSource>(
-                                        PatternConfig{PixelFormat::NV12, 480, 270, 30, 1})}));
+    share.sound = false;
+    ASSERT_TRUE(switch_screen_share(*host,
+                                    {.pictures = std::make_unique<PatternSource>(
+                                         PatternConfig{PixelFormat::NV12, 480, 270, 30, 1})},
+                                    share));
     EXPECT_TRUE(wait_for(
         [&] { return guest->video_stats() && guest->video_stats()->player.width == 480u; }));
     const size_t pictures = guest.pictures();
@@ -600,11 +602,51 @@ TEST_F(CallTest, AScreenShareShowsAnotherWindowAndGoesOn) {
               Errc::InvalidArgument);
     EXPECT_EQ(host->switch_source(kScreenStream, nullptr).error(), Errc::InvalidArgument);
     unpublish_screen_share(*host);
-    EXPECT_EQ(
-        switch_screen_share(*host, {.pictures = std::make_unique<PatternSource>(PatternConfig{})})
-            .error(),
-        Errc::InvalidArgument)
+    EXPECT_EQ(switch_screen_share(
+                  *host, {.pictures = std::make_unique<PatternSource>(PatternConfig{})}, share)
+                  .error(),
+              Errc::InvalidArgument)
         << "nothing shared";
+}
+
+TEST_F(CallTest, AnotherWindowIsSharedWithASoundOfItsOwnOrNone) {
+    VideoEncoderConfig probe;
+    probe.width = 320;
+    probe.height = 240;
+    if (!open_video_encoder(probe)) GTEST_SKIP() << "no AV1 encoder here";
+
+    Side host;
+    host.start(config());
+    ScreenShareConfig share{.window = true, .only_window_sound = true};
+    share.video.bitrate = 1'000'000;
+    const auto window = [](bool sound) {
+        ScreenShareSources sources{.pictures = std::make_unique<PatternSource>(
+                                       PatternConfig{PixelFormat::NV12, 320, 240, 30, 1})};
+        if (sound) sources.sound = std::make_unique<ToneSource>(ToneConfig{.format = {48'000, 2}});
+        return sources;
+    };
+    ASSERT_TRUE(publish_screen_share(*host, window(true), share));
+    Side guest;
+    guest.start(config(RatsUrl{host.address()}));
+    ASSERT_TRUE(wait_for([&] { return guest.pictures() >= 10 && guest.heard() >= 10; }));
+
+    // One whose sound cannot be told apart: the sound before goes, the pictures go on.
+    ASSERT_TRUE(switch_screen_share(*host, window(false), share));
+    EXPECT_TRUE(wait_for([&] { return guest.told("ended sound"); }));
+    size_t pictures = guest.pictures();
+    EXPECT_TRUE(wait_for([&] { return guest.pictures() >= pictures + 10; }));
+
+    // One heard again, and one heard after it: each its own.
+    for (int another = 0; another < 2; ++another) {
+        const size_t heard = guest.heard();
+        ASSERT_TRUE(switch_screen_share(*host, window(true), share));
+        EXPECT_TRUE(wait_for([&] {
+            return guest.told_times("playing sound") == size_t(2 + another) &&
+                   guest.heard() >= heard + 10;
+        }));
+    }
+    EXPECT_FALSE(guest.told("ended window"));
+    EXPECT_EQ(guest.told_times("playing window"), 1u);
 }
 
 TEST_F(CallTest, ACameraPlaysApartFromTheScreen) {

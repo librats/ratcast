@@ -944,6 +944,10 @@
         <translation>Com o som</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>Só o som da janela</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>Mostrar outra tela</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60 é fluido, para jogos e filmes; 30 é metade do trabalho para o computador e basta para documentos e código. Vale a partir do próximo compartilhamento.</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>Só o som da janela</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>Com uma janela, os outros ouvem o que o aplicativo dela toca, não tudo neste computador; com uma tela, tudo. Vale a partir do próximo compartilhamento.</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>Servidor</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>Não é possível compartilhar a tela (%1).</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>O som desta janela não pode ser separado do resto: ela é compartilhada sem som.</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

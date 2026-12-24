@@ -944,6 +944,10 @@
         <translation>مع الصوت</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>صوت النافذة فقط</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>عرض شاشة أخرى</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60 سلس، للألعاب والأفلام؛ و30 نصف العمل على الحاسوب، ويكفي للمستندات والشيفرة. يسري من المشاركة التالية.</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>صوت النافذة فقط</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>مع نافذة، يسمع الآخرون ما يشغّله تطبيقها فقط، لا كل ما على هذا الحاسوب؛ ومع شاشة، يسمعون كل شيء. يسري ابتداءً من المشاركة التالية.</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>الخادم</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>تعذّرت مشاركة الشاشة (%1).</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>لا يمكن فصل صوت هذه النافذة عن بقية الأصوات: تتم مشاركتها دون صوت.</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

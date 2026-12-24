@@ -16,6 +16,7 @@
 #include <dwmapi.h>
 #include <dxgi1_2.h>
 #include <shobjidl_core.h>
+#include <tlhelp32.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winver.h>
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -125,6 +127,34 @@ DWORD process_of(HWND window) {
     DWORD id = 0;
     GetWindowThreadProcessId(window, &id);
     return id;
+}
+
+/// The window of the application `window` shows: a Store app's own, which the
+/// system's window holds; else `window`.
+HWND application_window(HWND window) {
+    const HWND app = FindWindowExW(window, nullptr, L"Windows.UI.Core.CoreWindow", nullptr);
+    return app ? app : window;
+}
+
+/// Whether the process `id` is `ancestor`, or was started by it or by one that
+/// was, as far as those between are still there.
+bool descends_from(DWORD id, DWORD ancestor) {
+    const win::Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    std::map<DWORD, DWORD> parents;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof entry;
+    if (snapshot && Process32FirstW(snapshot.get(), &entry)) {
+        do {
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID;
+        } while (Process32NextW(snapshot.get(), &entry));
+    }
+    // Each left out once passed: ids are used again, and may lead in a circle.
+    while (id != ancestor) {
+        const auto parent = parents.extract(id);
+        if (!parent) return false;
+        id = parent.mapped();
+    }
+    return true;
 }
 
 /// What the program at `path` calls itself in its version resource ("Google
@@ -539,6 +569,8 @@ public:
 
     const std::string& restore_token() const noexcept override { return token_; }
 
+    uint32_t sound_process() const override { return window_ ? wgc::sound_process(window_) : 0; }
+
     // Made smaller by the GPU's video processor as it turns them into NV12.
     void limit_size(uint32_t lines) override { lines_->store(lines, std::memory_order_relaxed); }
 
@@ -661,6 +693,11 @@ std::vector<HWND> list_windows(DWORD except) {
     return windows;
 }
 
+DWORD sound_process(HWND window, DWORD listener) {
+    const DWORD process = process_of(application_window(window));
+    return process != 0 && !descends_from(listener, process) ? process : 0;
+}
+
 ScreenChoice describe(HMONITOR monitor) {
     ScreenChoice choice{.token = restore_token(monitor)};
     MONITORINFOEXW info{};
@@ -680,9 +717,7 @@ ScreenChoice describe(HMONITOR monitor) {
 ScreenChoice describe(HWND window) {
     ScreenChoice choice{
         .token = restore_token(window), .name = utf8(window_text(window)), .window = true};
-    // A Store app's window is the system's, which holds the app's own.
-    const HWND app = FindWindowExW(window, nullptr, L"Windows.UI.Core.CoreWindow", nullptr);
-    choice.program = utf8(program_name(program_path(process_of(app ? app : window))));
+    choice.program = utf8(program_name(program_path(process_of(application_window(window)))));
     place(choice, bounds_of(window));
     choice.preview = [window]() -> Result<std::unique_ptr<VideoSource>> {
         if (!IsWindow(window)) return fail(Errc::Unavailable);

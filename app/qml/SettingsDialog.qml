@@ -346,6 +346,24 @@ Dialog {
                                    "the computer, and enough for documents and code. Taken by " +
                                    "the next share.")
                     }
+
+                    WrappingCheckBox {
+                        Layout.topMargin: 12
+                        visible: dialog.call.windowSoundAvailable
+                        text: qsTr("Only the window's sound")
+                        checked: dialog.call.onlyWindowSound
+                        onToggled: dialog.call.onlyWindowSound = checked
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: dialog.call.windowSoundAvailable
+                        wrapMode: Text.Wrap
+                        opacity: 0.6
+                        font.pixelSize: 12
+                        text: qsTr("With a window, the others hear what its application plays, " +
+                                   "not everything on this computer; with a screen, everything. " +
+                                   "Taken by the next share.")
+                    }
                 }
 
                 // ── Network ─────────────────────────────────────────────────────

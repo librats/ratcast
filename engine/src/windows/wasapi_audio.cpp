@@ -453,7 +453,9 @@ private:
         if (!ready_) return fail(Errc::Internal);
         if (options_.node != 0) {
             process_.reset(OpenProcess(SYNCHRONIZE, FALSE, options_.node));
-            if (!process_) return {};  // serve() says it is not there
+            // Not there: serve() says so. There, but not this process's to
+            // wait on (a game's anti-cheat guards it), it is heard all the same.
+            if (!process_ && GetLastError() == ERROR_INVALID_PARAMETER) return {};
         }
         watch_ = EndpointWatch::acquire();
         Result<ComPtr<IAudioClient>> client = activate_client();

@@ -41,6 +41,7 @@ QString id_of(const PeerId& peer) { return QString::fromStdString(peer.to_hex())
 const QString kShareSize = QStringLiteral("share/size");
 const QString kShareFrameRate = QStringLiteral("share/frameRate");
 const QString kShareFor = QStringLiteral("share/for");
+const QString kOnlyWindowSound = QStringLiteral("share/onlyWindowSound");
 const QStringList kShareSizes = {QStringLiteral("auto"), QStringLiteral("original"),
                                  QStringLiteral("1440"), QStringLiteral("1080"),
                                  QStringLiteral("720")};
@@ -199,6 +200,9 @@ CallController::Environment CallController::Environment::system() {
     environment.open_share = [](const ScreenShareConfig& config, std::stop_token cancel) {
         return open_screen_share(config, std::move(cancel));
     };
+#ifdef Q_OS_WIN
+    environment.window_sound = true;
+#endif
     environment.screen_lines = [] {
         uint32_t lines = 0;
         for (const QScreen* screen : QGuiApplication::screens()) {
@@ -330,6 +334,7 @@ void CallController::setEnvironment(Environment environment) {
     load_devices();
     load_recent();
     load_share_settings();
+    Q_EMIT windowSoundAvailableChanged();
 }
 
 bool CallController::attach(QPointer<VideoView>& slot, Pictures& pictures, VideoView* view) {
@@ -897,11 +902,13 @@ void CallController::share(bool window, bool sound) {
     if (state_ != State::InRoom || choosing_) return;
     set_notice({});
     // Sharing, another in place of what is shared: the sound shared goes on,
-    // none opened beside it.
+    // none opened beside it — unless it is one window's alone, or is to be.
     const bool switching = sharing_;
     ScreenShareConfig config;
     config.window = window;
-    config.sound = sound && !switching;
+    config.only_window_sound = window && only_window_sound_ && environment_.window_sound;
+    config.sound =
+        switching ? share_sound_ && (share_sound_only_ || config.only_window_sound) : sound;
     std::tie(config.max_lines, config.adapt_size) = lines_of(share_size_);
     config.video.frame_rate_num = uint32_t(share_frame_rate_);
     std::tie(config.layers, config.fit_one_layer) = layers_of(share_for_);
@@ -984,14 +991,19 @@ void CallController::share_opened(uint64_t generation, const ScreenShareConfig& 
     // has nothing to switch: the user shares again if they want to.
     if (switching && !sharing_) return;
     sources->pictures = previewed(std::move(sources->pictures));
+    const bool unheard = config.sound && config.only_window_sound && !sources->sound;
     const Result<void> shared = switching
-                                    ? switch_screen_share(*call_, std::move(*sources))
+                                    ? switch_screen_share(*call_, std::move(*sources), config)
                                     : publish_screen_share(*call_, std::move(*sources), config);
     if (!shared) {
         set_notice(tr("The screen cannot be shared (%1).").arg(describe(shared.error())));
         if (!sharing_) share_preview_.reset();
         return;
     }
+    if (!switching) share_sound_ = config.sound;
+    if (!switching || config.sound) share_sound_only_ = config.sound && config.only_window_sound;
+    if (unheard)
+        set_notice(tr("This window's sound cannot be told from the rest: shared without."));
     set_sharing(true);
 }
 
@@ -1017,17 +1029,24 @@ void CallController::stop_share() {
 
 // ── How a share is sent ─────────────────────────────────────────────────────
 //
-// Kept in the settings as share/size, share/frameRate and share/for.
+// Kept in the settings as share/size, share/frameRate, share/for and
+// share/onlyWindowSound.
 
 void CallController::load_share_settings() {
     QString size = QStringLiteral("auto");
     int frames = 60;
     QString viewers = QStringLiteral("each");
+    bool only_window_sound = false;
     if (environment_.settings) {
         const std::unique_ptr<QSettings> settings = environment_.settings();
         size = settings->value(kShareSize, size).toString();
         frames = settings->value(kShareFrameRate, frames).toInt();
         viewers = settings->value(kShareFor, viewers).toString();
+        only_window_sound = settings->value(kOnlyWindowSound, only_window_sound).toBool();
+    }
+    if (only_window_sound != only_window_sound_) {
+        only_window_sound_ = only_window_sound;
+        Q_EMIT onlyWindowSoundChanged();
     }
     if (!kShareFors.contains(viewers)) viewers = QStringLiteral("each");
     if (viewers != share_for_) {
@@ -1075,6 +1094,13 @@ void CallController::setShareFrameRate(int frames) {
     share_frame_rate_ = frames;
     if (environment_.settings) environment_.settings()->setValue(kShareFrameRate, frames);
     Q_EMIT shareFrameRateChanged();
+}
+
+void CallController::setOnlyWindowSound(bool only) {
+    if (only == only_window_sound_) return;
+    only_window_sound_ = only;
+    if (environment_.settings) environment_.settings()->setValue(kOnlyWindowSound, only);
+    Q_EMIT onlyWindowSoundChanged();
 }
 
 void CallController::chooseScreen(int index) {

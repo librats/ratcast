@@ -944,6 +944,10 @@
         <translation>同时共享声音</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>仅窗口的声音</translation>
+    </message>
+    <message>
         <source>Show another screen</source>
         <translation>改为共享其他屏幕</translation>
     </message>
@@ -1191,6 +1195,14 @@
         <translation>60 帧流畅，适合游戏和电影；30 帧让电脑的工作量减半，用于文档和代码已经足够。从下一次共享开始生效。</translation>
     </message>
     <message>
+        <source>Only the window&apos;s sound</source>
+        <translation>仅窗口的声音</translation>
+    </message>
+    <message>
+        <source>With a window, the others hear what its application plays, not everything on this computer; with a screen, everything. Taken by the next share.</source>
+        <translation>共享窗口时，其他人只听到该应用播放的声音，而不是这台电脑上的所有声音；共享屏幕时则听到全部。从下次共享起生效。</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>服务器</translation>
     </message>
@@ -1430,6 +1442,10 @@
     <message>
         <source>The screen cannot be shared (%1).</source>
         <translation>无法共享屏幕（%1）。</translation>
+    </message>
+    <message>
+        <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
+        <translation>无法将此窗口的声音与其他声音分开：已在无声状态下共享。</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

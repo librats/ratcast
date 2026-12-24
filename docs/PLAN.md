@@ -1502,6 +1502,24 @@ clicked through on two hosts; the sharer's uplink is stage 5's (above).
   viewer watching throughout, the sharer seeing both, no sound opened for the switch, a switch
   called off. Left: a window's title is not shown (the portal does not say it); the label of a
   stream switched from a window to a screen stays "window".
+- **10.7 A window's sound alone** ✅ (Windows; asked for, off at first): a game shared as a
+  window went out with the music and the messengers playing beside it.
+  Done so: `ScreenCapture::sound_process()`, the process a window is of (a Store app's own, not
+  the system's that frames it), whose sound and its children's a process loopback hears
+  (`AudioCaptureOptions::node`); 0 where this process descends from it — a file manager's or a
+  terminal's window ratcast was started from — as the call's voices would go back out.
+  `ScreenShareConfig::only_window_sound` opens it in place of the applications'; where it is not
+  known, no sound is shared, and the app says so: never more than was asked for.
+  `switch_screen_share()` takes the sound of what is shown now where either is a window's alone,
+  as a stream anew, or leaves it as it was. The app: `CallController::onlyWindowSound`, kept, in
+  the share button's menu and Settings, Sharing, where `Environment::window_sound` says the
+  system can. Measured with two tones, a window's and another process's: 0.049 and 0.00002 of
+  them heard, 0.056 and 0.048 with the applications'. A process loopback hears no further than a
+  process's children, for all the "tree" its name says (Windows 11 28000: a grandchild's tone is
+  not there). Left: an application that plays through a grandchild (WebView2's: its audio
+  service is the browser process's child, not the application's) is silent; macOS (a tap takes a
+  list of processes, and a browser's or a Mac App Store application's helpers are not its
+  children), Linux (X11 says `_NET_WM_PID`, the portal nothing).
 
 ### Stage 11 — Full screen ✅
 
