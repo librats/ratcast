@@ -1744,25 +1744,37 @@ peer went; `--lost-after 15`, as the app (`--duration 60`).
 
 ## A sharer's preview of its share (10.6)
 
-What it costs the sender to see what it shares (`Preview`): at most 15 pictures a second, each
-shrunk by a whole factor to fit within 640 x 360 (`shrink_frame()`, each sample the mean of its
-block) on a thread of its own, and only while the preview is shown. `bench_convert` on the dev
-VM, release:
+What it costs the sender to see what it shares (`Preview`): every picture shared, 60 a second at
+most, or 15 if the settings say so, each made to fit the pixels it is shown on on a thread of its
+own, and only while the preview is shown. A picture in GPU memory is made small there
+(`FrameScaler`) and only then read out. Windows 11, NVIDIA GeForce RTX 5080, Core Ultra 7 265KF,
+RelWithDebInfo, a picture to 640 x 360, medians of 100 taken 3 ms apart:
 
-| picture | factor | shrunk to | `shrink_frame` | at 15 a second |
-|---|---:|---|---:|---:|
-| 1080p | 3 | 640 x 360 | 0.60 ms (5.2 GB/s) | 0.9% of a core |
-| 1440p | 4 | 640 x 360 | 0.70 ms (7.9 GB/s) | 1.0% |
-| 4K | 6 | 640 x 360 | 1.06 ms (11.7 GB/s) | 1.6% |
+| picture | GPU: read out, then `shrink_frame()` (before) | GPU: made small, then read out | in memory: `shrink_frame()` | in memory: libswscale |
+|---|---:|---:|---:|---:|
+| 1080p | 1.35 ms | 0.51 ms | 0.79 ms | 0.43 ms |
+| 1440p | 1.85 ms | 0.62 ms | 0.99 ms | 0.44 ms |
+| 4K | 4.68 ms | 0.73 ms | 1.54 ms | 0.96 ms |
 
-Against drawing every picture as it is: a view uploads its planes to the GPU each time, 5.5 MB
-for a 1440p picture, 330 MB a second at 60 — for a corner 320 pixels wide. Shrunk, it uploads
-0.35 MB 15 times a second, 5 MB a second. The source never waits: a picture is kept by
-reference when one is due (by its capture time) and the thread makes it small; hidden, nothing
-is taken at all.
+What crosses from the GPU is the small picture, 86 KB at 320 x 180, 5 MB a second at 60, not
+5.5 MB for each of 1440p, 330 MB a second.
 
-The whole of it, shrinking and drawing, measured in the app on the dev VM (release, GNOME
-Wayland on vmwgfx): a room sharing the 1440p pattern at 30 a second, 10 s with the preview
+The process's CPU with 1440p pictures in GPU memory, 60 a second, the preview drawn at 320 x 180
+in a window of 1100 x 680 on the same machine, 4 s each (the runs differ by 2x: Windows counts a
+process's time in steps of 15.6 ms, and the machine was in use):
+
+| | of a core |
+|---|---:|
+| hidden | 0.4–0.8% |
+| 15 a second | 2.7–4.7% |
+| 60 a second | 7–16% |
+
+A screen shared with its own preview on it: a picture shown is a change of the screen, which makes
+the next. With every picture shown, a still desktop (1 picture a second by itself) went round 30–36
+times a second; with one the same as the last left out, it is still again: none shown.
+
+Before (10.6: at most 15 a second, `shrink_frame()`), measured in the app on the dev VM (release,
+GNOME Wayland on vmwgfx): a room sharing the 1440p pattern at 30 a second, 10 s with the preview
 shown and 10 s hidden, three times each, each thread's CPU from `/proc`:
 
 | | hidden | shown | the preview's |

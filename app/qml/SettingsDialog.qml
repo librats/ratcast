@@ -26,6 +26,8 @@ Dialog {
     property bool closeToTray: false
     /// The small picture of one's share keeps playing with another window in use.
     property bool keepSharePreview: false
+    /// It is played at fewer pictures a second, for a slow computer.
+    property bool limitSharePreview: false
 
     // The window's last: Android has no tray, and no section for it.
     readonly property var sections: Qt.platform.os === "android"
@@ -617,6 +619,21 @@ Dialog {
                         text: qsTr("The small picture of your share goes on while another window is " +
                                    "in use. It takes a little of the processor and graphics card, " +
                                    "which a game may miss.")
+                    }
+                    WrappingCheckBox {
+                        Layout.topMargin: 12
+                        text: qsTr("Limit your share's preview to 15 frames a second")
+                        checked: dialog.limitSharePreview
+                        onToggled: dialog.limitSharePreview = checked
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        opacity: 0.6
+                        font.pixelSize: 12
+                        text: qsTr("For a slow computer: the small picture of your share moves less " +
+                                   "smoothly and takes less to draw. The others see your share as " +
+                                   "before.")
                     }
                 }
             }

@@ -23,7 +23,7 @@
  * are listed (`members`) by it, with who is speaking and whose camera and
  * share are on. Each member's camera goes to the view QML gives for it
  * (setCameraView()), the share watched to `video`, this side's own camera to
- * `preview` and its own share, small and a few times a second (Preview), to
+ * `preview` and its own share, made small to be seen in a corner (Preview), to
  * `sharePreview`. What is said in writing is `chat` (ChatModel): said with say(),
  * and what the others said, what was said before this side came among it.
  * Files go with what is said (attachFiles(), attachClipboard()): made ready
@@ -59,6 +59,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSettings>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
@@ -229,6 +230,14 @@ class CallController : public QObject {
     /// paused).
     Q_PROPERTY(ratcast::app::VideoView* sharePreview READ sharePreview WRITE setSharePreview NOTIFY
                    sharePreviewChanged)
+    /// The most of the screen's pixels it is seen on: its pictures are made
+    /// to fit within them, to be drawn pixel for pixel. Not the view's own
+    /// size, which may follow the picture's shape. Empty: as it was.
+    Q_PROPERTY(QSize sharePreviewSize READ sharePreviewSize WRITE setSharePreviewSize NOTIFY
+                   sharePreviewSizeChanged)
+    /// The pictures a second it is seen at, at most; 0: all that are shared.
+    Q_PROPERTY(int sharePreviewFrameRate READ sharePreviewFrameRate WRITE setSharePreviewFrameRate
+                   NOTIFY sharePreviewFrameRateChanged)
     /// The call over the last second, as its monitor saw it: a section a part,
     /// the call first, each a map of `title`, `quality`, `reason` and `rows`
     /// (maps of `label` and `value`). Empty outside a room.
@@ -500,6 +509,10 @@ public:
     void setPreview(VideoView* view);
     VideoView* sharePreview() const { return share_preview_view_; }
     void setSharePreview(VideoView* view);
+    QSize sharePreviewSize() const { return share_preview_size_; }
+    void setSharePreviewSize(QSize size);
+    int sharePreviewFrameRate() const { return share_preview_frame_rate_; }
+    void setSharePreviewFrameRate(int frames);
     QVariantList stats() const { return stats_; }
     QString quality() const { return quality_; }
     QString qualityReason() const { return quality_reason_; }
@@ -542,6 +555,8 @@ Q_SIGNALS:
     void videoChanged();
     void previewChanged();
     void sharePreviewChanged();
+    void sharePreviewSizeChanged();
+    void sharePreviewFrameRateChanged();
     void statsChanged();
     void statsEveryChanged();
     void peopleChanged();
@@ -742,6 +757,8 @@ private:
     QPointer<VideoView> video_;
     QPointer<VideoView> preview_;
     QPointer<VideoView> share_preview_view_;
+    QSize share_preview_size_{int(PreviewConfig{}.max_width), int(PreviewConfig{}.max_height)};
+    int share_preview_frame_rate_ = int(PreviewConfig{}.frame_rate);
     /// Where the share watched goes, and this side's camera: each its view.
     std::shared_ptr<Pictures> pictures_;
     std::shared_ptr<Pictures> preview_pictures_;

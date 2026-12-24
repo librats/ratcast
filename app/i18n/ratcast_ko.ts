@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>다른 창을 사용하는 동안에도 공유의 작은 화면이 계속 재생됩니다. 프로세서와 그래픽 카드를 약간 사용하므로 게임에 영향을 줄 수 있습니다.</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>공유 미리 보기를 초당 15프레임으로 제한</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>느린 컴퓨터용입니다. 공유의 작은 화면이 덜 부드럽게 움직이는 대신 그리는 부담이 줄어듭니다. 다른 사람에게는 공유가 이전과 똑같이 보입니다.</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

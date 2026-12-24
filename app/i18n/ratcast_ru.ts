@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>Маленькая картинка вашего показа продолжает обновляться, пока вы в другом окне. Это занимает немного процессора и видеокарты, которых может не хватить игре.</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>Ограничить превью показа до 15 кадров в секунду</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>Для слабого компьютера: маленькая картинка вашего показа движется менее плавно и меньше его нагружает. Остальные видят ваш показ как прежде.</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>Başka bir pencere kullanılırken paylaşımının küçük görüntüsü devam eder. İşlemciden ve grafik kartından biraz kullanır; bu bir oyunu etkileyebilir.</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>Paylaşım önizlemesini saniyede 15 kareyle sınırla</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>Yavaş bir bilgisayar için: paylaşımının küçük görüntüsü daha az akıcı olur ve çizilmesi daha az güç ister. Diğerleri paylaşımını eskisi gibi görür.</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

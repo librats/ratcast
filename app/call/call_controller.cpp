@@ -355,6 +355,21 @@ void CallController::setSharePreview(VideoView* view) {
     Q_EMIT sharePreviewChanged();
 }
 
+void CallController::setSharePreviewSize(QSize size) {
+    if (size.isEmpty() || size == share_preview_size_) return;
+    share_preview_size_ = size;
+    if (share_preview_) share_preview_->set_size(uint32_t(size.width()), uint32_t(size.height()));
+    Q_EMIT sharePreviewSizeChanged();
+}
+
+void CallController::setSharePreviewFrameRate(int frames) {
+    frames = std::max(frames, 0);
+    if (frames == share_preview_frame_rate_) return;
+    share_preview_frame_rate_ = frames;
+    if (share_preview_) share_preview_->set_frame_rate(uint32_t(frames));
+    Q_EMIT sharePreviewFrameRateChanged();
+}
+
 void CallController::setCameraView(const QString& id, VideoView* view) {
     QPointer<VideoView>& slot = camera_views_[id];
     attach(slot, *cameras_->of(id), view);
@@ -982,7 +997,10 @@ void CallController::share_opened(uint64_t generation, const ScreenShareConfig& 
 
 std::unique_ptr<VideoSource> CallController::previewed(std::unique_ptr<VideoSource> pictures) {
     if (!share_preview_) {
-        share_preview_ = std::make_shared<Preview>();
+        share_preview_ = std::make_shared<Preview>(
+            PreviewConfig{.max_width = uint32_t(share_preview_size_.width()),
+                          .max_height = uint32_t(share_preview_size_.height()),
+                          .frame_rate = uint32_t(share_preview_frame_rate_)});
         if (share_preview_view_) share_preview_->set_sink(share_preview_view_->sink());
     }
     return with_preview(std::move(pictures), [preview = share_preview_](const VideoFrame& picture) {

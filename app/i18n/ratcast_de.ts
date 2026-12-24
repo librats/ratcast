@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>Das kleine Bild deiner Freigabe läuft weiter, während ein anderes Fenster genutzt wird. Das kostet etwas Prozessor- und Grafikleistung, die einem Spiel fehlen kann.</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>Vorschau deiner Freigabe auf 15 Bilder pro Sekunde begrenzen</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>Für langsame Computer: Das kleine Bild deiner Freigabe läuft weniger flüssig und kostet weniger Leistung. Die anderen sehen deine Freigabe wie zuvor.</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

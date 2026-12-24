@@ -124,6 +124,13 @@ ApplicationWindow {
         // Hidden, or the window not the one in use — a game played over it —
         // nothing is made for it, nor drawn: the last picture stays.
         sharePreview: ownShare.visible && root.ownShareShown && root.ownShareLive ? ownShareView : null
+        // In steps, so that a window being resized does not have every
+        // picture made another size.
+        sharePreviewSize: {
+            const pixels = length => Math.ceil(length * ownShare.Screen.devicePixelRatio / 8) * 8
+            return Qt.size(pixels(ownShare.across), pixels(ownShare.down))
+        }
+        sharePreviewFrameRate: settingsDialog.limitSharePreview ? 15 : 0
         statsEvery: root.statsEvery
     }
 
@@ -1253,6 +1260,7 @@ ApplicationWindow {
         property alias minimizeToTray: settingsDialog.minimizeToTray
         property alias closeToTray: settingsDialog.closeToTray
         property alias keepSharePreview: settingsDialog.keepSharePreview
+        property alias limitSharePreview: settingsDialog.limitSharePreview
     }
 
     /// What a member is called: its own name, or, until it says one, a

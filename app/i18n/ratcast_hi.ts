@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>दूसरी विंडो इस्तेमाल करते समय भी आपके शेयर की छोटी तस्वीर चलती रहती है। इसमें प्रोसेसर और ग्राफ़िक्स कार्ड का थोड़ा हिस्सा लगता है, जिसकी कमी किसी गेम को खल सकती है।</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>अपने शेयर का प्रीव्यू 15 फ़्रेम प्रति सेकंड तक सीमित करें</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>धीमे कंप्यूटर के लिए: आपके शेयर की छोटी तस्वीर कम सहज चलती है और उसे दिखाने में कम मेहनत लगती है। दूसरों को आपका शेयर पहले जैसा ही दिखता है।</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

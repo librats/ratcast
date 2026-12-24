@@ -719,6 +719,12 @@ TEST_F(CallControllerTest, ASharerShowsAnotherWindowAndTheShareGoesOn) {
     EXPECT_TRUE(ann_.sharing());
     EXPECT_TRUE(ann_.notice().isEmpty()) << ann_.notice().toStdString();
     EXPECT_EQ(bob_.watching(), id_of(bob_, "Ann")) << "watched throughout";
+    ann_.setSharePreviewSize({240, 240});
+    ann_.setSharePreviewFrameRate(15);
+    EXPECT_TRUE(wait_for([&] {
+        return own.pictureSize().width() <= 240 && !own.pictureSize().isEmpty();
+    })) << "made for what it is seen on, as the share goes";
+    EXPECT_EQ(bob_view_.pictureSize(), QSize(480, 270)) << "the others see it as before";
     ASSERT_EQ(asked->size(), 2u);
     EXPECT_TRUE(asked->at(0).sound);
     EXPECT_TRUE(asked->at(1).window);

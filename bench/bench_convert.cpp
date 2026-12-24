@@ -1,8 +1,9 @@
 // BGRA into the YUV encoders take: what every captured picture costs before it
 // reaches the encoder, at the sizes screens have. Next to it, FFmpeg's
 // libswscale doing the same, when the build has FFmpeg. Then a camera's YUY2
-// into NV12, at the sizes cameras have, and a screen's NV12 shrunk for the
-// sender's preview of it (640 x 360 at most).
+// into NV12, at the sizes cameras have, and a screen's NV12, in memory, made
+// small for the sender's preview of it (within 640 x 360): by FrameScaler, and
+// by shrink_frame() as without FFmpeg.
 
 #include <cstdio>
 #include <memory>
@@ -104,6 +105,13 @@ void preview_benchmarks(bench::Bench& b, const Size& size) {
     b.items(1);
     b.bytes(double(size.width) * size.height * 3 / 2);
     const VideoFrame nv12 = draw_pattern({PixelFormat::NV12, size.width, size.height}, 0, {});
+    FrameScaler scaler;
+    if (scaler.scale(nv12, 640, 360)) {
+        b.run("FrameScaler", [&] {
+            Result<VideoFrame> small = scaler.scale(nv12, 640, 360);
+            bench::do_not_optimize(small->plane(0).data[0]);
+        });
+    }
     const uint32_t factor = shrink_factor(size.width, size.height, 640, 360);
     b.run("shrink_frame", [&] {
         Result<VideoFrame> small = shrink_frame(nv12, factor);

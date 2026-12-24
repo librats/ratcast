@@ -1477,10 +1477,14 @@ clicked through on two hosts; the sharer's uplink is stage 5's (above).
   going on while it is open; called off, nothing changes; answered after the share ended,
   nothing is switched. The button reads Sharing and opens Show another screen, Show another
   window, Stop sharing. The preview: `Preview` (client), the pictures `with_preview()` hands it
-  kept at most 15 a second by their capture times, the newest only, shrunk on a thread of its
-  own to fit within 640 x 360 (`shrink_frame()`, engine: a whole factor, each sample its
-  block's mean, read out of GPU memory first) — 0.6–1.1 ms a picture, about 1% of a core
-  (`docs/bench.md`, "A sharer's preview"); with no sink nothing is taken.
+  made small on a thread of its own, the newest only, to fit the pixels they are shown on
+  (`CallController::sharePreviewSize`, from QML: drawn pixel for pixel) by `FrameScaler` — on the
+  GPU where they are, read out only once small; `shrink_frame()`'s whole factors without FFmpeg.
+  All that are shared (60 a second at most), or 15 as the settings ask for a slow computer
+  (`sharePreviewFrameRate`). One the same as the last is not shown again: on a screen shared
+  with its own preview on it each would make the next, 30–36 a second on a still desktop.
+  0.6 ms a picture at 1440p (`docs/bench.md`, "A sharer's preview"); with no sink nothing is
+  taken.
   `CallController::sharePreview`, a view QML gives: `Main.qml` draws it in a corner of the
   stage while sharing, its shape the picture's (an upright window too), dragged to another
   corner, hidden on a button (and then not made at all), both kept in the settings, and paused

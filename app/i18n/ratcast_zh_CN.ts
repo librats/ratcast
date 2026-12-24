@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>使用其他窗口时，共享的小画面会继续播放。这会占用少量处理器和显卡资源，可能影响游戏。</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>将共享预览限制为每秒 15 帧</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>适用于较慢的电脑：共享的小画面流畅度会降低，绘制负担也更小。其他人看到的共享画面不变。</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

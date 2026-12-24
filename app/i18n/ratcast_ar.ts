@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>تستمر الصورة الصغيرة لمشاركتك أثناء استخدام نافذة أخرى. تستهلك قليلًا من المعالج وبطاقة الرسوميات، وقد تحتاج اللعبة إليهما.</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>قصر معاينة مشاركتك على 15 إطارًا في الثانية</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>للحواسيب البطيئة: تتحرك الصورة الصغيرة لمشاركتك بسلاسة أقل ويقل ما يلزم لرسمها. يرى الآخرون مشاركتك كما كانت.</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>

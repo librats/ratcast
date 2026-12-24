@@ -1302,6 +1302,14 @@
         <source>The small picture of your share goes on while another window is in use. It takes a little of the processor and graphics card, which a game may miss.</source>
         <translation>A imagem pequena do que você compartilha continua enquanto outra janela está em uso. Consome um pouco do processador e da placa de vídeo, que podem fazer falta a um jogo.</translation>
     </message>
+    <message>
+        <source>Limit your share&apos;s preview to 15 frames a second</source>
+        <translation>Limitar a prévia do compartilhamento a 15 quadros por segundo</translation>
+    </message>
+    <message>
+        <source>For a slow computer: the small picture of your share moves less smoothly and takes less to draw. The others see your share as before.</source>
+        <translation>Para um computador lento: a imagem pequena do que você compartilha se move com menos fluidez e exige menos para ser desenhada. Os outros veem o compartilhamento como antes.</translation>
+    </message>
 </context>
 <context>
     <name>UpdatePanel</name>
