@@ -110,8 +110,8 @@ latest build from [Releases](https://github.com/librats/ratcast/releases).
    `rats://…` link the page opens works too, and on the command line: `ratcast rats://…`.
 3. Press **Share**, choose a screen or a window, and decide whether to share its sound.
    The others press **Watch**. On Windows, and on Linux under X11 (XFCE, MATE, Cinnamon),
-   ratcast itself shows the screens or the windows to choose among; elsewhere the desktop's
-   dialog does.
+   ratcast itself shows the screens or the windows to choose among (on Windows with a picture
+   of each); elsewhere the desktop's dialog does.
 
 While watching, press **F** or double-click the picture to go full screen, and **Esc** to leave
 it. **Ctrl+I** shows how the call is going: bitrate, latency and losses.

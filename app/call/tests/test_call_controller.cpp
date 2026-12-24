@@ -1448,6 +1448,71 @@ TEST_F(CallControllerTest, ScreensAreChosenHereWhereTheDesktopHasNoDialog) {
     EXPECT_TRUE(ann_.screenChoices().isEmpty());
 }
 
+// Each offered with a picture of what it shows, there once it is made; an
+// answer does not wait for those still being made.
+TEST_F(CallControllerTest, WhatIsOfferedIsShownAsItsPictureComes) {
+    std::atomic<bool> called_off = false;
+    CallController::Environment pictured = environment();
+    pictured.open_share = [&called_off, open = pictured.open_share](
+                              const ScreenShareConfig& config,
+                              std::stop_token cancel) -> Result<ScreenShareSources> {
+        const std::vector<ScreenChoice> windows = {
+            {.name = "minimised",
+             .window = true,
+             .snapshot = [](std::stop_token) -> Result<VideoFrame> {
+                 return fail(Errc::Unavailable);
+             }},
+            {.name = "red",
+             .window = true,
+             .snapshot = [](std::stop_token) -> Result<VideoFrame> {
+                 MutableVideoFrame red = MutableVideoFrame::allocate(PixelFormat::BGRA, 1280, 960);
+                 for (uint32_t y = 0; y < red.height(); ++y) {
+                     uint8_t* row = red.plane(0).data + y * red.plane(0).stride;
+                     for (uint32_t x = 0; x < red.width(); ++x) {
+                         row[x * 4] = row[x * 4 + 1] = row[x * 4 + 3] = 0;
+                         row[x * 4 + 2] = 255;
+                     }
+                 }
+                 return std::move(red).freeze({});
+             }},
+            {.name = "slow",
+             .window = true,
+             .snapshot = [&called_off](std::stop_token stop) -> Result<VideoFrame> {
+                 while (!stop.stop_requested()) std::this_thread::sleep_for(1ms);
+                 called_off = true;
+                 return fail(Errc::Cancelled);
+             }},
+            {.name = "none", .window = true},
+        };
+        if (!config.choose(windows, cancel)) return fail(Errc::Cancelled);
+        return open(config, cancel);
+    };
+    ann_.setEnvironment(pictured);
+    make_room();
+    ann_.share(true, false);
+    ASSERT_TRUE(wait_for([&] { return ann_.screenChoices().size() == 4; }));
+    ASSERT_EQ(ann_.screenPreviews().size(), 4);
+    EXPECT_TRUE(ann_.screenChoices()[2].toMap()["pictured"].toBool());
+    EXPECT_FALSE(ann_.screenChoices()[3].toMap()["pictured"].toBool());
+    ASSERT_TRUE(wait_for([&] { return !ann_.screenPreviews()[1].isEmpty(); }));
+    EXPECT_TRUE(ann_.screenPreviews()[0].isEmpty());
+    EXPECT_TRUE(ann_.screenPreviews()[2].isEmpty());
+
+    const QString url = ann_.screenPreviews()[1];
+    const QString head = QStringLiteral("data:image/jpeg;base64,");
+    ASSERT_TRUE(url.startsWith(head));
+    const QImage image =
+        QImage::fromData(QByteArray::fromBase64(url.mid(head.size()).toLatin1()), "JPG");
+    EXPECT_EQ(image.size(), QSize(480, 360)) << "small, in its own shape";
+    EXPECT_GT(qRed(image.pixel(240, 180)), 240);
+    EXPECT_LT(qBlue(image.pixel(240, 180)), 15);
+
+    ann_.chooseScreen(1);
+    EXPECT_TRUE(ann_.screenPreviews().isEmpty());
+    ASSERT_TRUE(wait_for([&] { return ann_.sharing(); }));
+    EXPECT_TRUE(called_off);
+}
+
 TEST_F(CallControllerTest, WindowsAreChosenHereByTitleAndProgram) {
     CallController::Environment x11 = environment();
     x11.open_share = [open = x11.open_share](const ScreenShareConfig& config,

@@ -20,6 +20,7 @@
 
 #include "ratcast/client/chat_files.h"
 #include "ratcast/core/result.h"
+#include "ratcast/engine/video_frame.h"
 
 namespace ratcast::app {
 
@@ -41,6 +42,10 @@ std::vector<uint8_t> preview_of(const QImage& image);
 /// A picture's bytes as a URL QML shows: data:image/jpeg;base64,…; "" for
 /// none.
 QString preview_url(const std::vector<uint8_t>& preview);
+
+/// A screen's or a window's picture (BGRA, in memory) small, for a chooser to
+/// show, as a URL QML shows; "" for none.
+QString snapshot_url(const VideoFrame& picture);
 
 /// `image` written as a PNG named for when it was pasted, in a new folder
 /// of `folder`; "" if it cannot be.

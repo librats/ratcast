@@ -61,7 +61,7 @@ std::vector<HWND> list_windows(DWORD except = GetCurrentProcessId());
 /// `monitor` or `window` as the user chooses among them: a screen by its
 /// model ("DELL U2720Q"), or its display device where it says none
 /// ("DISPLAY1"); a window by its title and what its program calls itself
-/// ("Google Chrome").
+/// ("Google Chrome"). Either with a snapshot, one picture of a capture.
 ScreenChoice describe(HMONITOR monitor);
 ScreenChoice describe(HWND window);
 

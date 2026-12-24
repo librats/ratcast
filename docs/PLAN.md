@@ -683,9 +683,10 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     as Linux's do. Screens and windows through Windows.Graphics.Capture: the system's picker,
     which offers both whatever the options say — so the app offers the screens or the windows
     itself, as under X11 (`ScreenCaptureOptions::choose`: screens by their model, the windows
-    Alt+Tab goes through by title and program), the picker left to `ratcast-send` —, a restore
-    token naming a screen by its display device and a window by its program and class; BGRA frames copied out of the GPU into memory
-    the CPU reads and converted by `convert_frame()`; the pointer drawn in, no yellow border
+    Alt+Tab goes through by title and program, each with a picture of what it shows, one frame of
+    a capture: `ScreenChoice::snapshot`, `CallController::screenPreviews`), the picker left to
+    `ratcast-send` —, a restore token naming a screen by its display device and a window by its
+    program and class; BGRA frames copied out of the GPU into memory the CPU reads and converted by `convert_frame()`; the pointer drawn in, no yellow border
     (Windows 11), no more pictures drawn than taken (24H2). The frame pool grows with a window,
     never shrinks, and asks the window to draw itself again into the larger frames; a window of
     this process's own says nothing when it closes (the item's Closed comes for another's), so a

@@ -917,6 +917,7 @@ void CallController::share(bool window, bool sound) {
                 {QStringLiteral("width"), choice.width},
                 {QStringLiteral("height"), choice.height},
                 {QStringLiteral("primary"), choice.primary},
+                {QStringLiteral("pictured"), bool(choice.snapshot)},
             });
         }
         QMetaObject::invokeMethod(
@@ -929,6 +930,24 @@ void CallController::share(bool window, bool sound) {
                 set_screen_choices(offered);
             },
             Qt::QueuedConnection);
+        // Their pictures one after another as they are made, the dialog open
+        // meanwhile; called off, and waited for, once there is an answer.
+        const std::jthread pictures([&](std::stop_token enough) {
+            for (size_t i = 0; i < choices.size() && !enough.stop_requested(); ++i) {
+                if (!choices[i].snapshot) continue;
+                const Result<VideoFrame> picture = choices[i].snapshot(enough);
+                if (!picture) continue;
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, answer, i, url = snapshot_url(*picture)] {
+                        if (answer != screen_answer_ || qsizetype(i) >= screen_previews_.size())
+                            return;  // answered meanwhile
+                        screen_previews_[qsizetype(i)] = url;
+                        Q_EMIT screenPreviewsChanged();
+                    },
+                    Qt::QueuedConnection);
+            }
+        });
         std::unique_lock lock(answer->mutex);
         answer->answered.wait(lock, cancel, [&] { return answer->answer.has_value(); });
         return answer->answer.value_or(std::nullopt);
@@ -1928,6 +1947,9 @@ void CallController::set_choosing(bool choosing) {
 
 void CallController::set_screen_choices(QVariantList choices) {
     if (choices.isEmpty() && screen_choices_.isEmpty()) return;
+    // The previews first: whoever hears of the choices finds one for each.
+    screen_previews_ = QStringList(choices.size());
+    Q_EMIT screenPreviewsChanged();
     screen_choices_ = std::move(choices);
     Q_EMIT screenChoicesChanged();
 }

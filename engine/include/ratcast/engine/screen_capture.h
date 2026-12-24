@@ -64,6 +64,13 @@ struct ScreenChoice {
     uint32_t width = 0;
     uint32_t height = 0;
     bool primary = false;  ///< the one the system calls its main screen
+    /// What it shows now, for the user to know it by: a BGRA picture in
+    /// memory, of its full size and without the pointer. Takes as long as a
+    /// capture takes to open and send one: off the UI thread, from any other.
+    /// Fails with Cancelled when `stop` is requested, Unavailable when nothing
+    /// comes (a window minimised or closed). None where the system gives none
+    /// (X11, for now).
+    std::function<Result<VideoFrame>(std::stop_token stop)> snapshot = {};
 };
 
 /// The application's own picker: the index of the one of `choices` the user

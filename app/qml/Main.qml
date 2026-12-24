@@ -837,13 +837,15 @@ ApplicationWindow {
     // The screens or the windows to share among, where the desktop has no
     // dialog of its own (X11) and on Windows: screens laid out as they stand
     // on the desktop, the main one chosen until another is; windows listed by
-    // title, the top one first and chosen. A double click shares at once. Closed, the share
-    // is off.
+    // title, the top one first and chosen. Each with a picture of what it
+    // shows where the system gives one (Windows), the windows then as tiles.
+    // A double click shares at once. Closed, the share is off.
     Dialog {
         id: screenChooser
 
         readonly property var screens: call.screenChoices
         readonly property bool windows: screens.length > 0 && screens[0].window
+        readonly property bool tiles: windows && screens[0].pictured
         property int chosen: 0
         // The desktop the screens make up, and how small it is drawn.
         readonly property real left: Math.min(...screens.map(s => s.x))
@@ -859,7 +861,7 @@ ApplicationWindow {
         title: windows ? qsTr("Share which window?") : qsTr("Share which screen?")
         modal: true
         anchors.centerIn: Overlay.overlay
-        width: Math.min(root.width - 48, 560)
+        width: Math.min(root.width - 48, tiles ? 760 : 560)
         closePolicy: Popup.CloseOnEscape
         onScreensChanged: {
             if (screens.length === 0) {
@@ -895,6 +897,7 @@ ApplicationWindow {
                         required property var modelData
                         required property int index
                         readonly property bool chosen: index === screenChooser.chosen
+                        readonly property bool seen: shown.status === Image.Ready
 
                         // Centred, a little gap between screens side by side.
                         x: (desktop.width - screenChooser.extentWidth * desktop.zoom) / 2
@@ -905,6 +908,7 @@ ApplicationWindow {
                         height: modelData.height * desktop.zoom - 6
                         focus: chosen
                         hoverEnabled: true
+                        bottomPadding: seen ? 6 : 0
                         Accessible.name: modelData.name
                         onClicked: screenChooser.chosen = index
                         onDoubleClicked: {
@@ -918,9 +922,34 @@ ApplicationWindow {
                             color: screen.chosen ? screenChooser.tint(Material.accent, 0.22)
                                                  : screenChooser.tint(Material.foreground,
                                                                       screen.hovered ? 0.12 : 0.06)
-                            border.width: screen.chosen ? 2 : 1
-                            border.color: screen.chosen ? Material.accent
-                                                        : screenChooser.tint(Material.foreground, 0.3)
+
+                            // What is on it, its name on a band over that.
+                            Image {
+                                id: shown
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                source: call.screenPreviews[screen.index] ?? ""
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                opacity: screen.chosen || screen.hovered ? 1 : 0.75
+                            }
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 2
+                                height: Math.min(parent.height - 4, caption.implicitHeight + 8)
+                                visible: screen.seen
+                                color: Qt.rgba(0, 0, 0, 0.7)
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 6
+                                color: "transparent"
+                                border.width: screen.chosen ? 2 : 1
+                                border.color: screen.chosen ? Material.accent
+                                                            : screenChooser.tint(Material.foreground, 0.3)
+                            }
                         }
                         contentItem: ColumnLayout {
                             spacing: 2
@@ -930,28 +959,140 @@ ApplicationWindow {
                                 Layout.alignment: Qt.AlignHCenter
                                 glyph: "monitor"
                                 color: screen.chosen ? Material.accent : Material.foreground
-                                visible: screen.height > 72
+                                visible: screen.height > 72 && !screen.seen
+                            }
+                            ColumnLayout {
+                                id: caption
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: screen.modelData.name
+                                    textFormat: Text.PlainText
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    font.bold: screen.chosen
+                                    color: screen.seen ? "white" : Material.foreground
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: screen.modelData.primary
+                                          ? qsTr("%1 × %2, main").arg(screen.modelData.width).arg(screen.modelData.height)
+                                          : qsTr("%1 × %2").arg(screen.modelData.width).arg(screen.modelData.height)
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 11
+                                    opacity: 0.7
+                                    visible: screen.height > 40
+                                    color: screen.seen ? "white" : Material.foreground
+                                }
+                            }
+                            Item {
+                                Layout.fillHeight: true
+                                visible: !screen.seen
+                            }
+                        }
+                    }
+                }
+            }
+
+            GridView {
+                id: windowTiles
+
+                readonly property int columns: Math.max(2, Math.floor(width / 200))
+                Layout.fillWidth: true
+                implicitHeight: Math.min(contentHeight, root.height - 240, 460)
+                visible: screenChooser.tiles
+                model: screenChooser.tiles ? screenChooser.screens : []
+                cellWidth: Math.floor(width / columns)
+                cellHeight: Math.round((cellWidth - 24) * 9 / 16) + 64
+                clip: true
+                focus: visible
+                currentIndex: screenChooser.chosen
+                onCurrentIndexChanged: if (currentIndex >= 0) screenChooser.chosen = currentIndex
+                Keys.onReturnPressed: screenChooser.accept()
+                ScrollBar.vertical: ScrollBar {}
+
+                delegate: Item {
+                    id: tile
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool chosen: index === screenChooser.chosen
+                    readonly property string name: modelData.name.length > 0 ? modelData.name
+                                                                             : modelData.program
+
+                    width: GridView.view.cellWidth
+                    height: GridView.view.cellHeight
+
+                    AbstractButton {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        padding: 8
+                        focusPolicy: Qt.NoFocus
+                        hoverEnabled: true
+                        Accessible.name: tile.name
+                        onClicked: screenChooser.chosen = tile.index
+                        onDoubleClicked: {
+                            screenChooser.chosen = tile.index
+                            screenChooser.accept()
+                        }
+                        ToolTip.visible: hovered && title.truncated
+                        ToolTip.delay: 600
+                        ToolTip.text: tile.name
+
+                        background: Rectangle {
+                            radius: 6
+                            color: tile.chosen ? screenChooser.tint(Material.accent, 0.22)
+                                 : parent.hovered ? screenChooser.tint(Material.foreground, 0.08)
+                                 : "transparent"
+                            border.width: tile.chosen ? 2 : 0
+                            border.color: Material.accent
+                        }
+                        contentItem: ColumnLayout {
+                            spacing: 2
+
+                            // What it shows; until that is there, or with
+                            // nothing to see (minimised), a window's sign.
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.bottomMargin: 4
+                                radius: 4
+                                color: screenChooser.tint(Material.foreground, 0.06)
+
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    glyph: "app-window"
+                                    color: tile.chosen ? Material.accent : Material.foreground
+                                    visible: picture.status !== Image.Ready
+                                }
+                                Image {
+                                    id: picture
+                                    anchors.fill: parent
+                                    source: call.screenPreviews[tile.index] ?? ""
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    mipmap: true
+                                }
                             }
                             Label {
+                                id: title
                                 Layout.fillWidth: true
-                                text: screen.modelData.name
+                                text: tile.name
                                 textFormat: Text.PlainText
-                                horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideRight
-                                font.bold: screen.chosen
+                                font.bold: tile.chosen
                             }
                             Label {
                                 Layout.fillWidth: true
-                                text: screen.modelData.primary
-                                      ? qsTr("%1 × %2, main").arg(screen.modelData.width).arg(screen.modelData.height)
-                                      : qsTr("%1 × %2").arg(screen.modelData.width).arg(screen.modelData.height)
-                                horizontalAlignment: Text.AlignHCenter
+                                text: tile.modelData.program
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 font.pixelSize: 11
                                 opacity: 0.7
-                                visible: screen.height > 40
                             }
-                            Item { Layout.fillHeight: true }
                         }
                     }
                 }
@@ -962,12 +1103,13 @@ ApplicationWindow {
 
                 Layout.fillWidth: true
                 implicitHeight: Math.min(contentHeight, 320)
-                visible: screenChooser.windows
-                model: screenChooser.windows ? screenChooser.screens : []
+                visible: screenChooser.windows && !screenChooser.tiles
+                model: visible ? screenChooser.screens : []
                 clip: true
                 focus: visible
                 currentIndex: screenChooser.chosen
-                onCurrentIndexChanged: screenChooser.chosen = currentIndex
+                // None, with nothing in it: the choice is not its own then.
+                onCurrentIndexChanged: if (currentIndex >= 0) screenChooser.chosen = currentIndex
                 Keys.onReturnPressed: screenChooser.accept()
                 ScrollBar.vertical: ScrollBar {}
 
