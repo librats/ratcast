@@ -57,6 +57,18 @@ VideoFrame picture(Timestamp at, uint32_t width = 64, uint32_t height = 64) {
     return draw_pattern({PixelFormat::NV12, width, height}, 0, at);
 }
 
+/// A picture of one grey, of any size: the pattern needs 64 pixels each way.
+VideoFrame plain(Timestamp at, uint32_t width, uint32_t height) {
+    MutableVideoFrame frame = MutableVideoFrame::allocate(PixelFormat::NV12, width, height);
+    for (size_t i = 0; i < 2; ++i) {
+        for (size_t y = 0; y < plane_rows(frame.format(), i, height); ++y) {
+            std::fill_n(frame.plane(i).data + y * frame.plane(i).stride,
+                        plane_row_bytes(frame.format(), i, width), uint8_t{128});
+        }
+    }
+    return std::move(frame).freeze(at);
+}
+
 }  // namespace
 
 TEST(Preview, ShowsAtMostItsFrameRate) {
@@ -125,7 +137,10 @@ TEST(Preview, ShowsThePictureTheSizeItIsSeen) {
     size_t n = 0;
     for (const auto& size : sizes) {
         ++n;
-        preview.take(picture(Timestamp{n * 1s}, size.from.width, size.from.height));
+        const Timestamp at{n * 1s};
+        const auto [width, height] = size.from;
+        preview.take(std::min(width, height) < 64 ? plain(at, width, height)
+                                                  : picture(at, width, height));
         ASSERT_TRUE(shown.reach(n)) << size.from.width << "x" << size.from.height;
         EXPECT_EQ(shown.last().width(), size.to.width)
             << size.from.width << "x" << size.from.height;

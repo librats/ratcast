@@ -321,9 +321,11 @@ private:
                 sleeper.until(std::min({when, quiet_at.value_or(when), now + 5ms}));
             }
             if (!running()) return {};
-            // Quiet from when the block went, however long the sink kept it.
+            // Quiet from when the block went, however long the sink kept it, and
+            // never sooner after the time the sink is told than asked.
+            const Timestamp at = clock().now();
             const steady_clock::time_point sent = steady_clock::now();
-            sink({block.data(), packets * kTsPacketSize}, clock().now());
+            sink({block.data(), packets * kTsPacketSize}, at);
             if (quiet() > Duration{}) {
                 quiet_at = sent + std::chrono::duration_cast<steady_clock::duration>(quiet());
             }

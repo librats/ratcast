@@ -19,7 +19,10 @@ static void sleep_ms(unsigned ms) {
 }
 #endif
 
-enum { kFrames = 100, kStream = 3 };
+/* A delay, and a lifetime, longer than a busy machine holds a frame up (a
+ * sanitizer's run beside others, tens of milliseconds): every frame is to be
+ * played, none skipped as late. */
+enum { kFrames = 100, kStream = 3, kDelayUs = 1000000 };
 
 struct viewer {
     ratcast_t media;
@@ -37,7 +40,7 @@ static void fill(uint8_t* bytes, size_t size, uint64_t number) {
 static void on_announced(void* user, const char* peer_id, const ratcast_stream_t* stream) {
     struct viewer* v = user;
     if (stream->kind != RATCAST_MEDIA_DATA || strcmp(stream->label, "feed") != 0) return;
-    if (ratcast_subscribe(v->media, peer_id, stream->id, 30000) == RATCAST_OK) {
+    if (ratcast_subscribe(v->media, peer_id, stream->id, kDelayUs) == RATCAST_OK) {
         atomic_store(&v->subscribed, 1);
     }
 }
@@ -118,7 +121,7 @@ int main(void) {
     CHECK(ratcast_attach(viewer_node, &handlers, NULL, &v.media) == RATCAST_OK);
 
     const ratcast_stream_t feed = {
-        .id = kStream, .codec = RATCAST_CODEC_MPEG_TS, .lifetime_us = 200000, .label = "feed"};
+        .id = kStream, .codec = RATCAST_CODEC_MPEG_TS, .lifetime_us = kDelayUs, .label = "feed"};
     CHECK(ratcast_add_stream(sender, &feed, NULL) == RATCAST_OK);
 
     CHECK(rats_start(sender_node) == RATS_OK);

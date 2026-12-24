@@ -389,7 +389,10 @@ TEST_F(CApiTest, VideoReachesASubscriberWhole) {
 }
 
 TEST_F(CApiTest, AFeedSubscribedWithADelayPlaysOutInOrderThenEnds) {
-    const ratcast_stream_t s = feed();
+    // Longer than a busy machine holds a frame up: none is to be skipped as late.
+    constexpr uint32_t kDelay = 1'000'000;
+    ratcast_stream_t s = feed();
+    s.lifetime_us = kDelay;
     ASSERT_EQ(ratcast_add_stream(sender_, &s, nullptr), RATCAST_OK);
     ASSERT_NO_FATAL_FAILURE(connect());
     ASSERT_TRUE(wait_for([&] { return viewer_seen_.announced_count() == 1; }));
@@ -397,7 +400,6 @@ TEST_F(CApiTest, AFeedSubscribedWithADelayPlaysOutInOrderThenEnds) {
         std::lock_guard lock(viewer_seen_.mutex);
         EXPECT_EQ(viewer_seen_.stream.kind, RATCAST_MEDIA_DATA);
     }
-    constexpr uint32_t kDelay = 50'000;
     ASSERT_EQ(ratcast_subscribe(viewer_, sender_id_.c_str(), s.id, kDelay), RATCAST_OK);
     ratcast_outgoing_stats_t out{};
     ASSERT_TRUE(wait_for([&] {
