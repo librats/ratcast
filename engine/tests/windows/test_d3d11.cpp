@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <vector>
@@ -181,6 +182,36 @@ TEST_F(D3D11Test, TheGpuConvertsInTheCpusColours) {
         // Rounding, and a filter at the blocks' edges: a level or two.
         EXPECT_TRUE(same_samples(*gpu, *cpu, 3))
             << "matrix " << int(color_space.matrix) << ", range " << int(color_space.range);
+    }
+}
+
+TEST(Nv12ConverterTest, APictureNeverDrawnIsToldFromABlackOne) {
+    MutableVideoFrame never = MutableVideoFrame::allocate(PixelFormat::NV12, 64, 32);
+    for (size_t i = 0; i < 2; ++i) {
+        for (size_t y = 0; y < plane_rows(PixelFormat::NV12, i, 32); ++y)
+            std::fill_n(never.plane(i).data + y * never.plane(i).stride, 64, uint8_t{0});
+    }
+    EXPECT_FALSE(d3d11::is_drawn(std::move(never).freeze(Timestamp{})));
+
+    // The darkest and the least of each chroma there are, at either range.
+    for (const std::array<uint8_t, 3> bgr :
+         {std::array<uint8_t, 3>{0, 0, 0}, {0, 255, 0}, {0, 255, 255}, {255, 255, 0}}) {
+        MutableVideoFrame colour = MutableVideoFrame::allocate(PixelFormat::BGRA, 64, 32);
+        for (size_t y = 0; y < 32; ++y) {
+            uint8_t* row = colour.plane(0).data + y * colour.plane(0).stride;
+            for (size_t x = 0; x < 64; ++x) {
+                std::copy(bgr.begin(), bgr.end(), row + x * 4);
+                row[x * 4 + 3] = 255;
+            }
+        }
+        const VideoFrame bgra = std::move(colour).freeze(Timestamp{});
+        for (const ColorRange range : {ColorRange::Limited, ColorRange::Full}) {
+            const Result<VideoFrame> nv12 =
+                convert_frame(bgra, PixelFormat::NV12, {ColorMatrix::BT709, range});
+            ASSERT_TRUE(nv12);
+            EXPECT_TRUE(d3d11::is_drawn(*nv12))
+                << int(bgr[0]) << "," << int(bgr[1]) << "," << int(bgr[2]);
+        }
     }
 }
 

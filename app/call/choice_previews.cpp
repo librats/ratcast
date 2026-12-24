@@ -3,7 +3,29 @@
 #include <algorithm>
 #include <utility>
 
+#include "ratcast/engine/video_convert.h"
+
 namespace ratcast::app {
+namespace {
+
+/// The most lines one is shown at.
+constexpr uint32_t kLines = 360;
+
+/// `picture` in memory, no larger than it is shown: a source that could not
+/// make its own small (no GPU to do it, a virtual machine's) hands them out
+/// as large as the screen.
+Result<VideoFrame> made_small(FrameScaler& scaler, const VideoFrame& picture) {
+    const PictureSize size = fit_lines(picture.width(), picture.height(), kLines);
+    if (size != PictureSize{picture.width(), picture.height()}) {
+        const Result<VideoFrame> small = scaler.scale(picture, size.width, size.height);
+        if (small && small->empty()) return small;
+        if (small) return download_frame(*small);
+    }
+    // Read out here, not on the window's render thread for every one shown.
+    return download_frame(picture);
+}
+
+}  // namespace
 
 ChoicePreviews::ChoicePreviews(std::vector<Open> choices) {
     choices_.reserve(choices.size());
@@ -55,10 +77,9 @@ void ChoicePreviews::run(const std::stop_token& stop) {
         Result<std::unique_ptr<VideoSource>> source = choice.open();
         if (source) {
             const Result<void> started = (*source)->start(
-                [sink](VideoFrame picture) {
-                    // Read out here, small as it is, not on the window's
-                    // render thread for every one shown.
-                    if (Result<VideoFrame> read = download_frame(picture)) sink(std::move(*read));
+                [sink, scaler = std::make_shared<FrameScaler>()](const VideoFrame& picture) {
+                    Result<VideoFrame> small = made_small(*scaler, picture);
+                    if (small && !small->empty()) sink(std::move(*small));
                 },
                 [this, &choice](Result<void>) {
                     {

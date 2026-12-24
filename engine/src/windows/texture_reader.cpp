@@ -40,7 +40,8 @@ Result<std::optional<VideoFrame>> TextureReader::read(ID3D11Texture2D& texture, 
             converter_->convert(texture, width, height, out.width, out.height, captured);
         if (picture && picture->empty()) return std::optional<VideoFrame>{};  // dropped
         if (picture) return std::optional<VideoFrame>{std::move(*picture)};
-        // A size its video processor will not take, say: through memory from
+        // A size its video processor will not take, say, or a driver that
+        // draws nothing: through memory from
         // now on, which says so if the GPU itself has gone.
         LOG_WARN("engine", "screen capture: the GPU stopped converting pictures, at "
                                << width << "x" << height);

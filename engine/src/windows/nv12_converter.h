@@ -25,6 +25,11 @@
 
 namespace ratcast::d3d11 {
 
+/// Whether `picture`, NV12 in memory, was drawn at all: chroma of nothing but
+/// zeros is no colour RGB has — black's is 128 — but memory never written,
+/// which shows as dark green.
+bool is_drawn(const VideoFrame& picture) noexcept;
+
 class Nv12Converter {
 public:
     /// Pictures alive at once, at most: one with the source, one waiting to
@@ -44,7 +49,9 @@ public:
     /// The top-left `width` x `height` of slice `slice` of `in`, a texture of
     /// the input format, as an NV12 picture of `out_width` x `out_height` —
     /// all even; made smaller where they are less — captured at `captured`;
-    /// an empty frame when every picture of the pool is still held.
+    /// an empty frame when every picture of the pool is still held. The first
+    /// is read back: some drivers (a virtual machine's) say it is drawn and
+    /// draw nothing, which fails with Unsupported.
     Result<VideoFrame> convert(ID3D11Texture2D& in, uint32_t width, uint32_t height,
                                uint32_t out_width, uint32_t out_height, Timestamp captured,
                                uint32_t slice = 0);

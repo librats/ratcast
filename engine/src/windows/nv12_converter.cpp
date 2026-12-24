@@ -1,5 +1,6 @@
 #include "windows/nv12_converter.h"
 
+#include <algorithm>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -73,6 +74,17 @@ D3D11_VIDEO_PROCESSOR_COLOR_SPACE legacy_color_space(ColorSpace color_space) {
 
 }  // namespace
 
+bool is_drawn(const VideoFrame& picture) noexcept {
+    const VideoFrame::Plane& chroma = picture.plane(1);
+    const size_t row_bytes = plane_row_bytes(PixelFormat::NV12, 1, picture.width());
+    for (size_t y = 0; y < plane_rows(PixelFormat::NV12, 1, picture.height()); ++y) {
+        const uint8_t* row = chroma.data + y * chroma.stride;
+        if (std::any_of(row, row + row_bytes, [](uint8_t sample) { return sample != 0; }))
+            return true;
+    }
+    return false;
+}
+
 struct Nv12Converter::State {
     std::shared_ptr<Device> device;
     ComPtr<ID3D11VideoDevice> video_device;
@@ -80,6 +92,7 @@ struct Nv12Converter::State {
     ColorSpace color_space;
     /// What it reads: BGRA, or NV12 in `color_space` (made smaller only).
     DXGI_FORMAT input_format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    bool proven = false;  ///< a picture of its was seen to be drawn
 
     // For the current sizes, in and out.
     uint32_t width = 0;
@@ -280,10 +293,20 @@ Result<VideoFrame> Nv12Converter::convert(ID3D11Texture2D& in, uint32_t width, u
     if (FAILED(result)) return fail(win::errc_of(result));
     state.device->context()->Flush();  // under way while the picture goes to its encoder
     ComPtr<ID3D11Texture2D> texture = slot->texture;
-    return VideoFrame(
+    VideoFrame picture(
         PixelFormat::NV12, out_width, out_height,
         std::make_shared<Picture>(state.device, std::move(texture), 0, std::move(slot)), captured,
         state.color_space);
+    if (!state.proven) {
+        const Result<VideoFrame> read = download_frame(picture);
+        if (!read) return fail(read.error());
+        if (!is_drawn(*read)) {
+            LOG_WARN("engine", "the GPU's video processor says it draws, and draws nothing");
+            return fail(Errc::Unsupported);
+        }
+        state.proven = true;
+    }
+    return picture;
 }
 
 }  // namespace ratcast::d3d11

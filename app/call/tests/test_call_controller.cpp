@@ -41,6 +41,7 @@
 #include "ratcast/client/rats_url.h"
 #include "ratcast/engine/pattern_source.h"
 #include "ratcast/engine/tone_source.h"
+#include "ratcast/engine/video_convert.h"
 #include "ratcast/engine/virtual_output.h"
 #include "udp_path.h"
 
@@ -1531,7 +1532,8 @@ TEST_F(CallControllerTest, ScreensAreChosenHereWhereTheDesktopHasNoDialog) {
 // What each offered shows goes to the view it is given, captured only while it
 // is; every capture let go once there is an answer.
 TEST_F(CallControllerTest, WhatIsOfferedIsShownWhileInSight) {
-    /// A source counted while it goes; `endless`, or over after one picture.
+    /// A source counted while it goes; `endless`, or over after one picture,
+    /// as large as a screen where nothing makes it small.
     class Counted final : public VideoSource {
     public:
         Counted(std::atomic<int>& going, bool endless) : going_(going), endless_(endless) {}
@@ -1540,7 +1542,8 @@ TEST_F(CallControllerTest, WhatIsOfferedIsShownWhileInSight) {
             ++going_;
             thread_ = std::jthread(
                 [this, sink = std::move(sink), ended = std::move(ended)](std::stop_token stop) {
-                    const PatternConfig pattern{PixelFormat::NV12, 320, 180, 30, 1};
+                    const PatternConfig pattern{PixelFormat::NV12, endless_ ? 320u : 1280u,
+                                                endless_ ? 180u : 720u, 30, 1};
                     for (uint64_t i = 0; !stop.stop_requested(); ++i) {
                         sink(draw_pattern(pattern, i, SteadyClock::instance().now()));
                         if (!endless_) return ended({});
@@ -1603,10 +1606,11 @@ TEST_F(CallControllerTest, WhatIsOfferedIsShownWhileInSight) {
     std::array<VideoView, 4> views;
     for (int i = 0; i < 4; ++i) ann_.showChoice(i, &views[size_t(i)]);
     ann_.showChoice(9, &views[0]);  // not there: nothing
-    ASSERT_TRUE(wait_for([&] {
-        return views[0].pictureSize() == QSize(320, 180) &&
-               views[1].pictureSize() == QSize(320, 180);
-    }));
+    ASSERT_TRUE(wait_for(
+        [&] { return !views[0].pictureSize().isEmpty() && !views[1].pictureSize().isEmpty(); }));
+    EXPECT_EQ(views[0].pictureSize(), QSize(320, 180));
+    const bool scales = FrameScaler().scale(draw_pattern({}, 0, {}), 64, 36).has_value();
+    EXPECT_EQ(views[1].pictureSize(), scales ? QSize(640, 360) : QSize(1280, 720));
     EXPECT_EQ(endless, 1);
     EXPECT_TRUE(wait_for([&] { return single == 0; })) << "over, and let go";
     EXPECT_EQ(singles_opened, 1);
