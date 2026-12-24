@@ -7,6 +7,9 @@ cmake-build-*/
 CMakeUserPresets.json
 compile_commands.json
 .cache/
+analyze*/
+promo/
+reference/
 
 # IDEs
 .vscode/
