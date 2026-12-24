@@ -12,13 +12,6 @@
 #include <algorithm>
 
 namespace ratcast::app {
-namespace {
-
-/// The most a snapshot is shown at, twice over for a dense screen.
-constexpr int kSnapshotWidth = 640;
-constexpr int kSnapshotHeight = 360;
-
-}  // namespace
 
 Result<SharedFile> share_file(const QString& path, const std::atomic<bool>* stop) {
     const QFileInfo info(path);
@@ -72,22 +65,6 @@ QString preview_url(const std::vector<uint8_t>& preview) {
     const QByteArray bytes(reinterpret_cast<const char*>(preview.data()),
                            qsizetype(preview.size()));
     return QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64());
-}
-
-QString snapshot_url(const VideoFrame& picture) {
-    if (picture.empty() || picture.gpu() || picture.format() != PixelFormat::BGRA) return {};
-    const QImage whole(picture.plane(0).data, int(picture.width()), int(picture.height()),
-                       qsizetype(picture.plane(0).stride), QImage::Format_RGB32);
-    const QSize most(kSnapshotWidth, kSnapshotHeight);
-    // Made smaller only: a small window stays as it is.
-    const QImage small = whole.width() <= most.width() && whole.height() <= most.height()
-                             ? whole
-                             : whole.scaled(most, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    QByteArray bytes;
-    QBuffer buffer(&bytes);
-    buffer.open(QIODevice::WriteOnly);
-    if (!small.save(&buffer, "JPG", 85)) return {};
-    return preview_url({bytes.begin(), bytes.end()});
 }
 
 QString save_pasted(const QImage& image, const QString& folder) {

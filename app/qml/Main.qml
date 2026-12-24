@@ -837,8 +837,8 @@ ApplicationWindow {
     // The screens or the windows to share among, where the desktop has no
     // dialog of its own (X11) and on Windows: screens laid out as they stand
     // on the desktop, the main one chosen until another is; windows listed by
-    // title, the top one first and chosen. Each with a picture of what it
-    // shows where the system gives one (Windows), the windows then as tiles.
+    // title, the top one first and chosen. Each with what it shows, as it
+    // moves, where the system gives that (Windows), the windows then as tiles.
     // A double click shares at once. Closed, the share is off.
     Dialog {
         id: screenChooser
@@ -889,7 +889,7 @@ ApplicationWindow {
                 visible: !screenChooser.windows
 
                 Repeater {
-                    model: screenChooser.screens
+                    model: screenChooser.windows ? [] : screenChooser.screens
 
                     AbstractButton {
                         id: screen
@@ -897,7 +897,7 @@ ApplicationWindow {
                         required property var modelData
                         required property int index
                         readonly property bool chosen: index === screenChooser.chosen
-                        readonly property bool seen: shown.status === Image.Ready
+                        readonly property bool seen: shown.pictureSize.width > 0
 
                         // Centred, a little gap between screens side by side.
                         x: (desktop.width - screenChooser.extentWidth * desktop.zoom) / 2
@@ -924,14 +924,13 @@ ApplicationWindow {
                                                                       screen.hovered ? 0.12 : 0.06)
 
                             // What is on it, its name on a band over that.
-                            Image {
+                            VideoView {
                                 id: shown
                                 anchors.fill: parent
                                 anchors.margins: 2
-                                source: call.screenPreviews[screen.index] ?? ""
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: true
                                 opacity: screen.chosen || screen.hovered ? 1 : 0.75
+                                Component.onCompleted: call.showChoice(screen.index, shown)
+                                Component.onDestruction: call.showChoice(screen.index, null)
                             }
                             Rectangle {
                                 anchors.left: parent.left
@@ -1007,6 +1006,7 @@ ApplicationWindow {
                 model: screenChooser.tiles ? screenChooser.screens : []
                 cellWidth: Math.floor(width / columns)
                 cellHeight: Math.round((cellWidth - 24) * 9 / 16) + 64
+                cacheBuffer: 0  // a tile out of sight is a capture for nothing
                 clip: true
                 focus: visible
                 currentIndex: screenChooser.chosen
@@ -1066,15 +1066,13 @@ ApplicationWindow {
                                     anchors.centerIn: parent
                                     glyph: "app-window"
                                     color: tile.chosen ? Material.accent : Material.foreground
-                                    visible: picture.status !== Image.Ready
+                                    visible: picture.pictureSize.width <= 0
                                 }
-                                Image {
+                                VideoView {
                                     id: picture
                                     anchors.fill: parent
-                                    source: call.screenPreviews[tile.index] ?? ""
-                                    fillMode: Image.PreserveAspectFit
-                                    asynchronous: true
-                                    mipmap: true
+                                    Component.onCompleted: call.showChoice(tile.index, picture)
+                                    Component.onDestruction: call.showChoice(tile.index, null)
                                 }
                             }
                             Label {

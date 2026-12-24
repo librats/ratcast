@@ -907,7 +907,9 @@ void CallController::share(bool window, bool sound) {
                         const std::vector<ScreenChoice>& choices,
                         std::stop_token cancel) -> std::optional<size_t> {
         QVariantList offered;
+        std::vector<ChoicePreviews::Open> shown;
         for (const ScreenChoice& choice : choices) {
+            shown.push_back(choice.preview);
             offered.push_back(QVariantMap{
                 {QStringLiteral("name"), QString::fromStdString(choice.name)},
                 {QStringLiteral("window"), choice.window},
@@ -917,40 +919,26 @@ void CallController::share(bool window, bool sound) {
                 {QStringLiteral("width"), choice.width},
                 {QStringLiteral("height"), choice.height},
                 {QStringLiteral("primary"), choice.primary},
-                {QStringLiteral("pictured"), bool(choice.snapshot)},
+                {QStringLiteral("pictured"), bool(choice.preview)},
             });
         }
+        const auto previews = std::make_shared<ChoicePreviews>(std::move(shown));
         QMetaObject::invokeMethod(
             this,
-            [this, generation, offered, answer] {
+            [this, generation, offered, answer, previews] {
                 if (generation != generation_ || !choosing_) return;
                 std::unique_lock lock(answer->mutex);
                 if (answer->answer) return;  // called off meanwhile
                 lock.unlock();
-                set_screen_choices(offered);
+                set_screen_choices(offered, previews);
             },
             Qt::QueuedConnection);
-        // Their pictures one after another as they are made, the dialog open
-        // meanwhile; called off, and waited for, once there is an answer.
-        const std::jthread pictures([&](std::stop_token enough) {
-            for (size_t i = 0; i < choices.size() && !enough.stop_requested(); ++i) {
-                if (!choices[i].snapshot) continue;
-                const Result<VideoFrame> picture = choices[i].snapshot(enough);
-                if (!picture) continue;
-                QMetaObject::invokeMethod(
-                    this,
-                    [this, answer, i, url = snapshot_url(*picture)] {
-                        if (answer != screen_answer_ || qsizetype(i) >= screen_previews_.size())
-                            return;  // answered meanwhile
-                        screen_previews_[qsizetype(i)] = url;
-                        Q_EMIT screenPreviewsChanged();
-                    },
-                    Qt::QueuedConnection);
-            }
-        });
         std::unique_lock lock(answer->mutex);
         answer->answered.wait(lock, cancel, [&] { return answer->answer.has_value(); });
-        return answer->answer.value_or(std::nullopt);
+        const std::optional<size_t> chosen = answer->answer.value_or(std::nullopt);
+        lock.unlock();
+        previews->close();  // here, not on the GUI thread: it waits for them
+        return chosen;
     };
     set_choosing(true);
     // The desktop's dialog waits on the user: off the GUI thread. The last
@@ -1082,6 +1070,11 @@ void CallController::chooseScreen(int index) {
     }
     screen_answer_->answered.notify_all();
     set_screen_choices({});
+}
+
+void CallController::showChoice(int index, VideoView* view) {
+    if (!choice_previews_ || index < 0) return;
+    choice_previews_->show(size_t(index), view ? view->sink() : VideoView::Sink{});
 }
 
 void CallController::stopSharing() {
@@ -1945,11 +1938,10 @@ void CallController::set_choosing(bool choosing) {
     Q_EMIT choosingChanged();
 }
 
-void CallController::set_screen_choices(QVariantList choices) {
+void CallController::set_screen_choices(QVariantList choices,
+                                        std::shared_ptr<ChoicePreviews> previews) {
     if (choices.isEmpty() && screen_choices_.isEmpty()) return;
-    // The previews first: whoever hears of the choices finds one for each.
-    screen_previews_ = QStringList(choices.size());
-    Q_EMIT screenPreviewsChanged();
+    choice_previews_ = std::move(previews);
     screen_choices_ = std::move(choices);
     Q_EMIT screenChoicesChanged();
 }

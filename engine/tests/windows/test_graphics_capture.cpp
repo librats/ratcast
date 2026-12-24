@@ -165,9 +165,9 @@ public:
         return wait_for([](const VideoFrame&) { return true; });
     }
 
-    std::optional<Result<void>> wait_for_end() {
+    std::optional<Result<void>> wait_for_end(std::chrono::milliseconds patience = kPatience) {
         std::unique_lock lock(mutex_);
-        changed_.wait_for(lock, kPatience, [&] { return outcome_.has_value(); });
+        changed_.wait_for(lock, patience, [&] { return outcome_.has_value(); });
         return outcome_;
     }
 
@@ -477,35 +477,34 @@ TEST_F(GraphicsCaptureTest, TheWindowsAreOfferedAloneLessThisProcesssOwn) {
     EXPECT_TRUE(std::ranges::all_of(offered, &ScreenChoice::window));
 }
 
-TEST_F(GraphicsCaptureTest, AScreenAndAWindowGiveASnapshotOfThemselves) {
-    TestWindow window(RGB(30, 170, 80));
+TEST_F(GraphicsCaptureTest, AScreenAndAWindowArePreviewedSmallAsTheyMove) {
+    TestWindow window(RGB(30, 170, 80), true);
     const ScreenChoice choice = wgc::describe(window.get());
-    ASSERT_TRUE(choice.snapshot);
-    const Result<VideoFrame> picture = choice.snapshot({});
-    ASSERT_TRUE(picture);
-    EXPECT_EQ(picture->format(), PixelFormat::BGRA);
-    EXPECT_FALSE(picture->gpu());
-    EXPECT_NEAR(int(picture->width()), int(choice.width), 16);
-    EXPECT_NEAR(int(picture->height()), int(choice.height), 16);
-    EXPECT_NEAR(middle(*picture)[1], 170, 2);
-
     const ScreenChoice screen = wgc::describe(wgc::list_monitors().front());
-    ASSERT_TRUE(screen.snapshot);
-    const Result<VideoFrame> shown = screen.snapshot({});
-    ASSERT_TRUE(shown);
-    EXPECT_EQ(shown->width(), screen.width);
-    EXPECT_EQ(shown->height(), screen.height);
+    for (const ScreenChoice* offered : {&choice, &screen}) {
+        ASSERT_TRUE(offered->preview);
+        Result<std::unique_ptr<VideoSource>> preview = offered->preview();
+        ASSERT_TRUE(preview);
+        Seen seen;
+        ASSERT_TRUE((*preview)->start(seen.sink(), seen.ended()));
+        const std::optional<VideoFrame> picture = seen.wait_for_any();
+        ASSERT_TRUE(picture);
+        EXPECT_EQ(picture->format(), PixelFormat::NV12);
+        // Where the GPU makes them: in memory they come as large as they are.
+        if (picture->gpu()) EXPECT_LE(picture->height(), 360u);
+        if (offered == &choice && !seen.wait_for_end(0s)) {  // Windows 11: they go on
+            std::this_thread::sleep_for(1s);
+            EXPECT_GE(seen.count(), 4u);
+            EXPECT_LE(seen.count(), 14u) << "a few a second";
+        }
+        (*preview)->stop();
+    }
 
-    std::stop_source stop;
-    stop.request_stop();
-    const Result<VideoFrame> called_off = choice.snapshot(stop.get_token());
-    ASSERT_FALSE(called_off);
-    EXPECT_EQ(called_off.error(), Errc::Cancelled);
     window.close();
     const auto closed = std::chrono::steady_clock::now() + kPatience;
     while (IsWindow(window.get()) && std::chrono::steady_clock::now() < closed)
         std::this_thread::sleep_for(5ms);
-    const Result<VideoFrame> gone = choice.snapshot({});
+    const Result<std::unique_ptr<VideoSource>> gone = choice.preview();
     ASSERT_FALSE(gone);
     EXPECT_EQ(gone.error(), Errc::Unavailable);
 }
@@ -518,7 +517,6 @@ TEST_F(GraphicsCaptureTest, AMinimisedWindowIsOfferedAndSendsPicturesOnceItIsBac
     EXPECT_EQ(std::ranges::count(wgc::list_windows(0), window.get()), 1);
     const ScreenChoice choice = wgc::describe(window.get());
     EXPECT_GE(int(choice.width), size.cx) << "its size once back";
-    EXPECT_FALSE(choice.snapshot({})) << "nothing to see of it";
 
     auto source = capture(window.get(), {.format = PixelFormat::BGRA});
     ASSERT_TRUE(source);

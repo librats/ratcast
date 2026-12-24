@@ -24,6 +24,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -1448,69 +1449,102 @@ TEST_F(CallControllerTest, ScreensAreChosenHereWhereTheDesktopHasNoDialog) {
     EXPECT_TRUE(ann_.screenChoices().isEmpty());
 }
 
-// Each offered with a picture of what it shows, there once it is made; an
-// answer does not wait for those still being made.
-TEST_F(CallControllerTest, WhatIsOfferedIsShownAsItsPictureComes) {
-    std::atomic<bool> called_off = false;
+// What each offered shows goes to the view it is given, captured only while it
+// is; every capture let go once there is an answer.
+TEST_F(CallControllerTest, WhatIsOfferedIsShownWhileInSight) {
+    /// A source counted while it goes; `endless`, or over after one picture.
+    class Counted final : public VideoSource {
+    public:
+        Counted(std::atomic<int>& going, bool endless) : going_(going), endless_(endless) {}
+        ~Counted() override { stop(); }
+        Result<void> start(Sink sink, EndHandler ended) override {
+            ++going_;
+            thread_ = std::jthread(
+                [this, sink = std::move(sink), ended = std::move(ended)](std::stop_token stop) {
+                    const PatternConfig pattern{PixelFormat::NV12, 320, 180, 30, 1};
+                    for (uint64_t i = 0; !stop.stop_requested(); ++i) {
+                        sink(draw_pattern(pattern, i, SteadyClock::instance().now()));
+                        if (!endless_) return ended({});
+                        std::this_thread::sleep_for(5ms);
+                    }
+                });
+            return {};
+        }
+        void stop() override {
+            if (!thread_.joinable()) return;
+            thread_.request_stop();
+            thread_.join();
+            --going_;
+        }
+
+    private:
+        std::atomic<int>& going_;
+        const bool endless_;
+        std::jthread thread_;
+    };
+    std::atomic<int> endless = 0;
+    std::atomic<int> single = 0;
+    std::atomic<int> singles_opened = 0;
+    std::atomic<int> left_going = -1;
     CallController::Environment pictured = environment();
-    pictured.open_share = [&called_off, open = pictured.open_share](
+    pictured.open_share = [&, open = pictured.open_share](
                               const ScreenShareConfig& config,
                               std::stop_token cancel) -> Result<ScreenShareSources> {
+        using Preview = Result<std::unique_ptr<VideoSource>>;
         const std::vector<ScreenChoice> windows = {
-            {.name = "minimised",
+            {.name = "moving",
              .window = true,
-             .snapshot = [](std::stop_token) -> Result<VideoFrame> {
-                 return fail(Errc::Unavailable);
+             .preview = [&]() -> Preview {
+                 return std::unique_ptr<VideoSource>(std::make_unique<Counted>(endless, true));
              }},
-            {.name = "red",
+            {.name = "one picture",
              .window = true,
-             .snapshot = [](std::stop_token) -> Result<VideoFrame> {
-                 MutableVideoFrame red = MutableVideoFrame::allocate(PixelFormat::BGRA, 1280, 960);
-                 for (uint32_t y = 0; y < red.height(); ++y) {
-                     uint8_t* row = red.plane(0).data + y * red.plane(0).stride;
-                     for (uint32_t x = 0; x < red.width(); ++x) {
-                         row[x * 4] = row[x * 4 + 1] = row[x * 4 + 3] = 0;
-                         row[x * 4 + 2] = 255;
-                     }
-                 }
-                 return std::move(red).freeze({});
+             .preview = [&]() -> Preview {
+                 ++singles_opened;
+                 return std::unique_ptr<VideoSource>(std::make_unique<Counted>(single, false));
              }},
-            {.name = "slow",
+            {.name = "gone",
              .window = true,
-             .snapshot = [&called_off](std::stop_token stop) -> Result<VideoFrame> {
-                 while (!stop.stop_requested()) std::this_thread::sleep_for(1ms);
-                 called_off = true;
-                 return fail(Errc::Cancelled);
-             }},
+             .preview = []() -> Preview { return fail(Errc::Unavailable); }},
             {.name = "none", .window = true},
         };
-        if (!config.choose(windows, cancel)) return fail(Errc::Cancelled);
+        const std::optional<size_t> chosen = config.choose(windows, cancel);
+        left_going = endless + single;
+        if (!chosen) return fail(Errc::Cancelled);
         return open(config, cancel);
     };
     ann_.setEnvironment(pictured);
     make_room();
     ann_.share(true, false);
     ASSERT_TRUE(wait_for([&] { return ann_.screenChoices().size() == 4; }));
-    ASSERT_EQ(ann_.screenPreviews().size(), 4);
-    EXPECT_TRUE(ann_.screenChoices()[2].toMap()["pictured"].toBool());
+    EXPECT_TRUE(ann_.screenChoices()[0].toMap()["pictured"].toBool());
     EXPECT_FALSE(ann_.screenChoices()[3].toMap()["pictured"].toBool());
-    ASSERT_TRUE(wait_for([&] { return !ann_.screenPreviews()[1].isEmpty(); }));
-    EXPECT_TRUE(ann_.screenPreviews()[0].isEmpty());
-    EXPECT_TRUE(ann_.screenPreviews()[2].isEmpty());
+    EXPECT_EQ(endless, 0) << "none in sight yet";
 
-    const QString url = ann_.screenPreviews()[1];
-    const QString head = QStringLiteral("data:image/jpeg;base64,");
-    ASSERT_TRUE(url.startsWith(head));
-    const QImage image =
-        QImage::fromData(QByteArray::fromBase64(url.mid(head.size()).toLatin1()), "JPG");
-    EXPECT_EQ(image.size(), QSize(480, 360)) << "small, in its own shape";
-    EXPECT_GT(qRed(image.pixel(240, 180)), 240);
-    EXPECT_LT(qBlue(image.pixel(240, 180)), 15);
+    std::array<VideoView, 4> views;
+    for (int i = 0; i < 4; ++i) ann_.showChoice(i, &views[size_t(i)]);
+    ann_.showChoice(9, &views[0]);  // not there: nothing
+    ASSERT_TRUE(wait_for([&] {
+        return views[0].pictureSize() == QSize(320, 180) &&
+               views[1].pictureSize() == QSize(320, 180);
+    }));
+    EXPECT_EQ(endless, 1);
+    EXPECT_TRUE(wait_for([&] { return single == 0; })) << "over, and let go";
+    EXPECT_EQ(singles_opened, 1);
+    EXPECT_FALSE(views[1].pictureSize().isEmpty()) << "its picture stays";
+    EXPECT_TRUE(views[2].pictureSize().isEmpty());
 
-    ann_.chooseScreen(1);
-    EXPECT_TRUE(ann_.screenPreviews().isEmpty());
+    // Scrolled out of sight and back.
+    ann_.showChoice(0, nullptr);
+    EXPECT_TRUE(wait_for([&] { return endless == 0; }));
+    views[0].clear();
+    ann_.showChoice(0, &views[0]);
+    EXPECT_TRUE(wait_for([&] { return !views[0].pictureSize().isEmpty(); }));
+
+    ann_.chooseScreen(0);
+    ann_.showChoice(0, &views[0]);  // answered: nothing
     ASSERT_TRUE(wait_for([&] { return ann_.sharing(); }));
-    EXPECT_TRUE(called_off);
+    EXPECT_EQ(left_going, 0) << "let go before what was chosen is opened";
 }
 
 TEST_F(CallControllerTest, WindowsAreChosenHereByTitleAndProgram) {

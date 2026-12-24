@@ -83,6 +83,7 @@
 #include <vector>
 
 #include "chat_model.h"
+#include "choice_previews.h"
 #include "members_model.h"
 #include "people_controller.h"
 #include "ratcast/client/call.h"
@@ -195,13 +196,9 @@ class CallController : public QObject {
     /// While choosing, where the desktop has no dialog of its own (X11) and on
     /// Windows, in place of it: the screens or the windows to choose among, a
     /// map each — name (a window's title), window, program (a window's), x, y,
-    /// width, height, primary, pictured (a picture of it is to come in
-    /// screenPreviews) —, answered by chooseScreen(); empty otherwise.
+    /// width, height, primary, pictured (what it shows can be seen:
+    /// showChoice()) —, answered by chooseScreen(); empty otherwise.
     Q_PROPERTY(QVariantList screenChoices READ screenChoices NOTIFY screenChoicesChanged)
-    /// What each of screenChoices shows, small, as a URL for an Image: "" until
-    /// its picture is there, or if none comes (a window minimised). Kept in
-    /// memory only, and no longer than the choice is open.
-    Q_PROPERTY(QStringList screenPreviews READ screenPreviews NOTIFY screenPreviewsChanged)
     /// How a share is sent: "auto" — at as many lines as the path and the
     /// computer carry, up to the screen's (SizeAdapter) —, "original" — the
     /// screen's —, or at no more than "1440", "1080" or "720" lines. Kept
@@ -389,6 +386,11 @@ public:
     /// The one of screenChoices at `index` shared; -1 (or one not there):
     /// none, the choice called off as stopSharing() calls it off.
     Q_INVOKABLE void chooseScreen(int index);
+    /// What the one of screenChoices at `index` shows, small and as it moves,
+    /// into `view` until the choice is made; null: nowhere, for one no longer
+    /// in sight — each shown costs a capture of it. Nothing comes of a window
+    /// minimised until it is back, nor of one not `pictured`.
+    Q_INVOKABLE void showChoice(int index, ratcast::app::VideoView* view);
     /// Watch the share of the member of `id`; "": none.
     Q_INVOKABLE void watch(const QString& id);
     /// How loud the member of `id` is heard on this side alone: from 0
@@ -484,7 +486,6 @@ public:
     bool sharing() const { return sharing_; }
     bool choosing() const { return choosing_; }
     QVariantList screenChoices() const { return screen_choices_; }
-    QStringList screenPreviews() const { return screen_previews_; }
     QString shareSize() const { return share_size_; }
     void setShareSize(const QString& size);
     int shareFrameRate() const { return share_frame_rate_; }
@@ -533,7 +534,6 @@ Q_SIGNALS:
     void sharingChanged();
     void choosingChanged();
     void screenChoicesChanged();
-    void screenPreviewsChanged();
     void shareSizeChanged();
     void shareFrameRateChanged();
     void shareForChanged();
@@ -562,7 +562,7 @@ private:
     void set_notice(QString notice);
     void set_sharing(bool sharing);
     void set_choosing(bool choosing);
-    void set_screen_choices(QVariantList choices);
+    void set_screen_choices(QVariantList choices, std::shared_ptr<ChoicePreviews> previews = {});
     /// shareSize, shareFrameRate and shareFor as the settings keep
     /// them.
     void load_share_settings();
@@ -718,7 +718,7 @@ private:
     bool sharing_ = false;
     bool choosing_ = false;
     QVariantList screen_choices_;
-    QStringList screen_previews_;  ///< one for each of them
+    std::shared_ptr<ChoicePreviews> choice_previews_;  ///< what they show
     QString watching_;
     QVariantMap watched_;
     QTimer levels_;

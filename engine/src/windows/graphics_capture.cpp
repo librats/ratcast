@@ -20,6 +20,7 @@
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winver.h>
 
+#include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
@@ -28,7 +29,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -56,8 +56,9 @@ constexpr auto kPixels = directx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
 constexpr int32_t kFrames = 2;
 /// How often a window captured is looked at, to tell when it closes.
 constexpr DWORD kWatchPeriodMs = 200;
-/// How long a snapshot waits for its picture, which comes at once if at all.
-constexpr auto kSnapshotPatience = std::chrono::seconds(1);
+/// What a preview is made of: lines at most, and pictures a second.
+constexpr uint32_t kPreviewLines = 360;
+constexpr uint32_t kPreviewFrameRate = 10;
 
 std::wstring window_text(HWND window) {
     std::wstring text(size_t(GetWindowTextLengthW(window)) + 1, L'\0');
@@ -229,39 +230,6 @@ void place(ScreenChoice& choice, const RECT& bounds) {
     choice.height = uint32_t(std::max(bounds.bottom - bounds.top, 0L));
 }
 
-/// The first picture `opened` sends.
-Result<VideoFrame> first_picture(Result<std::unique_ptr<ScreenCapture>> opened,
-                                 const std::stop_token& stop) {
-    if (!opened) return fail(opened.error());
-    std::mutex mutex;
-    std::condition_variable_any changed;
-    VideoFrame first;
-    bool ended = false;
-    ScreenCapture& capture = **opened;
-    const Result<void> started = capture.start(
-        [&](VideoFrame picture) {
-            std::lock_guard lock(mutex);
-            if (first.empty()) first = std::move(picture);
-            changed.notify_all();
-        },
-        [&](Result<void>) {
-            std::lock_guard lock(mutex);
-            ended = true;
-            changed.notify_all();
-        });
-    if (!started) return fail(started.error());
-    {
-        std::unique_lock lock(mutex);
-        changed.wait_for(lock, stop, kSnapshotPatience, [&] { return !first.empty() || ended; });
-    }
-    capture.stop();  // nothing is called after it
-    if (stop.stop_requested()) return fail(Errc::Cancelled);
-    if (first.empty()) return fail(Errc::Unavailable);
-    return first;
-}
-
-ScreenCaptureOptions snapshot_options() { return {.cursor = false, .format = PixelFormat::BGRA}; }
-
 /// The one of `offered` the user chooses, one alone unasked.
 template <typename Handle>
 Result<Handle> ask(const std::vector<Handle>& offered, const ScreenCaptureOptions& options,
@@ -351,11 +319,12 @@ public:
     using EndHandler = VideoSource::EndHandler;
 
     Stream(capture::GraphicsCaptureItem item, HWND window, const ScreenCaptureOptions& options,
-           Clock& clock, std::shared_ptr<const std::atomic<uint32_t>> lines, Sink sink,
-           EndHandler ended)
+           bool one_picture, Clock& clock, std::shared_ptr<const std::atomic<uint32_t>> lines,
+           Sink sink, EndHandler ended)
         : item_(std::move(item)),
           window_(window),
           options_(options),
+          one_picture_(one_picture),
           clock_(clock),
           lines_(std::move(lines)),
           sink_(std::move(sink)),
@@ -491,7 +460,12 @@ private:
             if (ended_) ended_(fail(errc_of(error)));
             return;
         }
-        if (picture) sink_(std::move(*picture));
+        if (!picture) return;
+        sink_(std::move(*picture));
+        if (one_picture_) {
+            running_ = false;
+            if (ended_) ended_({});
+        }
     }
 
     void end(Result<void> outcome) {
@@ -509,6 +483,7 @@ private:
     const capture::GraphicsCaptureItem item_;
     const HWND window_;  ///< the window captured; none for a screen
     const ScreenCaptureOptions options_;
+    const bool one_picture_;  ///< ending after the first
     Clock& clock_;
     const std::shared_ptr<const std::atomic<uint32_t>> lines_;  ///< GraphicsCapture's limit
     const Sink sink_;
@@ -531,19 +506,21 @@ private:
 class GraphicsCapture final : public ScreenCapture {
 public:
     GraphicsCapture(capture::GraphicsCaptureItem item, HWND window,
-                    const ScreenCaptureOptions& options, std::string token, Clock& clock)
+                    const ScreenCaptureOptions& options, std::string token, Clock& clock,
+                    bool one_picture = false)
         : item_(std::move(item)),
           window_(window),
           options_(options),
           token_(std::move(token)),
+          one_picture_(one_picture),
           clock_(clock) {}
     ~GraphicsCapture() override { stop(); }
 
     Result<void> start(Sink sink, EndHandler ended) override {
         std::lock_guard lock(mutex_);
         if (stream_) return fail(Errc::InvalidArgument);
-        auto stream = std::make_shared<Stream>(item_, window_, options_, clock_, lines_,
-                                               std::move(sink), std::move(ended));
+        auto stream = std::make_shared<Stream>(item_, window_, options_, one_picture_, clock_,
+                                               lines_, std::move(sink), std::move(ended));
         Result<void> opened = win::in_multithreaded_apartment([&] {
             Result<void> made = stream->open();
             if (!made) stream->close();
@@ -570,12 +547,38 @@ private:
     const HWND window_;
     const ScreenCaptureOptions options_;
     const std::string token_;
+    const bool one_picture_;
     Clock& clock_;
     std::mutex mutex_;  ///< serialises start() and stop()
     std::shared_ptr<Stream> stream_;
     const std::shared_ptr<std::atomic<uint32_t>> lines_ =
         std::make_shared<std::atomic<uint32_t>>(0);
 };
+
+/// Whether a capture goes without the yellow border (Windows 11).
+bool borderless() {
+    return winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+        L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired");
+}
+
+/// A preview of `subject`, a screen or a window (`window`, then): one picture
+/// where a border would stand around it for as long as it goes.
+template <typename Handle>
+Result<std::unique_ptr<VideoSource>> open_preview(Handle subject, HWND window) {
+    return win::in_multithreaded_apartment([&]() -> Result<std::unique_ptr<VideoSource>> {
+        try {
+            const ScreenCaptureOptions options{
+                .cursor = false, .gpu = true, .max_frame_rate = kPreviewFrameRate};
+            auto preview =
+                std::make_unique<GraphicsCapture>(item_for(subject), window, options, std::string(),
+                                                  SteadyClock::instance(), !borderless());
+            preview->limit_size(kPreviewLines);
+            return std::unique_ptr<VideoSource>(std::move(preview));
+        } catch (const winrt::hresult_error& error) {
+            return fail(errc_of(error));
+        }
+    });
+}
 
 Result<std::unique_ptr<ScreenCapture>> pick_here(const ScreenCaptureOptions& options,
                                                  const std::stop_token& stop, Clock& clock) {
@@ -670,11 +673,7 @@ ScreenChoice describe(HMONITOR monitor) {
     }
     place(choice, info.rcMonitor);
     choice.primary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
-    choice.snapshot = [monitor](std::stop_token stop) -> Result<VideoFrame> {
-        if (stop.stop_requested()) return fail(Errc::Cancelled);
-        return first_picture(capture_monitor(monitor, snapshot_options(), SteadyClock::instance()),
-                             stop);
-    };
+    choice.preview = [monitor] { return open_preview(monitor, nullptr); };
     return choice;
 }
 
@@ -685,12 +684,9 @@ ScreenChoice describe(HWND window) {
     const HWND app = FindWindowExW(window, nullptr, L"Windows.UI.Core.CoreWindow", nullptr);
     choice.program = utf8(program_name(program_path(process_of(app ? app : window))));
     place(choice, bounds_of(window));
-    choice.snapshot = [window](std::stop_token stop) -> Result<VideoFrame> {
-        if (stop.stop_requested()) return fail(Errc::Cancelled);
-        // Minimised, it would send nothing however long it is waited for.
-        if (!IsWindow(window) || IsIconic(window)) return fail(Errc::Unavailable);
-        return first_picture(capture_window(window, snapshot_options(), SteadyClock::instance()),
-                             stop);
+    choice.preview = [window]() -> Result<std::unique_ptr<VideoSource>> {
+        if (!IsWindow(window)) return fail(Errc::Unavailable);
+        return open_preview(window, window);
     };
     return choice;
 }

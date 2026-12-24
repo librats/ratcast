@@ -11,6 +11,8 @@ qt_add_library(ratcast_call STATIC
     call_controller.h
     chat_model.cpp
     chat_model.h
+    choice_previews.cpp
+    choice_previews.h
     members_model.cpp
     members_model.h
     people_controller.cpp
