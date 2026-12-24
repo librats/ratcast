@@ -349,6 +349,36 @@ TEST_F(GraphicsCaptureTest, StopsAndStartsAgain) {
     }
 }
 
+// Windows 10 tells of a frame holding the capture's Direct3D device, which a
+// capture that stops needs too: neither may wait for the other.
+TEST_F(GraphicsCaptureTest, StopsWhileTheWindowDrawsItself) {
+    TestWindow window(RGB(60, 60, 180), true);
+    for (int round = 0; round < 20; ++round) {
+        // Held by the thread stopping it: left behind, should it never stop.
+        std::shared_ptr<ScreenCapture> source = capture(window.get());
+        ASSERT_TRUE(source);
+        const auto pictures = std::make_shared<std::atomic<int>>(0);
+        // Taking its time, as one that makes them smaller does: the next
+        // picture is there by the time the capture is stopped.
+        const auto sink = [pictures](const VideoFrame&) {
+            ++*pictures;
+            std::this_thread::sleep_for(40ms);
+        };
+        ASSERT_TRUE(source->start(sink, {}));
+        const auto waited = std::chrono::steady_clock::now() + kPatience;
+        while (*pictures == 0 && std::chrono::steady_clock::now() < waited)
+            std::this_thread::sleep_for(1ms);
+        EXPECT_GT(*pictures, 0);
+        auto stopped = std::make_shared<std::promise<void>>();
+        std::future<void> stop = stopped->get_future();
+        std::thread([source, stopped] {
+            source->stop();
+            stopped->set_value();
+        }).detach();
+        ASSERT_EQ(stop.wait_for(kPatience), std::future_status::ready) << "round " << round;
+    }
+}
+
 // Made on one thread and started and stopped on a UI's, single-threaded, as
 // the app does with what the picker handed out: on Windows 10 the capture's
 // objects answer only in the apartment they were made in.

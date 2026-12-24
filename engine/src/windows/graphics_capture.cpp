@@ -5,10 +5,12 @@
 // thread that asks is in (a UI's is single-threaded): on Windows 10 an item
 // the picker hands out answers in no other (RPC_E_WRONG_THREAD).
 //
-// The frame pool is free-threaded: it hands frames out on the thread pool,
-// one at a time. Everything a frame needs lives in a Stream the handlers hold
-// only weakly, under its mutex, so that stop() — which closes the stream under
-// that mutex — waits out a frame being handled and none comes after it.
+// The frame pool is free-threaded: it tells of a frame on a thread of its own,
+// on Windows 10 with the Direct3D device it draws on locked all the while. A
+// handler that waited there for anything held by a thread using that device —
+// one stopping the capture, letting its textures go — would wait for ever,
+// and that thread with it. So the handlers set events and do nothing else: a
+// Stream takes its frames on a thread of its own, which close() waits for.
 
 #include "windows/graphics_capture.h"
 
@@ -33,6 +35,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -342,8 +345,9 @@ Errc errc_of(const winrt::hresult_error& error) {
     return win::errc_of(error.code());
 }
 
-/// One capture, from start() to stop().
-class Stream final : public std::enable_shared_from_this<Stream> {
+/// One capture, from start() to stop(): open() and close() from one thread at
+/// a time, everything between on the stream's own.
+class Stream final {
 public:
     using Sink = VideoSource::Sink;
     using EndHandler = VideoSource::EndHandler;
@@ -362,15 +366,7 @@ public:
           pacer_(options.max_frame_rate) {}
 
     Result<void> open() {
-        std::lock_guard lock(mutex_);
-        if (window_) {
-            // The item says when another process's window closes, but not
-            // this one's: the window is looked at a few times a second.
-            watch_ = CreateThreadpoolTimer(&Stream::on_watch, this, nullptr);
-            if (!watch_) return fail(Errc::Internal);
-            FILETIME due{};  // at once, then every period
-            SetThreadpoolTimer(watch_, &due, kWatchPeriodMs, 0);
-        }
+        if (!stop_ || !*arrived_ || !*closed_) return fail(Errc::Internal);
         try {
             device_ = make_device();
             reader_.emplace(device_.d3d, options_.format, options_.color_space, options_.gpu);
@@ -379,33 +375,26 @@ public:
                                                                             kFrames, size_);
             session_ = pool_.CreateCaptureSession(item_);
             configure();
-            const std::weak_ptr<Stream> self = weak_from_this();
-            arrived_ = pool_.FrameArrived(winrt::auto_revoke, [self](auto&&, auto&&) {
-                if (const std::shared_ptr<Stream> stream = self.lock()) stream->on_frame();
+            // The events theirs too: one may be running yet as it is revoked.
+            on_arrived_ = pool_.FrameArrived(
+                winrt::auto_revoke,
+                [arrived = arrived_](auto&&, auto&&) { SetEvent(arrived->get()); });
+            on_closed_ = item_.Closed(winrt::auto_revoke, [closed = closed_](auto&&, auto&&) {
+                SetEvent(closed->get());
             });
-            closed_ = item_.Closed(winrt::auto_revoke, [self](auto&&, auto&&) {
-                if (const std::shared_ptr<Stream> stream = self.lock()) stream->end(Result<void>{});
-            });
-            running_ = true;
             session_.StartCapture();
-            return {};
         } catch (const winrt::hresult_error& error) {
-            running_ = false;
             return fail(errc_of(error));
         }
+        thread_ = std::thread([this] { run(); });
+        return {};
     }
 
     void close() {
-        if (watch_) {  // before the lock, which a look at the window may be waiting for
-            SetThreadpoolTimer(watch_, nullptr, 0, 0);
-            WaitForThreadpoolTimerCallbacks(watch_, TRUE);
-            CloseThreadpoolTimer(watch_);
-            watch_ = nullptr;
-        }
-        std::lock_guard lock(mutex_);
-        running_ = false;
-        arrived_.revoke();
-        closed_.revoke();
+        SetEvent(stop_.get());
+        if (thread_.joinable()) thread_.join();
+        on_arrived_.revoke();
+        on_closed_.revoke();
         try {
             if (session_) session_.Close();
             if (pool_) pool_.Close();
@@ -450,13 +439,33 @@ private:
         }
     }
 
-    void on_frame() {
-        std::lock_guard lock(mutex_);
-        if (!running_) return;
+    /// The stream's thread, until close() or the capture's end.
+    void run() {
+        const HANDLE events[] = {stop_.get(), closed_->get(), arrived_->get()};
+        constexpr DWORD kStopped = WAIT_OBJECT_0;
+        constexpr DWORD kClosed = WAIT_OBJECT_0 + 1;
+        constexpr DWORD kArrived = WAIT_OBJECT_0 + 2;
+        for (;;) {
+            const DWORD woken = WaitForMultipleObjects(DWORD(std::size(events)), events, FALSE,
+                                                       window_ ? kWatchPeriodMs : INFINITE);
+            if (woken == kStopped) return;
+            // The item says when another process's window closes, but not
+            // this one's: the window is looked at a few times a second.
+            if (woken == kClosed || (window_ && !IsWindow(window_))) return end({});
+            if (woken == kArrived && !take_frame()) return;
+        }
+    }
+
+    /// The next frame, if there is one, to the sink; false once the capture
+    /// has ended.
+    bool take_frame() {
         std::optional<VideoFrame> picture;
         try {
             const capture::Direct3D11CaptureFrame frame = pool_.TryGetNextFrame();
-            if (!frame) return;
+            if (!frame) return true;
+            // Another may have come before this one was taken, both told of
+            // once: looked for again, unless stopped.
+            SetEvent(arrived_->get());
             const winrt::Windows::Graphics::SizeInt32 content = frame.ContentSize();
             if (content.Width > size_.Width || content.Height > size_.Height) {
                 // Grown past the frames the pool makes (past its screen),
@@ -468,7 +477,7 @@ private:
                 pool_.Recreate(device_.winrt, kPixels, kFrames, size_);
                 if (window_) RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
             }
-            if (!pacer_.admit(clock_.now())) return;
+            if (!pacer_.admit(clock_.now())) return true;
             // Stamped with when it is to be shown, which may be the coming
             // refresh: never later than now.
             const Timestamp captured =
@@ -486,28 +495,18 @@ private:
             picture = std::move(*read);
         } catch (const winrt::hresult_error& error) {
             // The GPU went (a driver update, the device removed).
-            running_ = false;
-            if (ended_) ended_(fail(errc_of(error)));
-            return;
+            end(fail(errc_of(error)));
+            return false;
         }
-        if (!picture) return;
+        if (!picture) return true;
         sink_(std::move(*picture));
-        if (one_picture_) {
-            running_ = false;
-            if (ended_) ended_({});
-        }
+        if (!one_picture_) return true;
+        end({});
+        return false;
     }
 
-    void end(Result<void> outcome) {
-        std::lock_guard lock(mutex_);
-        if (!running_) return;
-        running_ = false;
+    void end(const Result<void>& outcome) {
         if (ended_) ended_(outcome);
-    }
-
-    static void CALLBACK on_watch(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER) {
-        auto& stream = *static_cast<Stream*>(context);
-        if (!IsWindow(stream.window_)) stream.end(Result<void>{});
     }
 
     const capture::GraphicsCaptureItem item_;
@@ -519,18 +518,21 @@ private:
     const Sink sink_;
     const EndHandler ended_;
 
-    std::mutex mutex_;  ///< everything below
-    bool running_ = false;
     FramePacer pacer_;
     Device device_;
     winrt::Windows::Graphics::SizeInt32 size_{};  ///< of the frames the pool makes
     capture::Direct3D11CaptureFramePool pool_{nullptr};
     capture::GraphicsCaptureSession session_{nullptr};
-    capture::Direct3D11CaptureFramePool::FrameArrived_revoker arrived_;
-    capture::GraphicsCaptureItem::Closed_revoker closed_;
     std::optional<d3d11::TextureReader> reader_;  ///< the frames as pictures
 
-    PTP_TIMER watch_ = nullptr;  ///< looking at the window, if one is captured
+    const win::Handle stop_ = win::make_event(true);
+    const std::shared_ptr<const win::Handle> arrived_ =
+        std::make_shared<win::Handle>(win::make_event());  ///< a frame, or several
+    const std::shared_ptr<const win::Handle> closed_ =
+        std::make_shared<win::Handle>(win::make_event());  ///< what is captured
+    capture::Direct3D11CaptureFramePool::FrameArrived_revoker on_arrived_;
+    capture::GraphicsCaptureItem::Closed_revoker on_closed_;
+    std::thread thread_;
 };
 
 class GraphicsCapture final : public ScreenCapture {
@@ -549,7 +551,7 @@ public:
     Result<void> start(Sink sink, EndHandler ended) override {
         std::lock_guard lock(mutex_);
         if (stream_) return fail(Errc::InvalidArgument);
-        auto stream = std::make_shared<Stream>(item_, window_, options_, one_picture_, clock_,
+        auto stream = std::make_unique<Stream>(item_, window_, options_, one_picture_, clock_,
                                                lines_, std::move(sink), std::move(ended));
         Result<void> opened = win::in_multithreaded_apartment([&] {
             Result<void> made = stream->open();
@@ -582,7 +584,7 @@ private:
     const bool one_picture_;
     Clock& clock_;
     std::mutex mutex_;  ///< serialises start() and stop()
-    std::shared_ptr<Stream> stream_;
+    std::unique_ptr<Stream> stream_;
     const std::shared_ptr<std::atomic<uint32_t>> lines_ =
         std::make_shared<std::atomic<uint32_t>>(0);
 };
