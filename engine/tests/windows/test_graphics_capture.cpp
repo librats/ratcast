@@ -12,6 +12,7 @@
 
 #include <dwmapi.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -415,6 +416,86 @@ TEST_F(GraphicsCaptureTest, TheScreenIsCapturedAndItsTokenFindsItAgain) {
     ASSERT_TRUE(picture) << "a screen sends its first picture at once";
     EXPECT_GT(picture->width(), 0u);
     EXPECT_EQ(picture->width() % 2, 0u);
+}
+
+TEST_F(GraphicsCaptureTest, TheScreensAreOfferedAloneAndTheOneChosenCaptured) {
+    const std::vector<HMONITOR> monitors = wgc::list_monitors();
+    ASSERT_FALSE(monitors.empty());
+    if (monitors.size() < 2) GTEST_SKIP() << "one screen: taken unasked";
+    std::vector<ScreenChoice> offered;
+    ScreenCaptureOptions options{.windows = false};
+    options.choose = [&](const std::vector<ScreenChoice>& choices, std::stop_token) {
+        offered = choices;
+        return std::optional<size_t>(choices.size() - 1);
+    };
+    Result<std::unique_ptr<ScreenCapture>> capture = open_screen_capture(options);
+    ASSERT_TRUE(capture);
+    ASSERT_EQ(offered.size(), monitors.size());
+    EXPECT_EQ((*capture)->restore_token(), offered.back().token);
+    EXPECT_EQ(std::ranges::count_if(offered, &ScreenChoice::primary), 1);
+    for (const ScreenChoice& screen : offered) {
+        EXPECT_FALSE(screen.window);
+        EXPECT_FALSE(screen.name.empty());
+        EXPECT_GT(screen.width, 0u);
+        EXPECT_GT(screen.height, 0u);
+    }
+
+    options.choose = [](const std::vector<ScreenChoice>&, std::stop_token) {
+        return std::optional<size_t>();
+    };
+    capture = open_screen_capture(options);
+    ASSERT_FALSE(capture);
+    EXPECT_EQ(capture.error(), Errc::Cancelled);
+}
+
+TEST_F(GraphicsCaptureTest, TheWindowsAreOfferedAloneLessThisProcesssOwn) {
+    TestWindow window(RGB(20, 90, 200));
+    const std::vector<HWND> all = wgc::list_windows(0);
+    EXPECT_EQ(std::ranges::count(all, window.get()), 1);
+    const std::vector<HWND> others = wgc::list_windows();
+    EXPECT_EQ(std::ranges::count(others, window.get()), 0) << "a window of this process's own";
+
+    const ScreenChoice choice = wgc::describe(window.get());
+    EXPECT_TRUE(choice.window);
+    EXPECT_EQ(choice.name, "ratcast capture test");
+    EXPECT_EQ(choice.program, "engine_tests") << "with no version resource, its file's name";
+    EXPECT_EQ(choice.token, wgc::restore_token(window.get()));
+    EXPECT_EQ(int(choice.width), window.size().cx);
+    EXPECT_EQ(int(choice.height), window.size().cy);
+
+    if (others.size() < 2) return;  // one alone is taken unasked, none refused
+    std::vector<ScreenChoice> offered;
+    ScreenCaptureOptions options{.monitors = false};
+    options.choose = [&](const std::vector<ScreenChoice>& choices, std::stop_token) {
+        offered = choices;
+        return std::optional<size_t>();
+    };
+    Result<std::unique_ptr<ScreenCapture>> capture = open_screen_capture(options);
+    ASSERT_FALSE(capture);
+    EXPECT_EQ(capture.error(), Errc::Cancelled);
+    EXPECT_FALSE(offered.empty());
+    EXPECT_TRUE(std::ranges::all_of(offered, &ScreenChoice::window));
+}
+
+TEST_F(GraphicsCaptureTest, AMinimisedWindowIsOfferedAndSendsPicturesOnceItIsBack) {
+    TestWindow window(RGB(200, 160, 30), true);
+    const SIZE size = window.size();
+    ShowWindow(window.get(), SW_SHOWMINNOACTIVE);
+    ASSERT_TRUE(IsIconic(window.get()));
+    EXPECT_EQ(std::ranges::count(wgc::list_windows(0), window.get()), 1);
+    EXPECT_GE(int(wgc::describe(window.get()).width), size.cx) << "its size once back";
+
+    auto source = capture(window.get(), {.format = PixelFormat::BGRA});
+    ASSERT_TRUE(source);
+    Seen seen;
+    ASSERT_TRUE(source->start(seen.sink(), seen.ended()));
+    std::this_thread::sleep_for(300ms);
+    ShowWindow(window.get(), SW_SHOWNOACTIVATE);
+    EXPECT_TRUE(seen.wait_for([&](const VideoFrame& picture) {
+        return std::abs(int(picture.width()) - int(size.cx)) <= 16 &&
+               std::abs(middle(picture)[1] - 160) <= 2;
+    })) << "last "
+        << seen.last_size();
 }
 
 TEST(ScreenCaptureTest, CalledOffBeforeAskingIsCancelled) {

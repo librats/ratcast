@@ -5,7 +5,7 @@ import { Footer } from "./Footer";
 import { Logo } from "./Nav";
 
 /** When the policy last changed: change it with the text. */
-export const PRIVACY_UPDATED = "December 22, 2026";
+export const PRIVACY_UPDATED = "December 24, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -68,8 +68,9 @@ export function Privacy() {
               <strong>Camera</strong>, only when you turn your camera on in a call.
             </li>
             <li>
-              <strong>Screen and the sound of other apps</strong>, only when you start a share and confirm it in the
-              system's own dialog. Android shows that the screen is being shared until you stop.
+              <strong>Screen and the sound of other apps</strong>, only when you start a share and choose what to
+              show, in the system's own dialog or, on Windows and some Linux desktops, in ratcast's. Android shows
+              that the screen is being shared until you stop.
             </li>
             <li>
               <strong>Network access</strong>, to connect to the others in the room, and to your friends and your

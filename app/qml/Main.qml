@@ -835,9 +835,9 @@ ApplicationWindow {
     }
 
     // The screens or the windows to share among, where the desktop has no
-    // dialog of its own (X11): screens laid out as they stand on the desktop,
-    // the main one chosen until another is; windows listed by title, the top
-    // one first and chosen. A double click shares at once. Closed, the share
+    // dialog of its own (X11) and on Windows: screens laid out as they stand
+    // on the desktop, the main one chosen until another is; windows listed by
+    // title, the top one first and chosen. A double click shares at once. Closed, the share
     // is off.
     Dialog {
         id: screenChooser

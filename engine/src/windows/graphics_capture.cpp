@@ -18,6 +18,7 @@
 #include <shobjidl_core.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
+#include <winver.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
@@ -30,6 +31,7 @@
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "capture/frame_pacer.h"
 #include "ratcast/log.h"
@@ -103,6 +105,139 @@ HMONITOR find_monitor_where(Visit visit) {
         },
         reinterpret_cast<LPARAM>(&search));
     return search.found;
+}
+
+/// The program of the process `id`, by its path; empty when it cannot be read.
+std::wstring program_path(DWORD id) {
+    const win::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id));
+    if (!process) return {};
+    wchar_t path[MAX_PATH * 4];
+    DWORD length = DWORD(std::size(path));
+    if (!QueryFullProcessImageNameW(process.get(), 0, path, &length)) return {};
+    return {path, length};
+}
+
+DWORD process_of(HWND window) {
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    return id;
+}
+
+/// What the program at `path` calls itself in its version resource ("Google
+/// Chrome"), else its file's name without the extension.
+std::wstring program_name(const std::wstring& path) {
+    if (path.empty()) return {};
+    DWORD unused = 0;
+    std::vector<std::byte> version(GetFileVersionInfoSizeW(path.c_str(), &unused));
+    if (!version.empty() &&
+        GetFileVersionInfoW(path.c_str(), 0, DWORD(version.size()), version.data())) {
+        struct Translation {
+            WORD language;
+            WORD code_page;
+        };
+        Translation* translation = nullptr;
+        UINT size = 0;
+        if (VerQueryValueW(version.data(), L"\\VarFileInfo\\Translation",
+                           reinterpret_cast<void**>(&translation), &size) &&
+            size >= sizeof(Translation)) {
+            wchar_t key[64];
+            swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\FileDescription", translation->language,
+                       translation->code_page);
+            wchar_t* text = nullptr;
+            if (VerQueryValueW(version.data(), key, reinterpret_cast<void**>(&text), &size) &&
+                size > 1) {
+                return {text, wcsnlen(text, size)};
+            }
+        }
+    }
+    std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
+    if (const size_t dot = name.rfind(L'.'); dot != std::wstring::npos) name.resize(dot);
+    return name;
+}
+
+/// The model of the screen on the display device `device`, as the screen says
+/// it; empty when it says none (a laptop's own, often).
+std::wstring model_of(const wchar_t* device) {
+    UINT32 path_count = 0;
+    UINT32 mode_count = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) !=
+        ERROR_SUCCESS) {
+        return {};
+    }
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(), &mode_count,
+                           modes.data(), nullptr) != ERROR_SUCCESS) {
+        return {};
+    }
+    paths.resize(path_count);
+    for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+        source.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof source,
+                         path.sourceInfo.adapterId, path.sourceInfo.id};
+        if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS ||
+            wcscmp(source.viewGdiDeviceName, device) != 0) {
+            continue;
+        }
+        DISPLAYCONFIG_TARGET_DEVICE_NAME target{};
+        target.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof target,
+                         path.targetInfo.adapterId, path.targetInfo.id};
+        if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS)
+            return target.monitorFriendlyDeviceName;
+    }
+    return {};
+}
+
+/// Whether Alt+Tab goes through `window`, a shown one: not a tool's, nor one
+/// that belongs to another (a dialog's, a palette's) or takes no input, unless
+/// it asks to be on the taskbar.
+bool switched_to(HWND window) {
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (style & WS_EX_APPWINDOW) return true;
+    return !(style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && !GetWindow(window, GW_OWNER);
+}
+
+/// Where `window` is on the desktop, as it is seen; minimised, where it will be
+/// once it is back.
+RECT bounds_of(HWND window) {
+    RECT bounds{};
+    if (IsIconic(window)) {
+        WINDOWPLACEMENT placement{};
+        placement.length = sizeof placement;
+        if (GetWindowPlacement(window, &placement)) {
+            MONITORINFO info{};
+            info.cbSize = sizeof info;
+            if ((placement.flags & WPF_RESTORETOMAXIMIZED) &&
+                GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) {
+                return info.rcWork;
+            }
+            return placement.rcNormalPosition;
+        }
+    }
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &bounds, sizeof bounds)))
+        GetWindowRect(window, &bounds);
+    return bounds;
+}
+
+void place(ScreenChoice& choice, const RECT& bounds) {
+    choice.x = bounds.left;
+    choice.y = bounds.top;
+    choice.width = uint32_t(std::max(bounds.right - bounds.left, 0L));
+    choice.height = uint32_t(std::max(bounds.bottom - bounds.top, 0L));
+}
+
+/// The one of `offered` the user chooses, one alone unasked.
+template <typename Handle>
+Result<Handle> ask(const std::vector<Handle>& offered, const ScreenCaptureOptions& options,
+                   const std::stop_token& stop) {
+    if (offered.empty()) return fail(Errc::Unavailable);
+    if (offered.size() == 1) return offered.front();
+    std::vector<ScreenChoice> choices;
+    for (const Handle handle : offered) choices.push_back(describe(handle));
+    const std::optional<size_t> index = options.choose(choices, stop);
+    if (stop.stop_requested() || !index) return fail(Errc::Cancelled);
+    if (*index >= offered.size()) return fail(Errc::InvalidArgument);
+    return offered[*index];
 }
 
 capture::GraphicsCaptureItem item_for(HMONITOR monitor) {
@@ -448,17 +583,11 @@ std::string restore_token(HMONITOR monitor) {
 }
 
 std::string restore_token(HWND window) {
-    DWORD process_id = 0;
-    GetWindowThreadProcessId(window, &process_id);
-    const win::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id));
-    if (!process) return {};
-    wchar_t path[MAX_PATH * 4];
-    DWORD length = DWORD(std::size(path));
-    if (!QueryFullProcessImageNameW(process.get(), 0, path, &length)) return {};
+    const std::wstring path = program_path(process_of(window));
+    if (path.empty()) return {};
     wchar_t name[256];
     const int name_length = GetClassNameW(window, name, int(std::size(name)));
-    return std::string(kWindow) + utf8({path, length}) + "|" +
-           utf8({name, size_t(std::max(name_length, 0))});
+    return std::string(kWindow) + utf8(path) + "|" + utf8({name, size_t(std::max(name_length, 0))});
 }
 
 HMONITOR find_monitor(std::string_view token) {
@@ -470,6 +599,52 @@ HMONITOR find_monitor(std::string_view token) {
 HWND find_window(std::string_view token) {
     if (!token.starts_with(kWindow)) return nullptr;
     return find_shown([token](HWND window) { return restore_token(window) == token; });
+}
+
+std::vector<HMONITOR> list_monitors() {
+    std::vector<HMONITOR> monitors;
+    find_monitor_where([&](HMONITOR monitor) {
+        monitors.push_back(monitor);
+        return false;
+    });
+    return monitors;
+}
+
+std::vector<HWND> list_windows(DWORD except) {
+    std::vector<HWND> windows;
+    find_shown([&](HWND window) {
+        if (process_of(window) != except && window != GetShellWindow() && switched_to(window) &&
+            GetWindowTextLengthW(window) > 0) {
+            windows.push_back(window);
+        }
+        return false;
+    });
+    return windows;
+}
+
+ScreenChoice describe(HMONITOR monitor) {
+    ScreenChoice choice{.token = restore_token(monitor)};
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof info;
+    if (!GetMonitorInfoW(monitor, &info)) return choice;
+    choice.name = utf8(model_of(info.szDevice));
+    if (choice.name.empty()) {
+        const std::wstring_view device(info.szDevice);  // "\\.\DISPLAY1"
+        choice.name = utf8(device.substr(device.find_last_of(L'\\') + 1));
+    }
+    place(choice, info.rcMonitor);
+    choice.primary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+    return choice;
+}
+
+ScreenChoice describe(HWND window) {
+    ScreenChoice choice{
+        .token = restore_token(window), .name = utf8(window_text(window)), .window = true};
+    // A Store app's window is the system's, which holds the app's own.
+    const HWND app = FindWindowExW(window, nullptr, L"Windows.UI.Core.CoreWindow", nullptr);
+    choice.program = utf8(program_name(program_path(process_of(app ? app : window))));
+    place(choice, bounds_of(window));
+    return choice;
 }
 
 Result<std::unique_ptr<ScreenCapture>> capture_monitor(HMONITOR monitor,
@@ -496,6 +671,26 @@ Result<std::unique_ptr<ScreenCapture>> capture_window(HWND window,
             return fail(errc_of(error));
         }
     });
+}
+
+Result<std::unique_ptr<ScreenCapture>> choose(const ScreenCaptureOptions& options,
+                                              std::stop_token stop, Clock& clock) {
+    if (stop.stop_requested()) return fail(Errc::Cancelled);
+    if (options.monitors) {
+        const Result<HMONITOR> monitor = ask(list_monitors(), options, stop);
+        if (!monitor) return fail(monitor.error());
+        MONITORINFO info{};
+        info.cbSize = sizeof info;
+        if (!GetMonitorInfoW(*monitor, &info)) return fail(Errc::Unavailable);  // unplugged
+        LOG_INFO("engine", "the screen " << restore_token(*monitor) << " chosen");
+        return capture_monitor(*monitor, options, clock);
+    }
+    const Result<HWND> window = ask(list_windows(), options, stop);
+    if (!window) return fail(window.error());
+    if (!IsWindow(*window)) return fail(Errc::Unavailable);  // closed meanwhile
+    // The title stays out of the log: it may say what the user would not.
+    LOG_INFO("engine", "a window of " << describe(*window).program << " chosen");
+    return capture_window(*window, options, clock);
 }
 
 Result<std::unique_ptr<ScreenCapture>> pick(const ScreenCaptureOptions& options,

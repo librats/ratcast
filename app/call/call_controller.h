@@ -192,10 +192,10 @@ class CallController : public QObject {
     /// to choose one.
     Q_PROPERTY(bool sharing READ sharing NOTIFY sharingChanged)
     Q_PROPERTY(bool choosing READ choosing NOTIFY choosingChanged)
-    /// While choosing, where the desktop has no dialog of its own (X11): the
-    /// screens or the windows to choose among, a map each — name (a window's
-    /// title), window, program (a window's), x, y, width, height, primary —,
-    /// answered by chooseScreen(); empty otherwise.
+    /// While choosing, where the desktop has no dialog of its own (X11) and on
+    /// Windows, in place of it: the screens or the windows to choose among, a
+    /// map each — name (a window's title), window, program (a window's), x, y,
+    /// width, height, primary —, answered by chooseScreen(); empty otherwise.
     Q_PROPERTY(QVariantList screenChoices READ screenChoices NOTIFY screenChoicesChanged)
     /// How a share is sent: "auto" — at as many lines as the path and the
     /// computer carry, up to the screen's (SizeAdapter) —, "original" — the

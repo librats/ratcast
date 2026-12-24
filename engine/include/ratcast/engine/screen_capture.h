@@ -9,7 +9,8 @@
  * where most desktops have no portal that hands screens out, the application's
  * own (ScreenCaptureOptions::choose) among the screens or the windows, each
  * read from the X server; on
- * Windows Windows.Graphics.Capture's, which offers screens and windows alike
+ * Windows the application's own too, or, where it has none,
+ * Windows.Graphics.Capture's, which offers screens and windows alike
  * whatever the options say; on macOS ScreenCaptureKit's, in an application
  * (a process with none captures the main screen); on Android MediaProjection's
  * consent, the whole screen — or one application where Android 14 offers it —
@@ -49,11 +50,12 @@
 namespace ratcast {
 
 /// A screen or a window the application offers the user itself, where the
-/// system has no picker of its own (Linux under X11).
+/// system has no picker of its own (Linux under X11) or one that does not tell
+/// screens from windows (Windows).
 struct ScreenChoice {
     std::string token = {};  ///< a restore token for it: captured unasked
-    /// As the system names it: a screen by its output, "HDMI-1"; a window
-    /// by its title.
+    /// As the system names it: a screen by its output, "HDMI-1", on Windows
+    /// by its model, "DELL U2720Q"; a window by its title.
     std::string name = {};
     bool window = false;
     std::string program = {};  ///< a window's, as it names itself: "Firefox"
@@ -99,10 +101,11 @@ struct ScreenCaptureOptions {
     /// From an earlier capture's restore_token(): the same choice, unasked.
     std::string restore_token;
 
-    /// Where the system has no picker of its own (Linux under X11), what
-    /// chooses among the screens — or the windows, `monitors` false —;
-    /// none: the primary screen, the top window. A restore token naming one
-    /// that is there stands for it.
+    /// Where the system has no picker of its own (Linux under X11), and in
+    /// place of its picker on Windows, what chooses among the screens — or the
+    /// windows, `monitors` false —; none: the primary screen, the top window;
+    /// on Windows, the picker. A restore token naming one that is there stands
+    /// for it.
     ScreenChooser choose;
 };
 

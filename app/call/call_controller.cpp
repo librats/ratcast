@@ -898,9 +898,9 @@ void CallController::share(bool window, bool sound) {
 #endif
     // No data_dir: the desktop asks every time, as a room's member chooses
     // anew what to show. A choice kept would stand for the dialog for good.
-    // Where the desktop has no dialog (X11), the screens or the windows are
-    // offered here (screenChoices) and the dialog's thread waits for the
-    // answer.
+    // Where the desktop has no dialog (X11), and on Windows, whose own mixes
+    // screens and windows, the screens or the windows are offered here
+    // (screenChoices) and the dialog's thread waits for the answer.
     auto answer = std::make_shared<ScreenAnswer>();
     screen_answer_ = answer;
     config.choose = [this, generation = generation_, answer](

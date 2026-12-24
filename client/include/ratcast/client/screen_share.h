@@ -6,7 +6,8 @@
  *
  * Two steps, as a UI takes them: open_screen_share() asks the desktop what to
  * share — its own dialog, which waits on the user, so off the UI thread; where
- * the desktop has none (X11's), the application's own, `choose` — and
+ * the desktop has none (X11's), and on Windows, whose own offers screens and
+ * windows alike, the application's, `choose` — and
  * opens the computer's sound beside it: what the applications play, never this
  * one's own, so that a call's voices do not go back out with the film; publish_screen_share() puts
  * both on a call. The desktop's choice may be kept in a data directory, so the next share of the
@@ -51,9 +52,10 @@ struct ScreenShareConfig {
     /// Where the desktop's choice is kept, one file per kind; "": asked each
     /// time.
     std::string data_dir = {};
-    /// Where the desktop has no dialog of its own (X11), the application's,
-    /// which waits on the user as the desktop's would; none: the main screen,
-    /// the top window (ScreenCaptureOptions::choose).
+    /// Where the desktop has no dialog of its own (X11), and in place of it on
+    /// Windows, the application's, which waits on the user as the desktop's
+    /// would; none: the main screen, the top window; on Windows, the desktop's
+    /// dialog (ScreenCaptureOptions::choose).
     ScreenChooser choose = {};
     /// Codec and encoder, the most rate control goes up to — for 1080 lines
     /// at 60 frames a second, other sizes and rates in proportion

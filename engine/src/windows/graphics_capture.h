@@ -4,8 +4,10 @@
  * @file graphics_capture.h
  * @brief Screens and windows through Windows.Graphics.Capture.
  *
- * The user chooses in the system's own picker, which offers screens and
- * windows alike: what is offered cannot be narrowed to one kind. What was
+ * The user chooses among the screens or the windows listed here, where the
+ * application asks them itself (ScreenCaptureOptions::choose), else in the
+ * system's own picker, which offers screens and windows alike: what it offers
+ * cannot be narrowed to one kind. What was
  * chosen is kept as a restore token that names it in words that outlast the
  * process — a screen by its display device ("monitor:\\.\DISPLAY1"), a window
  * by its program and window class ("window:C:\...\app.exe|ClassName") — so
@@ -26,6 +28,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "ratcast/core/result.h"
 #include "ratcast/core/time.h"
@@ -46,6 +49,22 @@ std::string restore_token(HWND window);
 HMONITOR find_monitor(std::string_view token);
 HWND find_window(std::string_view token);
 
+/// The screens of the desktop.
+std::vector<HMONITOR> list_monitors();
+
+/// The windows a user would choose among, the topmost first: those Alt+Tab
+/// goes through that have a title, minimised ones too (they send nothing until
+/// they are back), less those of the process `except` — this one's own: a
+/// share of the window it is seen in.
+std::vector<HWND> list_windows(DWORD except = GetCurrentProcessId());
+
+/// `monitor` or `window` as the user chooses among them: a screen by its
+/// model ("DELL U2720Q"), or its display device where it says none
+/// ("DISPLAY1"); a window by its title and what its program calls itself
+/// ("Google Chrome").
+ScreenChoice describe(HMONITOR monitor);
+ScreenChoice describe(HWND window);
+
 /// A capture of `monitor` or `window`, ready to start.
 Result<std::unique_ptr<ScreenCapture>> capture_monitor(HMONITOR monitor,
                                                        const ScreenCaptureOptions& options,
@@ -53,6 +72,14 @@ Result<std::unique_ptr<ScreenCapture>> capture_monitor(HMONITOR monitor,
 Result<std::unique_ptr<ScreenCapture>> capture_window(HWND window,
                                                       const ScreenCaptureOptions& options,
                                                       Clock& clock = SteadyClock::instance());
+
+/// Ask the user through `options.choose` — among the screens, or the windows
+/// where `options.monitors` is false; one alone is taken unasked. Fails with
+/// Cancelled when the user declined or `stop` was requested, Unavailable when
+/// there is nothing to choose, or what was chosen is gone.
+Result<std::unique_ptr<ScreenCapture>> choose(const ScreenCaptureOptions& options,
+                                              std::stop_token stop,
+                                              Clock& clock = SteadyClock::instance());
 
 /// Ask the user in the system's picker. Fails with Cancelled when the user
 /// closes it or `stop` is requested, Unavailable where there is no picker.

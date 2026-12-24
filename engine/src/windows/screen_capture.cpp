@@ -1,5 +1,6 @@
 // Screen capture on Windows: Windows.Graphics.Capture, what the restore token
-// names if it is still there, else what the user picks.
+// names if it is still there, else what the user chooses: in the application's
+// own dialog if it has one, else in the system's picker.
 
 #include "ratcast/engine/screen_capture.h"
 
@@ -24,6 +25,7 @@ Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOp
         if (HWND window = wgc::find_window(options.restore_token))
             return wgc::capture_window(window, options);
     }
+    if (options.choose) return wgc::choose(options, std::move(stop));
     return wgc::pick(options, std::move(stop));
 }
 

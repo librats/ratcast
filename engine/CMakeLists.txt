@@ -169,7 +169,7 @@ elseif(WIN32)
         src/windows/wasapi_audio.cpp
     )
     target_link_libraries(ratcast_engine PRIVATE
-        avrt d3d11 dwmapi dxgi mf mfplat mfreadwrite mfuuid mmdevapi ole32 windowsapp)
+        avrt d3d11 dwmapi dxgi mf mfplat mfreadwrite mfuuid mmdevapi ole32 version windowsapp)
 elseif(APPLE)
     target_sources(ratcast_engine PRIVATE
         src/macos/audio_device.cpp
