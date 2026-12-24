@@ -1759,19 +1759,26 @@ RelWithDebInfo, a picture to 640 x 360, medians of 100 taken 3 ms apart:
 What crosses from the GPU is the small picture, 86 KB at 320 x 180, 5 MB a second at 60, not
 5.5 MB for each of 1440p, 330 MB a second.
 
-The process's CPU with 1440p pictures in GPU memory, 60 a second, the preview drawn at 320 x 180
-in a window of 1100 x 680 on the same machine, 4 s each (the runs differ by 2x: Windows counts a
-process's time in steps of 15.6 ms, and the machine was in use):
+The whole of it, making small and drawing: a process with 1440p pictures in GPU memory, 60 a
+second, the preview drawn at 320 x 180 in a window of 1100 x 680 on the same machine, against the
+code before; its CPU by its cycles, the GPU's engines summed, 3.5 s each, two runs within 0.5% of a
+core of each other (their means):
 
-| | of a core |
-|---|---:|
-| hidden | 0.4–0.8% |
-| 15 a second | 2.7–4.7% |
-| 60 a second | 7–16% |
+| | CPU, of a core | GPU |
+|---|---:|---:|
+| hidden | 0.2% | 0% |
+| before: 15 a second | 5.0% | 1.1% |
+| now, limited to 15 | 2.2% | 0.6% |
+| before, its limit lifted to 60 | 16.6% | 4.2% |
+| now, every picture: 60 a second | 6.6% | 2.1% |
+
+A picture costs about 2.5 times less than it did; four times as many by default, a little more in
+all. Not measured on a slow computer or an integrated GPU.
 
 A screen shared with its own preview on it: a picture shown is a change of the screen, which makes
 the next. With every picture shown, a still desktop (1 picture a second by itself) went round 30–36
 times a second; with one the same as the last left out, it is still again: none shown.
+Comparing two of 320 x 180 takes 2.4 µs.
 
 Before (10.6: at most 15 a second, `shrink_frame()`), measured in the app on the dev VM (release,
 GNOME Wayland on vmwgfx): a room sharing the 1440p pattern at 30 a second, 10 s with the preview
