@@ -754,8 +754,11 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     shares no NV12, another way of drawing (Vulkan, WARP) and the tools read pictures into memory.
     A keyframe the GPU does not decode — a size it does not take, a driver that decodes nothing,
     a GPU reset — goes to another decoder in place of its own: the GPU's anew if it was lost, else
-    the CPU's. Every picture is the CPU decoder's to the bit (`GpuDecodingTest`, on NVIDIA; in a
-    Windows 10 VM on VirtualBox's driver too, which decodes on the host's GPU and shares nothing).
+    the CPU's. FFmpeg's AV1 goes on at another size (a share's layer switched) with the decoder it
+    made for the first, which NVIDIA's driver refuses and VirtualBox's turns into garbage: the
+    GPU's decoder is made anew there. Every picture is the CPU decoder's to the bit (`GpuDecodingTest`, on NVIDIA; in a
+    Windows 10 VM on VirtualBox's driver too, which decodes on the host's GPU and shares nothing;
+    the app watching there as well).
     1080p60 costs a viewer 7–11% of a core against 26–33% on the CPU, 4K 8–9 against 35–56, each
     picture 3–12 ms sooner (`docs/bench.md`). Not tried: AMD's and Intel's GPUs, a GPU reset.
 - **4.4 macOS:** as 4.3 (a) and (b) on Windows, every backend Linux has on the system's own

@@ -13,10 +13,16 @@
 #include <cstdlib>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ratcast/engine/pattern_source.h"
 #include "ratcast/engine/video_codec.h"
+
+#ifdef _WIN32
+#include "windows/d3d11.h"
+#include "windows/shared_pictures.h"
+#endif
 
 using namespace ratcast;
 using namespace std::chrono_literals;
@@ -30,6 +36,17 @@ constexpr GpuApi kGpuApi = GpuApi::D3D11;
 constexpr const char* kGpuDecoder = "(vaapi)";
 constexpr GpuApi kGpuApi = GpuApi::Vaapi;
 #endif
+
+/// Whether decoders here keep pictures in GPU memory when asked: on Windows
+/// where the GPU shares NV12 textures between devices.
+bool keeps_pictures_on_gpu() {
+#ifdef _WIN32
+    const Result<std::shared_ptr<d3d11::Device>> device = d3d11::Device::create();
+    return device && d3d11::SharedPictures(*device).available();
+#else
+    return true;
+#endif
+}
 
 /// One plane's sample at (x, y) of a 4:2:0 picture, NV12 or I420: plane 0 is
 /// luma, 1 and 2 the chroma planes (U, V) at half the size.
@@ -172,6 +189,7 @@ TEST_P(GpuDecodingTest, PicturesComeOutAsTheCpusDecoderMakesThem) {
 }
 
 TEST_P(GpuDecodingTest, KeepsPicturesOnTheGpuWhenAsked) {
+    if (!keeps_pictures_on_gpu()) GTEST_SKIP() << "the GPU shares no pictures here";
     decoder_ = open_decoder(true, true);
     ASSERT_TRUE(decoder_);
     std::unique_ptr<VideoDecoder> cpu = open_decoder(false, false);
@@ -197,6 +215,7 @@ TEST_P(GpuDecodingTest, KeepsPicturesOnTheGpuWhenAsked) {
 }
 
 TEST_P(GpuDecodingTest, AnEncoderOfTheDeviceTakesItsPicturesAsTheyAre) {
+    if (!keeps_pictures_on_gpu()) GTEST_SKIP() << "the GPU shares no pictures here";
     decoder_ = open_decoder(true, true);
     ASSERT_TRUE(decoder_);
     const std::vector<VideoFrame> first = decode(*decoder_, encode(0));
@@ -233,6 +252,7 @@ TEST_P(GpuDecodingTest, AnEncoderOfTheDeviceTakesItsPicturesAsTheyAre) {
 }
 
 TEST_P(GpuDecodingTest, DecodersShareADevice) {
+    if (!keeps_pictures_on_gpu()) GTEST_SKIP() << "the GPU shares no pictures here";
     decoder_ = open_decoder(true, true);
     std::unique_ptr<VideoDecoder> other = open_decoder(true, true);
     ASSERT_TRUE(decoder_ && other);
@@ -260,15 +280,27 @@ TEST_P(GpuDecodingTest, FindsItsWayAgainAtTheKeyframeAfterALoss) {
 }
 
 TEST_P(GpuDecodingTest, FollowsTheStreamToAnotherSize) {
-    for (uint64_t i = 0; i < 3; ++i) ASSERT_EQ(decode(*decoder_, encode(i)).size(), 1u);
-    // A size whose lines the codec codes in more (1080 in 1088: cropped).
-    open_encoder(1920, 1080);
-    for (uint64_t i = 3; i < 6; ++i) {
-        const std::vector<VideoFrame> out = decode(*decoder_, encode(i));
-        ASSERT_EQ(out.size(), 1u);
-        EXPECT_EQ(out[0].width(), 1920u);
-        EXPECT_EQ(out[0].height(), 1080u);
-        EXPECT_EQ(read_timestamp(out[0]), time_of(i));
+    std::unique_ptr<VideoDecoder> cpu = open_decoder(false, false);
+    ASSERT_TRUE(cpu);
+    uint64_t i = 0;
+    // As a share's layers are switched between: larger and smaller, one whose
+    // lines the codec codes in more (1080 in 1088: cropped).
+    for (const auto& [width, height] :
+         {std::pair{320u, 240u}, {1920u, 1080u}, {1280u, 720u}, {320u, 240u}}) {
+        open_encoder(width, height);
+        if (IsSkipped()) return;
+        for (const uint64_t end = i + 3; i < end; ++i) {
+            const EncodedFrame frame = encode(i);
+            const std::vector<VideoFrame> out = decode(*decoder_, frame);
+            const std::vector<VideoFrame> soft = decode(*cpu, frame);
+            ASSERT_EQ(out.size(), 1u);
+            ASSERT_EQ(soft.size(), 1u);
+            EXPECT_EQ(out[0].width(), width);
+            EXPECT_EQ(out[0].height(), height);
+            EXPECT_TRUE(same_picture(out[0], soft[0])) << width << "x" << height << ", " << i;
+        }
+        EXPECT_TRUE(decoder_->info().name.ends_with(kGpuDecoder))
+            << "left to the CPU at " << width << "x" << height;
     }
 }
 
