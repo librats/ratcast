@@ -92,7 +92,8 @@ protected:
     }
 
     /// `pictures`, NV12 in memory, each of the same size, as the slices of
-    /// one texture array of the device's.
+    /// one texture array of the device's: a decoder's own where it has one,
+    /// else (WARP) a plain one, which D3D11 makes of two slices at most.
     win::ComPtr<ID3D11Texture2D> slices_of(const std::vector<VideoFrame>& pictures) {
         const uint32_t width = pictures.front().width();
         const uint32_t height = pictures.front().height();
@@ -122,7 +123,11 @@ protected:
         desc.Format = DXGI_FORMAT_NV12;
         desc.SampleDesc.Count = 1;
         desc.Usage = D3D11_USAGE_DEFAULT;
-        desc.BindFlags = D3D11_BIND_DECODER;  // as a decoder's own
+        UINT support = 0;
+        EXPECT_HRESULT_SUCCEEDED(device_->get()->CheckFormatSupport(DXGI_FORMAT_NV12, &support));
+        desc.BindFlags = (support & D3D11_FORMAT_SUPPORT_DECODER_OUTPUT)
+                             ? D3D11_BIND_DECODER
+                             : D3D11_BIND_SHADER_RESOURCE;
         win::ComPtr<ID3D11Texture2D> texture;
         EXPECT_HRESULT_SUCCEEDED(device_->get()->CreateTexture2D(&desc, data.data(), &texture));
         return texture;
@@ -431,7 +436,8 @@ TEST_F(D3D11Test, AnotherDeviceReadsASharedPictureWhereItIs) {
     Result<std::shared_ptr<d3d11::Device>> other = d3d11::Device::create();
     ASSERT_TRUE(other);
 
-    // Out of an array of larger textures, as a decoder's are: 1080 lines in 1088.
+    // Out of arrays of larger textures, as a decoder's are: 1080 lines in 1088.
+    // Two slices to each: more take a decoder.
     std::vector<VideoFrame> drawn;
     std::vector<VideoFrame> wanted;
     for (uint64_t i = 0; i < 4; ++i) {
@@ -439,8 +445,10 @@ TEST_F(D3D11Test, AnotherDeviceReadsASharedPictureWhereItIs) {
         const VideoFrame::Plane planes[] = {drawn[i].plane(0), drawn[i].plane(1)};
         wanted.emplace_back(PixelFormat::NV12, 1920u, 1080u, planes, nullptr, Timestamp{});
     }
-    const win::ComPtr<ID3D11Texture2D> array = slices_of(drawn);
-    ASSERT_TRUE(array);
+    const win::ComPtr<ID3D11Texture2D> arrays[] = {slices_of({drawn[0], drawn[1]}),
+                                                   slices_of({drawn[2], drawn[3]})};
+    ASSERT_TRUE(arrays[0]);
+    ASSERT_TRUE(arrays[1]);
 
     const auto read_there = [&](const VideoFrame& picture) -> Result<VideoFrame> {
         const std::optional<SharedTexture> shared = shared_texture_of(picture);
@@ -461,7 +469,7 @@ TEST_F(D3D11Test, AnotherDeviceReadsASharedPictureWhereItIs) {
     for (int round = 0; round < 2; ++round) {
         std::vector<VideoFrame> held;
         for (uint32_t i = 0; i < 12; ++i) {
-            Result<VideoFrame> picture = pictures.copy(*array.Get(), i % 4, 1920, 1080,
+            Result<VideoFrame> picture = pictures.copy(*arrays[i % 4 / 2].Get(), i % 2, 1920, 1080,
                                                        Timestamp{std::chrono::seconds(i)}, {});
             ASSERT_TRUE(picture);
             ASSERT_TRUE(picture->gpu());
