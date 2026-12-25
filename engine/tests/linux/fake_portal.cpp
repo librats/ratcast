@@ -187,9 +187,13 @@ private:
             g_variant_get_child_value(parameters, g_variant_n_children(parameters) - 1);
         const std::string request =
             object_path("request", sender, lookup_string(options, "handle_token"));
-        g_dbus_method_invocation_return_value(invocation, g_variant_new("(o)", request.c_str()));
+        // A request that stands until the caller closes it is there before the
+        // caller, or the test, can know of it: a Close sent at once must find it.
+        const bool stands =
+            method == "Inhibit" || (method == "Start" && !owner_.config_.answer_start);
+        if (stands) register_object(request, kRequestInterface);
 
-        if (method == "Inhibit") {  // no Response: the request stands until closed
+        if (method == "Inhibit") {  // no Response
             uint32_t flags = 0;
             g_variant_get_child(parameters, 1, "u", &flags);
             const std::string reason = lookup_string(options, "reason");
@@ -198,10 +202,12 @@ private:
                 seen.inhibit_flags = flags;
                 seen.inhibit_reason = reason;
             });
-            register_object(request, kRequestInterface);
             g_variant_unref(options);
+            g_dbus_method_invocation_return_value(invocation,
+                                                  g_variant_new("(o)", request.c_str()));
             return;
         }
+        g_dbus_method_invocation_return_value(invocation, g_variant_new("(o)", request.c_str()));
 
         GVariantBuilder results;
         g_variant_builder_init(&results, G_VARIANT_TYPE_VARDICT);
@@ -228,8 +234,7 @@ private:
         } else if (method == "Start") {
             record([](Seen& seen) { seen.started = true; });
             const Config& c = owner_.config_;
-            if (!c.answer_start) {  // the dialog stays up until the caller closes it
-                register_object(request, kRequestInterface);
+            if (stands) {  // the dialog stays up until the caller closes it
                 g_variant_builder_clear(&results);
                 g_variant_unref(options);
                 return;
