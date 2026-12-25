@@ -14,6 +14,8 @@
 
 #include "ratcast/engine/video_frame.h"
 
+class QRhi;
+
 namespace ratcast::app {
 
 class VideoMaterial;
@@ -23,10 +25,11 @@ public:
     VideoNode();
 
     /// Draw `picture` from the next frame of the window on: I420 or NV12 —
-    /// in memory, or in GPU memory: drawn where it is when the window is
-    /// drawn through OpenGL (`opengl`) — Android's on OpenGL ES, VA-API's
-    /// through EGL — else read out first.
-    void set_picture(VideoFrame picture, bool opengl);
+    /// in memory, or in GPU memory: drawn where it is when `rhi`, what the
+    /// window is drawn with, can — Android's on OpenGL ES, VA-API's on OpenGL
+    /// through EGL, a decoder's of Direct3D 11's on Direct3D 11 — else read
+    /// out first.
+    void set_picture(VideoFrame picture, QRhi* rhi);
     /// The size of the picture drawn; empty before the first.
     QSize picture_size() const noexcept { return picture_size_; }
     /// Draw the picture over `rect`.
@@ -46,7 +49,8 @@ private:
 };
 
 /// Pictures in GPU memory drawn where they are on Linux (from their
-/// DMA-BUFs, ratcast/engine/dma_buf.h) since the process began.
+/// DMA-BUFs, ratcast/engine/dma_buf.h) and Windows (their shared textures,
+/// ratcast/engine/shared_texture.h) since the process began.
 uint64_t pictures_drawn_in_place() noexcept;
 
 /// Where a `picture`-sized picture goes in `bounds`: as large as fits, its

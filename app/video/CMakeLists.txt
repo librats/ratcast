@@ -1,8 +1,9 @@
 # Ratcast.Video: VideoView, the Qt Quick item that draws a player's pictures —
 # their planes as textures, turned into colour by a shader (shaders/) — on
-# Linux VA-API's pictures' planes imported from their DMA-BUFs — or on
-# Android a picture in GPU memory where it is (external.frag). A static QML
-# module: the app links its plugin.
+# Linux VA-API's pictures' planes imported from their DMA-BUFs, on Windows a
+# decoder's from its shared Direct3D 11 texture — or on Android a picture in
+# GPU memory where it is (external.frag). A static QML module: the app links
+# its plugin.
 
 qt_add_library(ratcast_video STATIC
     video_node.cpp

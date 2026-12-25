@@ -5,10 +5,13 @@
 #include <QSGMaterialShader>
 #include <QSGTexture>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <optional>
+#include <utility>
 
 #include "ratcast/engine/video_convert.h"
 
@@ -37,6 +40,20 @@
 #include <cstring>
 
 #include "ratcast/engine/dma_buf.h"
+#endif
+
+#ifdef Q_OS_WIN
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <atomic>
+
+#include "ratcast/engine/shared_texture.h"
+#endif
+
+// Pictures in GPU memory whose planes video.frag reads as textures.
+#if defined(RATCAST_VIDEO_DMA_BUF) || defined(Q_OS_WIN)
+#define RATCAST_VIDEO_IMPORTED_PLANES
 #endif
 
 namespace ratcast::app {
@@ -106,6 +123,18 @@ private:
     std::unique_ptr<QRhiTexture, DeleteLater> texture_;
 };
 
+#ifdef RATCAST_VIDEO_IMPORTED_PLANES
+
+namespace {
+
+/// Pictures drawn from GPU memory since the process began: what tests look at
+/// to tell this path from the read into memory.
+std::atomic<uint64_t> drawn_in_place{0};
+
+}  // namespace
+
+#endif
+
 #ifdef RATCAST_VIDEO_DMA_BUF
 
 // ── A picture in VA-API's memory, through EGL ───────────────────────────────
@@ -159,10 +188,6 @@ struct EglImport {
         return plane.modifier == 0 || plane.modifier == kModifierInvalid || modifiers;
     }
 };
-
-/// Pictures drawn from their DMA-BUFs since the process began: what tests
-/// look at to tell this path from the read into memory.
-std::atomic<uint64_t> drawn_in_place{0};
 
 }  // namespace
 
@@ -261,6 +286,76 @@ private:
 
 #endif
 
+#ifdef Q_OS_WIN
+
+// ── A picture in Direct3D 11's memory, through a shared texture ─────────────
+
+/// A picture's shared texture, opened on the device Qt Quick draws with, and
+/// the picture that holds it.
+struct OpenedPicture {
+    VideoFrame picture;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+
+    /// `picture` opened on `rhi`'s device: no texture where it is drawn with
+    /// something else, on another GPU, or the picture is not shared.
+    static OpenedPicture open(const VideoFrame& picture, QRhi* rhi) {
+        OpenedPicture opened{picture, nullptr};
+        if (!rhi || rhi->backend() != QRhi::D3D11) return opened;
+        const std::optional<SharedTexture> shared = shared_texture_of(picture);
+        const auto* handles = static_cast<const QRhiD3D11NativeHandles*>(rhi->nativeHandles());
+        if (!shared || !handles || !handles->dev) return opened;
+        auto* device = static_cast<ID3D11Device*>(handles->dev);
+        if (FAILED(device->OpenSharedResource(shared->handle, IID_PPV_ARGS(&opened.texture))))
+            opened.texture.Reset();
+        return opened;
+    }
+};
+
+/// One plane of a picture's shared texture, NV12, as a texture: a view of it,
+/// R8 of its luma or RG8 of its chroma, as the format asked for says.
+class SharedPlaneTexture final : public QSGTexture {
+public:
+    SharedPlaneTexture() {
+        setFiltering(Linear);
+        setHorizontalWrapMode(ClampToEdge);
+        setVerticalWrapMode(ClampToEdge);
+    }
+
+    /// The plane of `texture`, kept by the material, of `size` samples, to be
+    /// drawn from the next commit on.
+    void set(ID3D11Texture2D* texture, QSize size, QRhiTexture::Format format) {
+        source_ = texture;
+        size_ = size;
+        format_ = format;
+        pending_ = true;
+    }
+
+    qint64 comparisonKey() const override { return qint64(reinterpret_cast<quintptr>(this)); }
+    QRhiTexture* rhiTexture() const override { return texture_.get(); }
+    QSize textureSize() const override { return size_; }
+    bool hasAlphaChannel() const override { return false; }
+    bool hasMipmaps() const override { return false; }
+
+    void commitTextureOperations(QRhi* rhi, QRhiResourceUpdateBatch*) override {
+        if (!pending_) return;
+        pending_ = false;
+        if (!texture_ || texture_->pixelSize() != size_ || texture_->format() != format_)
+            texture_.reset(rhi->newTexture(format_, size_));
+        // Another texture under the same QRhiTexture: its view made anew.
+        if (!texture_->createFrom({quint64(reinterpret_cast<quintptr>(source_)), 0}))
+            texture_.reset();
+    }
+
+private:
+    ID3D11Texture2D* source_ = nullptr;
+    QRhiTexture::Format format_ = QRhiTexture::R8;
+    QSize size_;
+    bool pending_ = false;
+    std::unique_ptr<QRhiTexture, DeleteLater> texture_;
+};
+
+#endif
+
 /// The picture's planes and how they map to colour.
 class VideoMaterial final : public QSGMaterial {
 public:
@@ -283,11 +378,26 @@ public:
     }
 #endif
 
+#ifdef Q_OS_WIN
+    /// `opened`, a picture with its texture, of `size`, drawn from it.
+    void set_picture(OpenedPicture opened, QSize size) {
+        nv12_ = true;
+        imported_ = true;
+        imported_planes_[0].set(opened.texture.Get(), size, QRhiTexture::R8);
+        imported_planes_[1].set(opened.texture.Get(), size / 2, QRhiTexture::RG8);
+        yuv_to_rgb_ = rgb_from_yuv(opened.picture.color_space());
+        // Those before are kept while the GPU may still be drawing from them:
+        // as many frames as Qt Quick has on their way to it.
+        std::ranges::rotate(opened_, opened_.end() - 1);
+        opened_.front() = std::move(opened);
+    }
+#endif
+
     /// The texture a sampler binding reads: Y at 1, then U at 2 and V at 3 —
     /// NV12's interleaved pair at both.
     QSGTexture& plane_at(int binding) {
         const int index = binding - 1;
-#ifdef RATCAST_VIDEO_DMA_BUF
+#ifdef RATCAST_VIDEO_IMPORTED_PLANES
         if (imported_) return imported_planes_[index == 0 ? 0 : 1];
 #endif
         return planes_[nv12_ && index == 2 ? 1 : index];
@@ -309,9 +419,12 @@ private:
     std::array<PlaneTexture, 3> planes_;
 #ifdef RATCAST_VIDEO_DMA_BUF
     std::array<DmaBufTexture, 2> imported_planes_;
+#elif defined(Q_OS_WIN)
+    std::array<OpenedPicture, 3> opened_;  ///< the one drawn, and the two before
+    std::array<SharedPlaneTexture, 2> imported_planes_;
 #endif
     bool nv12_ = false;
-    bool imported_ = false;  ///< drawn from DMA-BUFs
+    bool imported_ = false;  ///< drawn from GPU memory: imported_planes_
     YuvToRgb yuv_to_rgb_{};
 };
 
@@ -519,7 +632,10 @@ VideoMaterial* VideoNode::planes_material() {
     return material_;
 }
 
-void VideoNode::set_picture(VideoFrame picture, bool opengl) {
+void VideoNode::set_picture(VideoFrame picture, [[maybe_unused]] QRhi* rhi) {
+#if defined(Q_OS_ANDROID) || defined(RATCAST_VIDEO_DMA_BUF)
+    const bool opengl = rhi && rhi->backend() == QRhi::OpenGLES2;
+#endif
     QRectF source(0, 0, 1, 1);
     bool drawn = false;  // where it is
 #ifdef Q_OS_ANDROID
@@ -548,8 +664,16 @@ void VideoNode::set_picture(VideoFrame picture, bool opengl) {
             drawn = true;
         }
     }
-#else
-    (void)opengl;
+#elif defined(Q_OS_WIN)
+    if (OpenedPicture opened = OpenedPicture::open(picture, rhi); opened.texture) {
+        D3D11_TEXTURE2D_DESC desc;
+        opened.texture->GetDesc(&desc);
+        planes_material()->set_picture(std::move(opened), QSize(int(desc.Width), int(desc.Height)));
+        source = QRectF(0, 0, double(picture.width()) / desc.Width,
+                        double(picture.height()) / desc.Height);
+        drawn_in_place.fetch_add(1, std::memory_order_relaxed);
+        drawn = true;
+    }
 #endif
     if (!drawn) {
         if (picture.gpu()) {  // read out first
@@ -575,7 +699,7 @@ void VideoNode::place(const QRectF& rect) {
 }
 
 uint64_t pictures_drawn_in_place() noexcept {
-#ifdef RATCAST_VIDEO_DMA_BUF
+#ifdef RATCAST_VIDEO_IMPORTED_PLANES
     return drawn_in_place.load(std::memory_order_relaxed);
 #else
     return 0;

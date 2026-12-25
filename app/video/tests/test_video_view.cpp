@@ -199,7 +199,7 @@ TEST_F(VideoViewTest, ClearedItDrawsNothing) {
 }
 
 /// `picture` through a GPU's encoder and decoder, coming out in GPU memory
-/// (VA-API's on Linux); nullopt where there is no such decoder here.
+/// (VA-API's on Linux, Direct3D 11's on Windows); nullopt where there is no such decoder here.
 std::optional<VideoFrame> in_gpu_memory(const VideoFrame& picture) {
     for (const Codec codec : {Codec::H264, Codec::H265}) {
         if (!decodes_in_hardware(codec)) continue;
@@ -246,6 +246,11 @@ TEST_F(VideoViewTest, APictureInGpuMemoryIsDrawnAsFromMemory) {
     // Where Qt Quick draws through EGL (Wayland's), from the GPU's memory.
     if (QGuiApplication::platformName() == QStringLiteral("wayland") &&
         window_->rendererInterface()->graphicsApi() == QSGRendererInterface::OpenGL) {
+        EXPECT_GT(in_place, 0u) << "read into memory where it could be drawn in place";
+    }
+    // On Windows through Direct3D 11, on the GPU that decoded it (not WARP).
+    if (window_->rendererInterface()->graphicsApi() == QSGRendererInterface::Direct3D11 &&
+        !qEnvironmentVariableIntValue("QSG_RHI_PREFER_SOFTWARE_RENDERER")) {
         EXPECT_GT(in_place, 0u) << "read into memory where it could be drawn in place";
     }
     for (int y = 2; y < 120; y += 4) {

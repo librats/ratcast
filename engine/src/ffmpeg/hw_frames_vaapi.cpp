@@ -76,16 +76,7 @@ bool decodes(VADisplay display, VAProfile profile) {
 
 /// FFmpeg's own decoder of `codec`, which decodes through VAAPI if it does.
 const AVCodec* accelerated_decoder(Codec codec) noexcept {
-    const AVCodec* decoder = avcodec_find_decoder(codec_id(codec));
-    if (!decoder) return nullptr;
-    for (int i = 0;; ++i) {
-        const AVCodecHWConfig* config = avcodec_get_hw_config(decoder, i);
-        if (!config) return nullptr;
-        if (config->device_type == AV_HWDEVICE_TYPE_VAAPI &&
-            (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) {
-            return decoder;
-        }
-    }
+    return find_accelerated_decoder(codec_id(codec), AV_HWDEVICE_TYPE_VAAPI);
 }
 
 }  // namespace
@@ -164,12 +155,16 @@ bool decodes_on_gpu(Codec codec) {
     return on_gpu;
 }
 
-Result<BufferRefPtr> hw_decoding_device(Codec codec) {
+Result<HwDecoding> hw_decoding(Codec codec) {
     if (!decodes_on_gpu(codec)) return fail(Errc::Unavailable);
     Result<std::shared_ptr<vaapi::Device>> device = vaapi::Device::shared();
     if (!device) return fail(device.error());
-    return device_context(std::move(*device));
+    Result<BufferRefPtr> context = device_context(std::move(*device));
+    if (!context) return fail(context.error());
+    return HwDecoding{accelerated_decoder(codec), std::move(*context), true};
 }
+
+bool is_lost(const AVBufferRef&) noexcept { return false; }  // VA-API has no word for it
 
 std::optional<VideoFrame> take_hw_picture(AVFrame& frame, uint32_t width, uint32_t height,
                                           Timestamp capture_time, bool gpu) {

@@ -1,9 +1,10 @@
-// Decoding on the GPU through VAAPI: for every codec the GPU here decodes,
-// a stream as an encoder of this machine codes it comes out of VAAPI's
-// decoder as it does out of the CPU's, at once, in memory or — asked for —
-// as the device's own surfaces, which an encoder of the device takes as they
-// are. It finds its way again after a loss and follows the stream to another
-// size. Skipped for a codec the GPU does not decode.
+// Decoding on the GPU through FFmpeg (VAAPI on Linux, D3D11VA on Windows):
+// for every codec the GPU here decodes, a stream as an encoder of this machine
+// codes it comes out of the GPU's decoder as it does out of the CPU's, at
+// once, in memory or — asked for — in the device's memory, where an encoder of
+// the device takes it. It finds its way again after a loss, follows the stream
+// to another size, and gives way to the CPU's where the GPU does not decode a
+// stream. Skipped for a codec the GPU does not decode.
 
 #include <gtest/gtest.h>
 
@@ -14,7 +15,6 @@
 #include <string>
 #include <vector>
 
-#include "linux/vaapi.h"
 #include "ratcast/engine/pattern_source.h"
 #include "ratcast/engine/video_codec.h"
 
@@ -22,6 +22,14 @@ using namespace ratcast;
 using namespace std::chrono_literals;
 
 namespace {
+
+#ifdef _WIN32
+constexpr const char* kGpuDecoder = "(d3d11va)";
+constexpr GpuApi kGpuApi = GpuApi::D3D11;
+#else
+constexpr const char* kGpuDecoder = "(vaapi)";
+constexpr GpuApi kGpuApi = GpuApi::Vaapi;
+#endif
 
 /// One plane's sample at (x, y) of a 4:2:0 picture, NV12 or I420: plane 0 is
 /// luma, 1 and 2 the chroma planes (U, V) at half the size.
@@ -69,7 +77,7 @@ std::string case_name(const ::testing::TestParamInfo<CodecCase>& info) {
     return name;  // "H265"
 }
 
-class VaapiDecodingTest : public ::testing::TestWithParam<CodecCase> {
+class GpuDecodingTest : public ::testing::TestWithParam<CodecCase> {
 protected:
     void SetUp() override {
         if (!decodes_in_hardware(GetParam().codec))
@@ -141,16 +149,16 @@ protected:
     ColorSpace color_space_;
 };
 
-TEST_P(VaapiDecodingTest, DecodesOnTheGpu) {
-    EXPECT_TRUE(decoder_->info().name.ends_with("(vaapi)")) << decoder_->info().name;
+TEST_P(GpuDecodingTest, DecodesOnTheGpu) {
+    EXPECT_TRUE(decoder_->info().name.ends_with(kGpuDecoder)) << decoder_->info().name;
     const std::vector<Codec> codecs = live_video_decoders();
     EXPECT_NE(std::ranges::find(codecs, GetParam().codec), codecs.end());
 }
 
-TEST_P(VaapiDecodingTest, PicturesComeOutAsTheCpusDecoderMakesThem) {
+TEST_P(GpuDecodingTest, PicturesComeOutAsTheCpusDecoderMakesThem) {
     std::unique_ptr<VideoDecoder> cpu = open_decoder(false, false);
     ASSERT_TRUE(cpu);
-    EXPECT_FALSE(cpu->info().name.ends_with("(vaapi)")) << cpu->info().name;
+    EXPECT_FALSE(cpu->info().name.ends_with(kGpuDecoder)) << cpu->info().name;
     for (uint64_t i = 0; i < 30; ++i) {
         const EncodedFrame frame = encode(i);
         const std::vector<VideoFrame> gpu = decode(*decoder_, frame);
@@ -163,7 +171,7 @@ TEST_P(VaapiDecodingTest, PicturesComeOutAsTheCpusDecoderMakesThem) {
     }
 }
 
-TEST_P(VaapiDecodingTest, KeepsPicturesOnTheGpuWhenAsked) {
+TEST_P(GpuDecodingTest, KeepsPicturesOnTheGpuWhenAsked) {
     decoder_ = open_decoder(true, true);
     ASSERT_TRUE(decoder_);
     std::unique_ptr<VideoDecoder> cpu = open_decoder(false, false);
@@ -177,7 +185,7 @@ TEST_P(VaapiDecodingTest, KeepsPicturesOnTheGpuWhenAsked) {
         const std::vector<VideoFrame> soft = decode(*cpu, frame);
         ASSERT_EQ(gpu.size(), 1u) << "picture " << i;
         ASSERT_TRUE(gpu[0].gpu()) << "picture " << i << " in memory";
-        EXPECT_EQ(gpu[0].gpu()->device()->api(), GpuApi::Vaapi);
+        EXPECT_EQ(gpu[0].gpu()->device()->api(), kGpuApi);
         EXPECT_EQ(gpu[0].width(), width_);
         EXPECT_EQ(gpu[0].height(), height_);
         Result<VideoFrame> read = download_frame(gpu[0]);
@@ -188,25 +196,27 @@ TEST_P(VaapiDecodingTest, KeepsPicturesOnTheGpuWhenAsked) {
     }
 }
 
-TEST_P(VaapiDecodingTest, AnEncoderOfTheDeviceTakesItsPicturesAsTheyAre) {
+TEST_P(GpuDecodingTest, AnEncoderOfTheDeviceTakesItsPicturesAsTheyAre) {
     decoder_ = open_decoder(true, true);
     ASSERT_TRUE(decoder_);
-    Result<std::shared_ptr<vaapi::Device>> device = vaapi::Device::shared();
-    ASSERT_TRUE(device);
+    const std::vector<VideoFrame> first = decode(*decoder_, encode(0));
+    ASSERT_EQ(first.size(), 1u);
+    ASSERT_TRUE(first[0].gpu());
 
     VideoEncoderConfig config;
     config.codec = Codec::H264;
     config.width = width_;
     config.height = height_;
     config.bitrate = 2'000'000;
-    config.device = *device;
+    config.device = first[0].gpu()->device();
     Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
-    if (!encoder || !(*encoder)->info().gpu_input) GTEST_SKIP() << "no VAAPI encoder of H.264";
+    if (!encoder || !(*encoder)->info().gpu_input)
+        GTEST_SKIP() << "the device has no encoder of H.264";
     Result<std::unique_ptr<VideoDecoder>> back = open_video_decoder(
         {.codec = Codec::H264, .codec_config = {}, .gpu = false, .hardware = false});
     ASSERT_TRUE(back);
 
-    for (uint64_t i = 0; i < 10; ++i) {
+    for (uint64_t i = 1; i < 10; ++i) {
         std::vector<VideoFrame> decoded = decode(*decoder_, encode(i));
         ASSERT_EQ(decoded.size(), 1u);
         ASSERT_TRUE(decoded[0].gpu());
@@ -214,7 +224,7 @@ TEST_P(VaapiDecodingTest, AnEncoderOfTheDeviceTakesItsPicturesAsTheyAre) {
         ASSERT_TRUE((*encoder)->encode(decoded[0], false,
                                        [&](EncodedVideo&& v) { again.push_back(std::move(v)); }));
         ASSERT_EQ(again.size(), 1u);
-        decoded.clear();  // the surface goes back while the encoder may hold it
+        decoded.clear();  // its memory goes back while the encoder may hold it
         const std::vector<VideoFrame> out =
             decode(**back, {again[0].info, Buffer::copy_of(again[0].payload.bytes())});
         ASSERT_EQ(out.size(), 1u);
@@ -222,7 +232,18 @@ TEST_P(VaapiDecodingTest, AnEncoderOfTheDeviceTakesItsPicturesAsTheyAre) {
     }
 }
 
-TEST_P(VaapiDecodingTest, FindsItsWayAgainAtTheKeyframeAfterALoss) {
+TEST_P(GpuDecodingTest, DecodersShareADevice) {
+    decoder_ = open_decoder(true, true);
+    std::unique_ptr<VideoDecoder> other = open_decoder(true, true);
+    ASSERT_TRUE(decoder_ && other);
+    const EncodedFrame frame = encode(0);
+    const std::vector<VideoFrame> one = decode(*decoder_, frame);
+    const std::vector<VideoFrame> two = decode(*other, frame);
+    ASSERT_TRUE(one.size() == 1 && two.size() == 1 && one[0].gpu() && two[0].gpu());
+    EXPECT_EQ(one[0].gpu()->device(), two[0].gpu()->device());
+}
+
+TEST_P(GpuDecodingTest, FindsItsWayAgainAtTheKeyframeAfterALoss) {
     for (uint64_t i = 0; i < 5; ++i) ASSERT_EQ(decode(*decoder_, encode(i)).size(), 1u);
     (void)encode(5);  // lost
     for (uint64_t i = 6; i < 9; ++i) {
@@ -238,7 +259,7 @@ TEST_P(VaapiDecodingTest, FindsItsWayAgainAtTheKeyframeAfterALoss) {
     EXPECT_EQ(read_timestamp(next[0]), time_of(10));
 }
 
-TEST_P(VaapiDecodingTest, FollowsTheStreamToAnotherSize) {
+TEST_P(GpuDecodingTest, FollowsTheStreamToAnotherSize) {
     for (uint64_t i = 0; i < 3; ++i) ASSERT_EQ(decode(*decoder_, encode(i)).size(), 1u);
     // A size whose lines the codec codes in more (1080 in 1088: cropped).
     open_encoder(1920, 1080);
@@ -251,7 +272,7 @@ TEST_P(VaapiDecodingTest, FollowsTheStreamToAnotherSize) {
     }
 }
 
-TEST_P(VaapiDecodingTest, ReadsTheColorSpace) {
+TEST_P(GpuDecodingTest, ReadsTheColorSpace) {
     const ColorSpace color_space{ColorMatrix::BT601, ColorRange::Full};
     open_encoder(width_, height_, color_space);
     std::unique_ptr<VideoDecoder> gpu = open_decoder(true, true);
@@ -265,7 +286,38 @@ TEST_P(VaapiDecodingTest, ReadsTheColorSpace) {
     EXPECT_EQ(kept[0].color_space(), color_space);
 }
 
-INSTANTIATE_TEST_SUITE_P(Codecs, VaapiDecodingTest,
+// Pictures too small for a GPU's decoder (NVIDIA's takes AV1 from 128 x 128,
+// HEVC from 144 x 144): decoded all the same, by the CPU where the GPU will not.
+TEST_P(GpuDecodingTest, WhatTheGpuDoesNotDecodeTheCpuDoes) {
+    open_encoder(64, 64);
+    if (IsSkipped()) return;
+    for (const bool gpu : {false, true}) {
+        std::unique_ptr<VideoDecoder> decoder = open_decoder(gpu, true);
+        ASSERT_TRUE(decoder);
+        for (uint64_t i = 0; i < 5; ++i) {
+            const EncodedFrame frame = encode(i, i == 0);
+            const std::vector<VideoFrame> out = decode(*decoder, frame);
+            ASSERT_EQ(out.size(), 1u) << "picture " << i;
+            EXPECT_EQ(out[0].width(), 64u);
+            EXPECT_EQ(out[0].capture_time(), frame.info.capture_time);
+        }
+    }
+}
+
+// A keyframe that is no such thing is the frame's fault, not the GPU's.
+TEST_P(GpuDecodingTest, ABrokenKeyframeLeavesTheGpuDecoding) {
+    ASSERT_EQ(decode(*decoder_, encode(0)).size(), 1u);
+    EncodedFrame broken = encode(1, true);
+    const std::vector<uint8_t> noise(200, 0xA5);
+    broken.payload = Buffer::copy_of(noise);
+    (void)decoder_->decode(broken, [](VideoFrame&&) {});
+    const std::vector<VideoFrame> out = decode(*decoder_, encode(2, true));
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_EQ(read_timestamp(out[0]), time_of(2));
+    EXPECT_TRUE(decoder_->info().name.ends_with(kGpuDecoder)) << decoder_->info().name;
+}
+
+INSTANTIATE_TEST_SUITE_P(Codecs, GpuDecodingTest,
                          ::testing::Values(CodecCase{Codec::AV1}, CodecCase{Codec::H265},
                                            CodecCase{Codec::H264}),
                          case_name);

@@ -1245,7 +1245,7 @@ A 1080p picture is VCN's for about 5 ms (the thread waits, the CPU does nothing)
 to read it out (2 of them the CPU's). Into memory the GPU spares the CPU 60–65% of a picture's
 decoding but takes 1–3 ms longer than the CPU's decoder; kept on the GPU it is as quick or
 quicker, and the read is gone. Every picture is the CPU decoder's to the bit
-(`VaapiDecodingTest`).
+(`GpuDecodingTest`).
 
 Whole, `ratcast-send --source pattern --fixed-bitrate` to `ratcast-recv --headless` on the same
 host for 15 s, against `--cpu-decoding` (the tool reads every picture into memory):
@@ -1272,6 +1272,42 @@ decoder reads each picture into memory, the view uploads it):
 | drawn where they are: Wayland, % of a core | 33 | 26 |
 | drawn where they are: X11 with `QT_XCB_GL_INTEGRATION=xcb_egl` | 32 | 25 |
 | read into memory: X11, GLX | 52 | 53 |
+
+## Hardware decoding on Windows (4.3 c)
+
+An RTX 5080 on Windows 11, a release build with symbols. FFmpeg's own decoders hand NVDEC the
+decoding through D3D11VA; each picture comes out read into memory, or copied on the GPU into a
+texture the app's window draws from. `bench_codec`, per picture, streams of the pattern coded by
+NVENC:
+
+| | 720p | 1080p |
+|---|---:|---:|
+| av1 (d3d11va), kept in GPU memory: wall, ms | 0.4 | 0.7 |
+| av1 (d3d11va), into memory: wall / CPU, ms | 0.7 / 0.6 | 1.7 / 1.4 |
+| av1 on the CPU (dav1d): wall / CPU, ms | 2.1 / 2.7 | 4.6 / 5.7 |
+| hevc (d3d11va), kept in GPU memory: wall, ms | 0.5 | 0.8 |
+| hevc (d3d11va), into memory: wall / CPU, ms | 0.8 / 0.7 | 2.0 / 1.6 |
+| hevc on the CPU: wall / CPU, ms | 2.1 / 2.1 | 4.4 / 4.4 |
+| h264 (d3d11va), kept in GPU memory: wall, ms | 0.4 | 0.6 |
+| h264 (d3d11va), into memory: wall / CPU, ms | 0.7 / 0.6 | 1.6 / 1.4 |
+| h264 on the CPU: wall / CPU, ms | 1.3 / 1.3 | 2.9 / 2.8 |
+
+Most of what decoding into memory takes is reading the picture out, which the app does without.
+The first picture takes longer: some 10 ms, and 35 the first time in a process.
+
+Whole, `ratcast-send --source pattern --fixed-bitrate` to `ratcast-recv --headless` on the same
+host for 6 s, one run each, against `--cpu-decoding` (the tool reads every picture into memory):
+
+| | receiver CPU, % of a core | fps | latency p50 / p95, ms |
+|---|---:|---:|---:|
+| AV1 1080p60, 8 Mbit/s, D3D11VA | 7 | 62 | 10.0 / 10.2 |
+| the same on the CPU | 33 | 61 | 13.1 / 13.8 |
+| HEVC 1080p60, 8 Mbit/s, D3D11VA | 11 | 62 | 10.5 / 11.8 |
+| the same on the CPU | 26 | 62 | 13.3 / 14.1 |
+| H.264 2160p, 20 Mbit/s, D3D11VA | 9 | 31 | 36.9 / 37.9 |
+| the same on the CPU | 35 | 31 | 45.1 / 50.2 |
+| HEVC 2160p, 20 Mbit/s, D3D11VA | 8 | 31 | 35.8 / 39.9 |
+| the same on the CPU | 56 | 31 | 48.1 / 52.2 |
 
 ## Stage 6, measured whole
 

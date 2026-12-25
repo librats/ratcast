@@ -738,9 +738,26 @@ encoding, and a 1440p60 game is captured and encoded without a CPU copy.
     textures takes nothing else. Measured on the Windows machine's 1080p60 desktop
     (`docs/bench.md`): the sender's CPU from 29% of a core to 4%, at the same frame rate. Its
     screens are 1080p; 1440p and 4K pictures from the GPU are encoded in tests, not captured.
-    Left out: hardware decoding into textures for the app to draw, and a
-    choice of adapter — the device is the default adapter's, and on a machine whose screens are
-    on another GPU an encoder that will not open on it opens from memory.
+    Left out: a choice of adapter — the device is the default adapter's, and on a machine whose
+    screens are on another GPU an encoder that will not open on it opens from memory.
+  - **(c) Hardware decoding through D3D11VA** ✅: as VAAPI's (4.1 c), behind the same
+    `hw_decoding.h`: where the GPU decodes a codec as senders code it (its profiles for H.264
+    High, HEVC Main, AV1 Profile 0, into NV12), FFmpeg's own decoder opens on a D3D11 device of
+    the engine's (`hw_frames_d3d11.cpp`), one for the process and kept once it is found to decode:
+    making one takes some 100 ms, which held a network thread as a player started. FFmpeg names
+    libdav1d first for AV1, so its own `av1` is looked for by the device it decodes on
+    (`find_accelerated_decoder()`; VAAPI's AV1 was never reached before that). The app's window is
+    drawn by a device of Qt's, and a decoder's array of surfaces is its device's alone: each
+    picture is copied on the GPU into an NV12 texture of its own size that both devices open
+    (`windows/shared_pictures.h`, `ratcast/engine/shared_texture.h`) and waited for in the
+    decoder's thread, and `VideoNode` draws its planes through views of R8 and RG8. A GPU that
+    shares no NV12, another way of drawing (Vulkan, WARP) and the tools read pictures into memory.
+    A keyframe the GPU does not decode — a size it does not take, a driver that decodes nothing,
+    a GPU reset — goes to another decoder in place of its own: the GPU's anew if it was lost, else
+    the CPU's. Every picture is the CPU decoder's to the bit (`GpuDecodingTest`, on NVIDIA; in a
+    Windows 10 VM on VirtualBox's driver too, which decodes on the host's GPU and shares nothing).
+    1080p60 costs a viewer 7–11% of a core against 26–33% on the CPU, 4K 8–9 against 35–56, each
+    picture 3–12 ms sooner (`docs/bench.md`). Not tried: AMD's and Intel's GPUs, a GPU reset.
 - **4.4 macOS:** as 4.3 (a) and (b) on Windows, every backend Linux has on the system's own
   APIs (`engine/src/macos/`, Objective-C++ where the API is Objective-C), macOS 14 at least
   (ScreenCaptureKit's picker came with it), Apple Silicon first. No Mac at hand: built and tested
@@ -1143,8 +1160,8 @@ anyone's.
   headless `ratcast-recv`: 1080p60 at 60 fps, no stall); the room under netem with a viewer
   far narrower than the others (`bench/netem.py --room 4 --share --member-paths
   local,local,cap-3`, `ratcast-room --layers 1` against the default 3) is left to a Linux
-  host. Left: hardware decoding on the desktop (D3D11VA, VideoToolbox, VAAPI; FFmpeg's
-  software today, which the speed says), what is learnt of the decoder kept across runs, the
+  host. Left: hardware decoding on macOS (VideoToolbox; FFmpeg's software today, which
+  the speed says), what is learnt of the decoder kept across runs, the
   layers below the largest scaled by the GPU, temporal layers (a viewer whose decoder keeps up
   with half the frame rate).
 

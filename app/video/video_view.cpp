@@ -58,6 +58,8 @@ bool VideoView::drawsGpuPictures() {
         return true;
     // X11's OpenGL is GLX unless asked otherwise.
     return platform == QStringLiteral("xcb") && qgetenv("QT_XCB_GL_INTEGRATION") == "xcb_egl";
+#elif defined(Q_OS_WIN)
+    return QQuickWindow::graphicsApi() == QSGRendererInterface::Direct3D11;  // Qt's default
 #else
     return false;
 #endif
@@ -91,9 +93,7 @@ QSGNode* VideoView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     }
     if (picture) {
         if (!node) node = new VideoNode;
-        node->set_picture(std::move(*picture),
-                          window() && window()->rendererInterface()->graphicsApi() ==
-                                          QSGRendererInterface::OpenGL);
+        node->set_picture(std::move(*picture), window() ? window()->rhi() : nullptr);
     } else if (cleared) {
         delete node;
         return nullptr;

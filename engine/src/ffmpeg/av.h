@@ -14,6 +14,7 @@ extern "C" {
 #include <libavutil/dict.h>
 #include <libavutil/error.h>
 #include <libavutil/frame.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/pixfmt.h>
 }
 
@@ -64,6 +65,11 @@ AVCodecID codec_id(Codec codec) noexcept;
 /// The decoder to use for `id`: FFmpeg's own, except for AV1, whose own
 /// decodes only through a hardware accelerator — libdav1d instead.
 const AVCodec* find_decoder(AVCodecID id) noexcept;
+
+/// FFmpeg's own decoder for `id`, which hands the decoding to a device of
+/// `type` given it (hw_device_ctx); null if this build has none. Not always
+/// the one FFmpeg names first: for AV1 that is libdav1d, the CPU's.
+const AVCodec* find_accelerated_decoder(AVCodecID id, AVHWDeviceType type) noexcept;
 
 AVPixelFormat pixel_format(PixelFormat format) noexcept;
 std::optional<PixelFormat> pixel_format(AVPixelFormat format) noexcept;

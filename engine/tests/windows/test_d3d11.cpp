@@ -1,7 +1,8 @@
 // Pictures in Direct3D 11's memory: uploaded and read back as they were, made
 // from BGRA by the GPU's video processor in the colours the CPU's conversion
 // gives, from a pool that runs dry while its pictures are held, and made
-// smaller where they are. Skipped where there is no device, or no video
+// smaller where they are; and copied into textures another device opens, as a
+// view's does. Skipped where there is no device, or no video
 // processor (WARP).
 
 #include "windows/d3d11.h"
@@ -12,12 +13,15 @@
 #include <array>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "ratcast/engine/pattern_source.h"
+#include "ratcast/engine/shared_texture.h"
 #include "ratcast/engine/video_convert.h"
 #include "video/gpu_scaler.h"
 #include "windows/nv12_converter.h"
+#include "windows/shared_pictures.h"
 
 using namespace ratcast;
 using namespace std::chrono_literals;
@@ -118,6 +122,7 @@ protected:
         desc.Format = DXGI_FORMAT_NV12;
         desc.SampleDesc.Count = 1;
         desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_DECODER;  // as a decoder's own
         win::ComPtr<ID3D11Texture2D> texture;
         EXPECT_HRESULT_SUCCEEDED(device_->get()->CreateTexture2D(&desc, data.data(), &texture));
         return texture;
@@ -418,4 +423,63 @@ TEST_F(D3D11Test, TheFrameScalerMakesAGpuPictureSmallerWhereItIs) {
     Result<VideoFrame> cpu = shrink_frame(*nv12, 2);
     ASSERT_TRUE(cpu);
     EXPECT_TRUE(same_blocks(*gpu, *cpu));
+}
+
+TEST_F(D3D11Test, AnotherDeviceReadsASharedPictureWhereItIs) {
+    d3d11::SharedPictures pictures(device_);
+    if (!pictures.available()) GTEST_SKIP() << "the GPU shares no NV12 textures";
+    Result<std::shared_ptr<d3d11::Device>> other = d3d11::Device::create();
+    ASSERT_TRUE(other);
+
+    // Out of an array of larger textures, as a decoder's are: 1080 lines in 1088.
+    std::vector<VideoFrame> drawn;
+    std::vector<VideoFrame> wanted;
+    for (uint64_t i = 0; i < 4; ++i) {
+        drawn.push_back(draw_pattern({PixelFormat::NV12, 1920, 1088}, i * 7, Timestamp{}));
+        const VideoFrame::Plane planes[] = {drawn[i].plane(0), drawn[i].plane(1)};
+        wanted.emplace_back(PixelFormat::NV12, 1920u, 1080u, planes, nullptr, Timestamp{});
+    }
+    const win::ComPtr<ID3D11Texture2D> array = slices_of(drawn);
+    ASSERT_TRUE(array);
+
+    const auto read_there = [&](const VideoFrame& picture) -> Result<VideoFrame> {
+        const std::optional<SharedTexture> shared = shared_texture_of(picture);
+        if (!shared) return fail(Errc::Unsupported);
+        EXPECT_EQ(shared->width, 1920u);
+        EXPECT_EQ(shared->height, 1080u);
+        win::ComPtr<ID3D11Texture2D> opened;
+        if (FAILED((*other)->get()->OpenSharedResource(shared->handle, IID_PPV_ARGS(&opened))))
+            return fail(Errc::Unavailable);
+        MutableVideoFrame memory = MutableVideoFrame::allocate(PixelFormat::NV12, 1920, 1080);
+        if (Result<void> read = (*other)->read(*opened.Get(), 0, memory); !read)
+            return fail(read.error());
+        return std::move(memory).freeze(picture.capture_time());
+    };
+
+    // More held at once than are kept for the next, twice over: each its own
+    // whatever is copied after it, and the textures given back used again.
+    for (int round = 0; round < 2; ++round) {
+        std::vector<VideoFrame> held;
+        for (uint32_t i = 0; i < 12; ++i) {
+            Result<VideoFrame> picture = pictures.copy(*array.Get(), i % 4, 1920, 1080,
+                                                       Timestamp{std::chrono::seconds(i)}, {});
+            ASSERT_TRUE(picture);
+            ASSERT_TRUE(picture->gpu());
+            EXPECT_EQ(picture->capture_time(), Timestamp{std::chrono::seconds(i)});
+            held.push_back(std::move(*picture));
+        }
+        for (uint32_t i = 0; i < 12; ++i) {
+            const Result<VideoFrame> there = read_there(held[i]);
+            ASSERT_TRUE(there);
+            EXPECT_TRUE(same_samples(*there, wanted[i % 4])) << "picture " << i;
+        }
+    }
+}
+
+TEST_F(D3D11Test, OnlyASharedPictureHasATextureToOpen) {
+    const VideoFrame in_memory = draw_pattern({PixelFormat::NV12, 64, 64}, 0, Timestamp{});
+    EXPECT_FALSE(shared_texture_of(in_memory));
+    Result<VideoFrame> uploaded = d3d11::upload(device_, in_memory);
+    ASSERT_TRUE(uploaded);
+    EXPECT_FALSE(shared_texture_of(*uploaded));
 }

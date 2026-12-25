@@ -72,10 +72,11 @@ if(RATCAST_FFMPEG_FOUND)
     # IOSurfaces go to VideoToolbox on its own API, below, not through FFmpeg.
     # VAAPI's encoders take frames of a device FFmpeg opens (hw_frames.cpp),
     # or the VA-API device's surfaces as they are where the build has it;
-    # its decoders decode on the same device (hw_decoding.h).
+    # its decoders decode on the same device (hw_decoding.h), as D3D11VA's do
+    # on Direct3D 11's.
     if(WIN32)
-        target_sources(ratcast_engine PRIVATE
-            src/ffmpeg/hw_frames_d3d11.cpp src/ffmpeg/hw_decoding_none.cpp)
+        target_sources(ratcast_engine PRIVATE src/ffmpeg/hw_frames_d3d11.cpp)
+        target_link_libraries(ratcast_engine PRIVATE dxguid)  # the decoders' profiles
     elseif(RATCAST_VAAPI_FOUND)
         target_sources(ratcast_engine PRIVATE src/ffmpeg/hw_frames_vaapi.cpp)
     else()
@@ -165,6 +166,7 @@ elseif(WIN32)
         src/windows/nv12_converter.cpp
         src/windows/screen_awake.cpp
         src/windows/screen_capture.cpp
+        src/windows/shared_pictures.cpp
         src/windows/texture_reader.cpp
         src/windows/wasapi_audio.cpp
     )

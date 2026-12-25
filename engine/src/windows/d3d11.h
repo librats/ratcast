@@ -11,7 +11,9 @@
  * thread's — a copy and the map that reads it — and FFmpeg takes the same.
  *
  * A Picture is the GpuPicture of D3D11: an NV12 texture of the device's (one
- * slice of it), read back into memory through a staging texture.
+ * slice of it), read back into memory through a staging texture. One in a
+ * texture that is shared can be drawn by another device of the same GPU (a
+ * view's, ratcast/engine/shared_texture.h): see shared_pictures.h.
  */
 
 #include <d3d11_4.h>
@@ -46,6 +48,13 @@ public:
     /// colour conversion, and what FFmpeg's D3D11 frames need.
     bool video() const noexcept { return video_; }
 
+    /// Whether the GPU went from under it (its driver replaced or reset).
+    bool lost() const noexcept { return device_->GetDeviceRemovedReason() != S_OK; }
+
+    /// Wait until the GPU has done all it was given so far, the lock not held
+    /// meanwhile. Unavailable if it does not in some seconds, or is lost.
+    Result<void> finish() const;
+
     /// Copy slice `index` of the NV12 texture `texture` into `into`, of its
     /// size. Waits for the GPU.
     Result<void> read(ID3D11Texture2D& texture, uint32_t index, MutableVideoFrame& into) const;
@@ -79,8 +88,10 @@ class Picture final : public GpuPicture {
 public:
     /// Slice `index` of `texture`, an NV12 texture of `device`'s; `owner` is
     /// kept for as long as the picture is (a pool's slot, given back then).
+    /// `shared` is the texture's handle for other devices, if it has one: the
+    /// picture is done drawing then.
     Picture(std::shared_ptr<Device> device, win::ComPtr<ID3D11Texture2D> texture, uint32_t index,
-            std::shared_ptr<const void> owner = nullptr) noexcept;
+            std::shared_ptr<const void> owner = nullptr, HANDLE shared = nullptr) noexcept;
 
     const std::shared_ptr<GpuDevice>& device() const noexcept override { return device_; }
     Result<void> read(MutableVideoFrame& into) const override;
@@ -88,12 +99,14 @@ public:
     const Device& d3d11() const noexcept { return static_cast<const Device&>(*device_); }
     ID3D11Texture2D* texture() const noexcept { return texture_.Get(); }
     uint32_t index() const noexcept { return index_; }
+    HANDLE shared() const noexcept { return shared_; }
 
 private:
     std::shared_ptr<GpuDevice> device_;
     win::ComPtr<ID3D11Texture2D> texture_;
     uint32_t index_;
     std::shared_ptr<const void> owner_;
+    HANDLE shared_;
 };
 
 /// The D3D11 picture in `frame`, if that is what it carries.

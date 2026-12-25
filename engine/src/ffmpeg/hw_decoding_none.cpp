@@ -6,7 +6,9 @@ namespace ratcast::av {
 
 bool decodes_on_gpu(Codec) { return false; }
 
-Result<BufferRefPtr> hw_decoding_device(Codec) { return fail(Errc::Unavailable); }
+Result<HwDecoding> hw_decoding(Codec) { return fail(Errc::Unavailable); }
+
+bool is_lost(const AVBufferRef&) noexcept { return false; }
 
 std::optional<VideoFrame> take_hw_picture(AVFrame&, uint32_t, uint32_t, Timestamp, bool) {
     return std::nullopt;

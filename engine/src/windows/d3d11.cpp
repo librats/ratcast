@@ -1,9 +1,12 @@
 #include "windows/d3d11.h"
 
+#include <dxgi1_2.h>
+
 #include <cstring>
 #include <utility>
 #include <vector>
 
+#include "ratcast/engine/shared_texture.h"
 #include "ratcast/log.h"
 
 namespace ratcast::d3d11 {
@@ -16,6 +19,10 @@ HRESULT create_device(D3D_DRIVER_TYPE type, UINT flags, ComPtr<ID3D11Device>& de
     return D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : type, nullptr, flags,
                              nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context);
 }
+
+/// How long the GPU may take over what it was given: longer than Windows lets
+/// it hang (two seconds) before it resets it.
+constexpr DWORD kFinishMs = 4000;
 
 /// `rows` rows of `row_bytes` each, from one stride to another.
 void copy_rows(const uint8_t* from, size_t from_stride, uint8_t* to, size_t to_stride,
@@ -71,6 +78,21 @@ Result<std::shared_ptr<Device>> Device::create() {
     return device;
 }
 
+Result<void> Device::finish() const {
+    ComPtr<IDXGIDevice2> dxgi;
+    if (const HRESULT result = device_.As(&dxgi); FAILED(result)) return fail(win::errc_of(result));
+    const win::Handle done = win::make_event();
+    if (!done) return fail(Errc::Internal);
+    {
+        const Lock lock(*this);  // it flushes the immediate context
+        if (const HRESULT result = dxgi->EnqueueSetEvent(done.get()); FAILED(result))
+            return fail(win::errc_of(result));
+    }
+    if (WaitForSingleObject(done.get(), kFinishMs) != WAIT_OBJECT_0 || lost())
+        return fail(Errc::Unavailable);
+    return {};
+}
+
 Result<void> Device::read(ID3D11Texture2D& texture, uint32_t index, MutableVideoFrame& into) const {
     if (into.format() != PixelFormat::NV12) return fail(Errc::Unsupported);
     const uint32_t width = into.width();
@@ -122,11 +144,12 @@ Result<void> Device::read(ID3D11Texture2D& texture, uint32_t index, MutableVideo
 }
 
 Picture::Picture(std::shared_ptr<Device> device, ComPtr<ID3D11Texture2D> texture, uint32_t index,
-                 std::shared_ptr<const void> owner) noexcept
+                 std::shared_ptr<const void> owner, HANDLE shared) noexcept
     : device_(std::move(device)),
       texture_(std::move(texture)),
       index_(index),
-      owner_(std::move(owner)) {}
+      owner_(std::move(owner)),
+      shared_(shared) {}
 
 Result<void> Picture::read(MutableVideoFrame& into) const {
     return d3d11().read(*texture_.Get(), index_, into);
@@ -171,3 +194,15 @@ Result<VideoFrame> upload(const std::shared_ptr<Device>& device, const VideoFram
 }
 
 }  // namespace ratcast::d3d11
+
+namespace ratcast {
+
+std::optional<SharedTexture> shared_texture_of(const VideoFrame& picture) noexcept {
+    const d3d11::Picture* gpu = d3d11::picture_of(picture);
+    if (!gpu || !gpu->shared()) return std::nullopt;
+    D3D11_TEXTURE2D_DESC desc;
+    gpu->texture()->GetDesc(&desc);
+    return SharedTexture{gpu->shared(), desc.Width, desc.Height};
+}
+
+}  // namespace ratcast

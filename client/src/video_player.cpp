@@ -360,6 +360,8 @@ void VideoPlayer::decode(const Arrival& arrival) {
         stats_.max_decode_time = std::max(stats_.max_decode_time, took);
         if (slow) stats_.slow_decode_time = *slow;
         if (!decoded) ++stats_.decode_errors;
+        // The CPU's may take over from the GPU's (VideoDecoderConfig::hardware).
+        if (stats_.decoder != decoder_->info().name) stats_.decoder = decoder_->info().name;
     }
     if (!decoded) {
         LOG_WARN("client", "stream " << stream() << ": frame " << frame.info.number

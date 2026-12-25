@@ -8,9 +8,9 @@
 // that costs: the slowest of them and, for an encoder that cannot change its
 // rate in flight, how many pictures on the new encoder takes over (with a
 // keyframe — its size is the other cost). Where a decoder hands pictures out
-// in GPU memory when asked (Android's), the same frames through one so asked
+// in GPU memory when asked (a GPU's), the same frames through one so asked
 // too: what decoding for a view that draws them there costs. Where the
-// decoder is the GPU's (VAAPI's), the CPU's too, each with the processor
+// decoder is the GPU's (VAAPI's, D3D11VA's), the CPU's too, each with the processor
 // time it took: what decoding on the GPU spares.
 //
 // Then encoding alone at a screen's sizes (1080, 1440 and 2160 lines), as a
@@ -39,6 +39,8 @@
 #include "sleeper.h"
 
 #ifdef _WIN32
+#include <intrin.h>
+
 #include "windows/d3d11.h"
 #include "windows/nv12_converter.h"
 #endif
@@ -60,7 +62,23 @@ double ms_since(std::chrono::steady_clock::time_point start) {
 }
 
 /// The processor time this process has taken, every thread's, in ms.
-double cpu_ms() { return 1000.0 * double(std::clock()) / CLOCKS_PER_SEC; }
+double cpu_ms() {
+#ifdef _WIN32
+    // MSVC's clock() is the wall's, and the times Windows counts step in 15.6
+    // ms: its cycles instead, which tick as the processor's time stamp does.
+    static const double cycles_per_ms = [] {
+        const auto start = std::chrono::steady_clock::now();
+        const uint64_t from = __rdtsc();
+        while (ms_since(start) < 20) {}
+        return double(__rdtsc() - from) / ms_since(start);
+    }();
+    ULONG64 cycles = 0;
+    QueryProcessCycleTime(GetCurrentProcess(), &cycles);
+    return double(cycles) / cycles_per_ms;
+#else
+    return 1000.0 * double(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
 
 void run(Codec codec, const std::string& name, Size size) {
     VideoEncoderConfig config;

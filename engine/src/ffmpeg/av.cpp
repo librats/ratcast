@@ -51,6 +51,20 @@ const AVCodec* find_decoder(AVCodecID id) noexcept {
     return avcodec_find_decoder(id);
 }
 
+const AVCodec* find_accelerated_decoder(AVCodecID id, AVHWDeviceType type) noexcept {
+    void* position = nullptr;
+    while (const AVCodec* codec = av_codec_iterate(&position)) {
+        if (codec->id != id || !av_codec_is_decoder(codec)) continue;
+        for (int i = 0; const AVCodecHWConfig* config = avcodec_get_hw_config(codec, i); ++i) {
+            if (config->device_type == type &&
+                (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) {
+                return codec;
+            }
+        }
+    }
+    return nullptr;
+}
+
 AVPixelFormat pixel_format(PixelFormat format) noexcept {
     switch (format) {
         case PixelFormat::I420: return AV_PIX_FMT_YUV420P;
