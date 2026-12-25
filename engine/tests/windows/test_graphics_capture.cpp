@@ -127,6 +127,22 @@ private:
     std::thread thread_;
 };
 
+/// The calling thread in physical pixels, as the app's are, for as long as it
+/// lives; then as it was, so that the tests after are not changed.
+class PhysicalPixels {
+public:
+    PhysicalPixels()
+        : previous_(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {}
+    ~PhysicalPixels() {
+        if (previous_) SetThreadDpiAwarenessContext(previous_);
+    }
+    PhysicalPixels(const PhysicalPixels&) = delete;
+    PhysicalPixels& operator=(const PhysicalPixels&) = delete;
+
+private:
+    DPI_AWARENESS_CONTEXT previous_;
+};
+
 /// What a capture handed out, for the test thread to wait on.
 class Seen {
 public:
@@ -540,6 +556,8 @@ TEST_F(GraphicsCaptureTest, AScreenAndAWindowArePreviewedSmallAsTheyMove) {
 }
 
 TEST_F(GraphicsCaptureTest, AMinimisedWindowIsOfferedAndSendsPicturesOnceItIsBack) {
+    // Where a minimised window goes back to is told in the thread's own pixels.
+    const PhysicalPixels physical;
     TestWindow window(RGB(200, 160, 30), true);
     const SIZE size = window.size();
     ShowWindow(window.get(), SW_SHOWMINNOACTIVE);
