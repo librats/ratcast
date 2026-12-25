@@ -93,31 +93,14 @@ protected:
 
     /// `pictures`, NV12 in memory, each of the same size, as the slices of
     /// one texture array of the device's: a decoder's own where it has one,
-    /// else (WARP) a plain one, which D3D11 makes of two slices at most.
+    /// else (WARP) a plain one, which D3D11 makes of two slices at most. Each
+    /// is copied in on the GPU, as a decoder's are drawn there: given an
+    /// array's contents from memory, AMD's driver puts all but the first
+    /// slice's elsewhere, and writes past its own memory.
     win::ComPtr<ID3D11Texture2D> slices_of(const std::vector<VideoFrame>& pictures) {
-        const uint32_t width = pictures.front().width();
-        const uint32_t height = pictures.front().height();
-        // Each slice's contents as D3D11 takes NV12's: the luma rows, then
-        // the chroma rows, one pitch apart.
-        const size_t pitch = width;
-        std::vector<std::vector<uint8_t>> contents;
-        std::vector<D3D11_SUBRESOURCE_DATA> data;
-        for (const VideoFrame& picture : pictures) {
-            std::vector<uint8_t>& bytes = contents.emplace_back(pitch * height * 3 / 2);
-            for (uint32_t y = 0; y < height; ++y) {
-                std::copy_n(picture.plane(0).data + y * picture.plane(0).stride, width,
-                            bytes.data() + y * pitch);
-            }
-            for (uint32_t y = 0; y < height / 2; ++y) {
-                std::copy_n(picture.plane(1).data + y * picture.plane(1).stride, width,
-                            bytes.data() + (height + y) * pitch);
-            }
-        }
-        for (const std::vector<uint8_t>& bytes : contents)
-            data.push_back({bytes.data(), UINT(pitch), 0});
         D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = width;
-        desc.Height = height;
+        desc.Width = pictures.front().width();
+        desc.Height = pictures.front().height();
         desc.MipLevels = 1;
         desc.ArraySize = UINT(pictures.size());
         desc.Format = DXGI_FORMAT_NV12;
@@ -129,7 +112,16 @@ protected:
                              ? D3D11_BIND_DECODER
                              : D3D11_BIND_SHADER_RESOURCE;
         win::ComPtr<ID3D11Texture2D> texture;
-        EXPECT_HRESULT_SUCCEEDED(device_->get()->CreateTexture2D(&desc, data.data(), &texture));
+        EXPECT_HRESULT_SUCCEEDED(device_->get()->CreateTexture2D(&desc, nullptr, &texture));
+        if (!texture) return texture;
+        for (UINT i = 0; i < desc.ArraySize; ++i) {
+            const Result<VideoFrame> uploaded = d3d11::upload(device_, pictures[i]);
+            EXPECT_TRUE(uploaded);
+            if (!uploaded) return nullptr;
+            const d3d11::Lock lock(*device_);
+            device_->context()->CopySubresourceRegion(
+                texture.Get(), i, 0, 0, 0, d3d11::picture_of(*uploaded)->texture(), 0, nullptr);
+        }
         return texture;
     }
 
