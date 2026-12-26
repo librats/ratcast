@@ -1944,7 +1944,10 @@ a desktop, the call held while the app is in the background.
   `ratcast/engine/in_call.h`; Java of the engine's own, `engine/src/android/java`, built into
   the app's package): the audio mode a call's, its sound to a headset where one is connected
   and to the loudspeaker otherwise (`setCommunicationDevice()`, following headsets as they
-  come and go; before Android 12 the speakerphone), audio focus held, and a foreground
+  come and go; before Android 12 the speakerphone) — or to the output the user chose in the
+  settings, of those a call can go to (`list_audio_outputs()`, `android/call_route.h`: the
+  loudspeaker, the earpiece, a headset; by kind, Android telling no Bluetooth headset's name
+  without `BLUETOOTH_CONNECT`), while it is there —, audio focus held, and a foreground
   service (`CallService`, its notification opening the app) of the media-playback type and,
   once the microphone is allowed, the microphone's: the voice heard with the app in the
   background, all of it given back as the room is left. On the Android 13 device a call's

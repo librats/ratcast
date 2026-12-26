@@ -1107,12 +1107,20 @@
         <translation>スピーカー</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>ヘッドセット、なければスピーカー</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>カメラ</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>最初に見つかったカメラ</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>マイクはヘッドセットのもの、なければ電話本体のものです。</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>このウィンドウの音声をほかの音と分けられないため、音声なしで共有しています。</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>スピーカー</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>受話口</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>有線ヘッドセット</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>USB ヘッドセット</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>Bluetooth ヘッドセット</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

@@ -1107,12 +1107,20 @@
         <translation>Hoparlör</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>Kulaklık, yoksa hoparlör</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>Kamera</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>İlk bulunan</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>Mikrofon kulaklığınkidir, yoksa telefonun kendisininki.</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>Bu pencerenin sesi diğerlerinden ayrılamıyor: sessiz paylaşılıyor.</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>Hoparlör</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>Ahize</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>Kablolu kulaklık</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>USB kulaklık</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>Bluetooth kulaklık</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

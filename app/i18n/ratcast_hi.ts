@@ -1107,12 +1107,20 @@
         <translation>स्पीकर</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>हेडसेट, नहीं तो लाउडस्पीकर</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>कैमरा</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>पहला उपलब्ध कैमरा</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>माइक्रोफ़ोन हेडसेट का है, नहीं तो फ़ोन का अपना।</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>इस विंडो की आवाज़ बाकी से अलग नहीं की जा सकती: इसे बिना आवाज़ के शेयर किया जा रहा है।</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>लाउडस्पीकर</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>ईयरपीस</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>तार वाला हेडसेट</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>USB हेडसेट</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>Bluetooth हेडसेट</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

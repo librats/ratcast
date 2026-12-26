@@ -1107,12 +1107,20 @@
         <translation>Динамики</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>Гарнитура, а без неё — громкая связь</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>Камера</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>Первая найденная</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>Микрофон — гарнитуры, а без неё — самого телефона.</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>Звук этого окна не отделить от остального: оно показано без звука.</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>Громкая связь</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>Разговорный динамик</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>Проводная гарнитура</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>USB-гарнитура</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>Bluetooth-гарнитура</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

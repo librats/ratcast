@@ -1107,12 +1107,20 @@
         <translation>Haut-parleur</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>Un casque, sinon le haut-parleur</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>Caméra</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>La première disponible</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>Le micro est celui du casque, sinon celui du téléphone.</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>Le son de cette fenêtre ne peut pas être séparé du reste : elle est partagée sans son.</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>Haut-parleur</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>Écouteur du téléphone</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>Casque filaire</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>Casque USB</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>Casque Bluetooth</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

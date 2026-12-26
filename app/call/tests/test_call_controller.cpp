@@ -1014,6 +1014,25 @@ CallController::Environment with_devices(const QString& settings_file,
     return devices;
 }
 
+TEST_F(CallControllerTest, ASoundDeviceWithNoNameIsShownByWhatItIs) {
+    CallController::Environment phone = environment();
+    phone.list_speakers = [] {
+        return std::vector<AudioDeviceInfo>{
+            {.id = "speaker", .name = "", .kind = AudioDeviceKind::Loudspeaker},
+            {.id = "bluetooth:Buds", .name = "Buds", .kind = AudioDeviceKind::Bluetooth},
+            {.id = "usb", .name = "USB speakers"}};
+    };
+    ann_.setEnvironment(phone);
+    ann_.listDevices();
+    ASSERT_EQ(ann_.speakerDevices().size(), 3);
+    const auto name = [&](int device) {
+        return ann_.speakerDevices()[device].toMap().value("name").toString();
+    };
+    EXPECT_EQ(name(0), "Loudspeaker");
+    EXPECT_EQ(name(1), "Bluetooth headset (Buds)");
+    EXPECT_EQ(name(2), "USB speakers");
+}
+
 TEST_F(CallControllerTest, TheDevicesChosenAreKeptAndUsed) {
     QTemporaryDir kept;
     ASSERT_TRUE(kept.isValid());

@@ -6,7 +6,8 @@
  *
  * A desktop needs no telling. A phone does: on Android, while an InCall
  * lives, the audio mode is a call's, the call's sound (AudioOutputOptions::
- * call) goes to a headset where one is connected and to the loudspeaker
+ * call) goes to the device it was opened with (list_audio_outputs()), or,
+ * with none, to a headset where one is connected and to the loudspeaker
  * otherwise — never the earpiece a call's sound goes to by default — and
  * follows headsets as they come and go; audio focus is held, other
  * applications' sound stopped or ducked; and a foreground service, with its

@@ -360,8 +360,4 @@ void AudioPlayback::stop() {
     stream_.reset();
 }
 
-// ── Devices ─────────────────────────────────────────────────────────────────
-
-Result<std::vector<AudioDeviceInfo>> list_devices(bool) { return std::vector<AudioDeviceInfo>{}; }
-
 }  // namespace ratcast::aaudio

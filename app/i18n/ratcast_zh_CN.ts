@@ -1107,12 +1107,20 @@
         <translation>扬声器</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>耳机，没有则用扬声器</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>摄像头</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>第一个可用的摄像头</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>麦克风使用耳机的，没有则用手机自带的。</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>无法将此窗口的声音与其他声音分开：已在无声状态下共享。</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>扬声器</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>听筒</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>有线耳机</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>USB 耳机</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>蓝牙耳机</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

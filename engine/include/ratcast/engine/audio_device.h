@@ -40,18 +40,32 @@ namespace ratcast {
 
 // ── Devices ─────────────────────────────────────────────────────────────────
 
+/// What a device is, where the system says that and has no name for it.
+enum class AudioDeviceKind : uint8_t {
+    Unknown,      ///< named by its `name`
+    Loudspeaker,  ///< a phone's own
+    Earpiece,     ///< a phone's, held to the ear
+    Wired,        ///< a headset or headphones plugged in
+    Usb,
+    Bluetooth,
+};
+
 /// A sound device, as the system lists it.
 struct AudioDeviceInfo {
     /// What `device` takes: the same from one run to the next (on Linux a
     /// PipeWire node's name; on Windows an endpoint's id; on macOS a device's
     /// UID).
     std::string id;
-    std::string name;  ///< as the system names it, for a UI
+    std::string name;  ///< as the system names it, for a UI; may be "" if `kind` is known
+    AudioDeviceKind kind = AudioDeviceKind::Unknown;
 };
 
 /// The inputs there are now — microphones, and anything else the system
 /// lists as one — and the outputs. Fail with Unavailable where this system
-/// has no way to reach them; none there is an empty list.
+/// has no way to reach them; none there is an empty list. On Android the
+/// outputs are those a call's sound can go to (`call`), and no input is
+/// listed: the microphone heard is the headset's of the output chosen, or the
+/// phone's own.
 Result<std::vector<AudioDeviceInfo>> list_audio_inputs();
 Result<std::vector<AudioDeviceInfo>> list_audio_outputs();
 
@@ -109,7 +123,8 @@ struct AudioOutputOptions {
     Duration latency = std::chrono::milliseconds(10);
     /// A call's sound: on Android played as a call's is (voice
     /// communication: routed as the call is, enter_call()'s, and heard by the
-    /// platform's echo canceller); elsewhere the same as without.
+    /// platform's echo canceller), `device` being where the whole call is
+    /// routed from then on; elsewhere the same as without.
     bool call = false;
 };
 

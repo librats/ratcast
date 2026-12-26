@@ -1254,13 +1254,35 @@ QString device_group(int device) {
     return QString::fromLatin1(kGroups[size_t(device)]);
 }
 
+/// A camera as the user is told of it.
+QString shown_name(const CameraInfo& camera) { return QString::fromStdString(camera.name); }
+
+/// A sound device: by what it is where the system says that, a phone's having
+/// no names of their own.
+QString shown_name(const AudioDeviceInfo& device) {
+    const QString name = QString::fromStdString(device.name);
+    const QString kind = [&] {
+        switch (device.kind) {
+            case AudioDeviceKind::Loudspeaker: return CallController::tr("Loudspeaker");
+            case AudioDeviceKind::Earpiece: return CallController::tr("Earpiece");
+            case AudioDeviceKind::Wired: return CallController::tr("Wired headset");
+            case AudioDeviceKind::Usb: return CallController::tr("USB headset");
+            case AudioDeviceKind::Bluetooth: return CallController::tr("Bluetooth headset");
+            case AudioDeviceKind::Unknown: break;
+        }
+        return QString();
+    }();
+    if (kind.isEmpty()) return name;
+    return name.isEmpty() ? kind : QStringLiteral("%1 (%2)").arg(kind, name);
+}
+
 /// `devices` as QML lists them.
 template <typename Info>
 QVariantList to_variant(const std::vector<Info>& devices) {
     QVariantList list;
     for (const Info& device : devices) {
         list.push_back(QVariantMap{{QStringLiteral("id"), QString::fromStdString(device.id)},
-                                   {QStringLiteral("name"), QString::fromStdString(device.name)}});
+                                   {QStringLiteral("name"), shown_name(device)}});
     }
     return list;
 }

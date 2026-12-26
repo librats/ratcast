@@ -29,8 +29,10 @@ Dialog {
     /// It is played at fewer pictures a second, for a slow computer.
     property bool limitSharePreview: false
 
+    readonly property bool mobile: Qt.platform.os === "android"
+
     // The window's last: Android has no tray, and no section for it.
-    readonly property var sections: Qt.platform.os === "android"
+    readonly property var sections: dialog.mobile
                                     ? [qsTr("Devices"), qsTr("Sharing"), qsTr("Network"),
                                        qsTr("Language"), qsTr("You")]
                                     : [qsTr("Devices"), qsTr("Sharing"), qsTr("Network"),
@@ -199,7 +201,10 @@ Dialog {
                 SettingsPage {
                     spacing: 16
 
+                    // Android's goes with the speaker: a headset's own, or
+                    // the phone's.
                     DeviceChoice {
+                        visible: !dialog.mobile
                         label: qsTr("Microphone")
                         devices: dialog.call.microphoneDevices
                         chosen: dialog.call.microphoneDevice
@@ -209,6 +214,8 @@ Dialog {
                         label: qsTr("Speaker")
                         devices: dialog.call.speakerDevices
                         chosen: dialog.call.speakerDevice
+                        defaultName: dialog.mobile ? qsTr("A headset, or else the loudspeaker")
+                                                   : qsTr("System default")
                         onPicked: id => dialog.call.speakerDevice = id
                     }
                     DeviceChoice {
@@ -224,7 +231,9 @@ Dialog {
                             wrapMode: Text.Wrap
                             opacity: 0.6
                             font.pixelSize: 12
-                            text: qsTr("The system's default follows the device the system is set to.")
+                            text: dialog.mobile
+                                  ? qsTr("The microphone is the headset's, or else the phone's own.")
+                                  : qsTr("The system's default follows the device the system is set to.")
                         }
                         Button {
                             text: qsTr("Look again")

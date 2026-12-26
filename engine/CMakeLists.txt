@@ -195,6 +195,7 @@ elseif(ANDROID)
     target_sources(ratcast_engine PRIVATE
         src/android/aaudio.cpp
         src/android/audio_device.cpp
+        src/android/call_route.cpp
         src/android/camera_capture.cpp
         src/android/camera_picture.cpp
         src/android/hardware_picture.cpp

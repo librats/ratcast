@@ -1107,12 +1107,20 @@
         <translation>مكبر الصوت</translation>
     </message>
     <message>
+        <source>A headset, or else the loudspeaker</source>
+        <translation>سماعة الرأس، وإلا فمكبر الصوت</translation>
+    </message>
+    <message>
         <source>Camera</source>
         <translation>الكاميرا</translation>
     </message>
     <message>
         <source>The first there is</source>
         <translation>أول كاميرا متاحة</translation>
+    </message>
+    <message>
+        <source>The microphone is the headset&apos;s, or else the phone&apos;s own.</source>
+        <translation>الميكروفون هو ميكروفون سماعة الرأس، وإلا فميكروفون الهاتف.</translation>
     </message>
     <message>
         <source>The system&apos;s default follows the device the system is set to.</source>
@@ -1446,6 +1454,26 @@
     <message>
         <source>This window&apos;s sound cannot be told from the rest: shared without.</source>
         <translation>لا يمكن فصل صوت هذه النافذة عن بقية الأصوات: تتم مشاركتها دون صوت.</translation>
+    </message>
+    <message>
+        <source>Loudspeaker</source>
+        <translation>مكبر الصوت</translation>
+    </message>
+    <message>
+        <source>Earpiece</source>
+        <translation>سماعة الأذن</translation>
+    </message>
+    <message>
+        <source>Wired headset</source>
+        <translation>سماعة رأس سلكية</translation>
+    </message>
+    <message>
+        <source>USB headset</source>
+        <translation>سماعة رأس USB</translation>
+    </message>
+    <message>
+        <source>Bluetooth headset</source>
+        <translation>سماعة رأس Bluetooth</translation>
     </message>
     <message>
         <source>That speaker cannot be used.</source>

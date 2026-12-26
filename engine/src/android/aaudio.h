@@ -30,17 +30,12 @@
 
 #include <memory>
 #include <mutex>
-#include <vector>
 
 #include "ratcast/core/result.h"
 #include "ratcast/core/time.h"
 #include "ratcast/engine/audio_device.h"
 
 namespace ratcast::aaudio {
-
-/// The devices there are. AAudio lists none — Java's AudioManager does —
-/// so this is empty: the default, followed as it changes, is what plays.
-Result<std::vector<AudioDeviceInfo>> list_devices(bool input);
 
 class AudioCapture final : public AudioSource {
 public:
