@@ -711,7 +711,7 @@ jobs:
         run: |
           mkdir -p vcpkg-cache
           echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT" >> "$GITHUB_ENV"
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "$FFMPEG_ANDROID" opus webrtc-audio-processing \
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "$FFMPEG_ANDROID" opus webrtc-audio-processing openssl \
             --overlay-ports=cmake/vcpkg-ports --overlay-triplets=cmake/vcpkg-triplets \
             --triplet "$VCPKG_TRIPLET" --host-triplet x64-linux
           hash=$(find vcpkg-cache -type f -printf '%f\n' | sort | sha256sum | cut -c1-16)
@@ -753,7 +753,7 @@ jobs:
             -DRATCAST_VERSION="${{ steps.version.outputs.version }}" \
             -DRATCAST_BUILD_TESTS=OFF -DRATCAST_BUILD_TOOLS=OFF \
             -DRATCAST_WITH_FFMPEG=ON -DRATCAST_WITH_OPENH264=ON -DRATCAST_WITH_OPUS=ON \
-            -DRATCAST_WITH_WEBRTC_APM=ON
+            -DRATCAST_WITH_WEBRTC_APM=ON -DRATCAST_WITH_OPENSSL=ON
 
       # The licenses among the package's assets (the folder androiddeployqt
       # copies in, app/CMakeLists.txt), then the APK, a release one unsigned.
@@ -821,6 +821,10 @@ jobs:
           # The buttons' icons are SVG: Qt SVG's image plugin draws them.
           [[ -e "$libs/libplugins_imageformats_qsvg_arm64-v8a.so" ]] ||
             { echo "::error::Qt's SVG plugin is not in the APK"; exit 1; }
+          # TLS: Qt's plugin, and the OpenSSL it loads by these names.
+          for lib in libplugins_tls_qopensslbackend_arm64-v8a libssl_3 libcrypto_3; do
+            [[ -e "$libs/$lib.so" ]] || { echo "::error::$lib is not in the APK"; exit 1; }
+          done
           [[ -e apk/assets/licenses/ratcast.txt ]] ||
             { echo "::error::The licenses are not in the APK"; exit 1; }
           "$BUILD_TOOLS/aapt2" dump xmltree "$name.apk" --file AndroidManifest.xml |

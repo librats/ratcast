@@ -109,8 +109,8 @@ endif()
 # On Android a package, made by androiddeployqt (the `apk` target): the
 # manifest (android/AndroidManifest.xml), the activity's dark theme
 # (android/res/values/styles.xml) and the icon put together in the build's
-# folder, as the package wants them, and the shared libraries the app links
-# beside Qt's — FFmpeg's.
+# folder, as the package wants them, and the shared libraries beside Qt's: those
+# the app links, FFmpeg's, and those Qt loads for TLS, OpenSSL's.
 if(ANDROID)
     set(android_dir "${CMAKE_CURRENT_BINARY_DIR}/android")
     configure_file(android/AndroidManifest.xml "${android_dir}/AndroidManifest.xml" COPYONLY)
@@ -129,6 +129,11 @@ if(ANDROID)
         list(FILTER ffmpeg_libs INCLUDE REGEX "\\.so$")
         list(APPEND android_libs ${ffmpeg_libs})
     endif()
+    include(RatcastOpenSsl)
+    foreach(lib IN LISTS RATCAST_OPENSSL_LIBS)
+        list(APPEND android_libs "$<TARGET_FILE:${lib}>")
+        add_dependencies(ratcast_app ${lib})
+    endforeach()
     # Each release's above the one before: 1.2.3 is 1002003 (1 for 0.0.0, as 0 is none).
     math(EXPR version_code
         "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 1000 + ${PROJECT_VERSION_PATCH}")

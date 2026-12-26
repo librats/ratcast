@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     As release.yml makes its APK: the same options, the licenses among the package's assets,
-    then the bundle, signed by jarsigner. Needs a configure preset of one's own for Qt for
+    then the bundle, signed by jarsigner. Needs vcpkg's libraries for arm64-android-release,
+    OpenSSL among them (cmake/RatcastOpenSsl.cmake), and a configure preset of one's own for Qt for
     Android (CMakeUserPresets.json; README, "Android"). The bundle lands in the build folder as
     ratcast-<version>.aab.
 
@@ -108,7 +109,8 @@ try {
         "--preset", $Preset, "-B", $BuildDir,
         "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
         "-DRATCAST_BUILD_TESTS=OFF", "-DRATCAST_BUILD_TOOLS=OFF",
-        "-DRATCAST_WITH_FFMPEG=ON", "-DRATCAST_WITH_OPUS=ON", "-DRATCAST_WITH_WEBRTC_APM=ON"
+        "-DRATCAST_WITH_FFMPEG=ON", "-DRATCAST_WITH_OPUS=ON", "-DRATCAST_WITH_WEBRTC_APM=ON",
+        "-DRATCAST_WITH_OPENSSL=ON"
     )
     # A version given once stays in the cache: without one, the tag's again.
     if ($Version) { $configure += "-DRATCAST_VERSION=$Version" } else { $configure += "-URATCAST_VERSION" }
@@ -132,6 +134,14 @@ try {
     # The debug bundle is made beside it, in a folder of its own.
     $unsigned = @(Get-ChildItem (Join-Path $outputs "release") -Filter *.aab)
     if ($unsigned.Count -ne 1) { throw "Expected one release bundle under $outputs, found $($unsigned.Count)" }
+
+    # TLS: Qt's plugin, and the OpenSSL it loads by these names.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $bundle = [IO.Compression.ZipFile]::OpenRead($unsigned[0].FullName)
+    try { $entries = @($bundle.Entries | ForEach-Object { $_.FullName }) } finally { $bundle.Dispose() }
+    foreach ($lib in "libplugins_tls_qopensslbackend_arm64-v8a.so", "libssl_3.so", "libcrypto_3.so") {
+        if ($entries -notcontains "base/lib/arm64-v8a/$lib") { throw "$lib is not in the bundle" }
+    }
 
     $settings = Get-Content (Join-Path $BuildDir "app/android-ratcast_app-deployment-settings.json") -Raw |
         ConvertFrom-Json
