@@ -52,6 +52,8 @@ struct ScreenShareConfig {
     /// Where that cannot be told from the rest (ScreenCapture::sound_process()
     /// is 0), no sound: never more than was asked for.
     bool only_window_sound = false;
+    /// Windows: duplicate the selected monitor via DXGI. Never widen a window share.
+    bool desktop_duplication = false;
     /// The pictures kept in GPU memory, for a hardware encoder to read where
     /// they are, where the system can (ScreenCaptureOptions::gpu).
     bool gpu = true;

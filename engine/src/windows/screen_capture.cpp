@@ -14,6 +14,9 @@ Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOp
     if (!options.monitors && !options.windows) return fail(Errc::InvalidArgument);
     if (stop.stop_requested()) return fail(Errc::Cancelled);
     if (options.desktop_duplication && options.monitors) {
+        // The desktop app asks afresh on every share. Keep its monitor picker
+        // and open DXGI only after the user has selected a valid monitor.
+        if (options.restore_token.empty() && options.choose) return wgc::choose(options, stop);
         return dxgi::duplicate_monitor(options.restore_token, options);
     }
     if (!wgc::supported()) return fail(Errc::Unavailable);

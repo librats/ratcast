@@ -773,11 +773,13 @@ TEST_F(CallControllerTest, AWindowIsSharedWithItsSoundAloneWhereAsked) {
 
     // Asked for as the share goes: the next window's in place of everything's,
     // then the one's after it, then a screen's, which is everything's again.
+    ann_.setBorderlessScreen(true);
     ann_.setOnlyWindowSound(true);
     for (int window = 0; window < 2; ++window) {
         config = share(true, false);
         EXPECT_TRUE(config.sound);
         EXPECT_TRUE(config.only_window_sound);
+        EXPECT_FALSE(config.desktop_duplication) << "never widen a window share";
     }
     config = share(false, false);
     EXPECT_TRUE(config.sound) << "the window's no longer";
@@ -1381,6 +1383,7 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     ann_.setEnvironment(ann);
     EXPECT_EQ(ann_.shareSize(), "auto") << "as the path and the computer carry, at first";
     EXPECT_EQ(ann_.shareFrameRate(), 60);
+    EXPECT_FALSE(ann_.borderlessScreen());
     EXPECT_EQ(ann_.shareFor(), "each") << "each viewer what it takes, at first";
 
     make_room();
@@ -1391,6 +1394,8 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     EXPECT_TRUE(asked->back().adapt_size);
     EXPECT_EQ(asked->back().video.frame_rate_num, 60u);
     EXPECT_GT(asked->back().layers, 1u);
+    EXPECT_FALSE(asked->back().desktop_duplication);
+    ann_.setBorderlessScreen(true);
 
     // Set while sharing: the size at once, and one stream fitted to all.
     ann_.setShareFor("fitted");
@@ -1419,6 +1424,11 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     ASSERT_TRUE(wait_for([&] { return ann_.sharing(); })) << ann_.notice().toStdString();
     ASSERT_EQ(asked->size(), 2u);
     EXPECT_EQ(asked->back().max_lines, 720u);
+#ifdef Q_OS_WIN
+    EXPECT_TRUE(asked->back().desktop_duplication);
+#else
+    EXPECT_FALSE(asked->back().desktop_duplication);
+#endif
     EXPECT_FALSE(asked->back().adapt_size);
     EXPECT_EQ(asked->back().video.frame_rate_num, 30u) << "the frame rate with the next share";
     EXPECT_EQ(asked->back().layers, 1u) << "one stream for all";
@@ -1430,6 +1440,7 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     bob_.setEnvironment(bob);
     EXPECT_EQ(bob_.shareSize(), "720");
     EXPECT_EQ(bob_.shareFrameRate(), 30);
+    EXPECT_TRUE(bob_.borderlessScreen());
     EXPECT_EQ(bob_.shareFor(), "fitted");
 
     // The same for all, whatever they take.

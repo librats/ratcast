@@ -209,6 +209,9 @@ class CallController : public QObject {
     /// by the next share.
     Q_PROPERTY(
         int shareFrameRate READ shareFrameRate WRITE setShareFrameRate NOTIFY shareFrameRateChanged)
+    /// Windows only: DXGI instead of Windows.Graphics.Capture for the next monitor share.
+    Q_PROPERTY(bool borderlessScreen READ borderlessScreen WRITE setBorderlessScreen NOTIFY
+                   borderlessScreenChanged)
     /// Whether a window shared with its sound is heard alone: what its
     /// application plays, not all of them. Kept; taken by the next share, or
     /// the next window shown in its place. Only where windowSoundAvailable.
@@ -511,6 +514,8 @@ public:
     void setShareSize(const QString& size);
     int shareFrameRate() const { return share_frame_rate_; }
     void setShareFrameRate(int frames);
+    bool borderlessScreen() const { return borderless_screen_; }
+    void setBorderlessScreen(bool enabled);
     bool onlyWindowSound() const { return only_window_sound_; }
     void setOnlyWindowSound(bool only);
     bool windowSoundAvailable() const { return environment_.window_sound; }
@@ -564,6 +569,7 @@ Q_SIGNALS:
     void screenChoicesChanged();
     void shareSizeChanged();
     void shareFrameRateChanged();
+    void borderlessScreenChanged();
     void onlyWindowSoundChanged();
     void windowSoundAvailableChanged();
     void shareForChanged();
@@ -769,6 +775,7 @@ private:
     QString share_size_ = QStringLiteral("auto");
     int share_frame_rate_ = 60;
     QString share_for_ = QStringLiteral("each");
+    bool borderless_screen_ = false;
     bool only_window_sound_ = false;
     bool share_sound_ = false;       ///< the share going on was asked with sound
     bool share_sound_only_ = false;  ///< and that is its window's alone
