@@ -294,6 +294,25 @@ TEST(DesktopDuplication, PicturesStayOnTheGpuAsNv12) {
     EXPECT_NE(d3d11::picture_of(*seen), nullptr);
 }
 
+TEST(DesktopDuplication, ANewShareOpensTheChosenMonitorWithoutARestoreToken) {
+    const PhysicalPixels physical;
+    const Primary screen = primary();
+    ScreenCaptureOptions options;
+    options.windows = false;
+    options.desktop_duplication = true;
+    options.choose = [&](const std::vector<ScreenChoice>& choices,
+                         std::stop_token) -> std::optional<size_t> {
+        for (size_t i = 0; i < choices.size(); ++i) {
+            if (choices[i].token == screen.token) return i;
+        }
+        return std::nullopt;
+    };
+    auto capture = open_screen_capture(options);
+    if (!capture && capture.error() == Errc::Unavailable) GTEST_SKIP() << "no duplication here";
+    ASSERT_TRUE(capture) << to_string(capture.error());
+    EXPECT_EQ((*capture)->restore_token(), screen.token);
+}
+
 TEST(DesktopDuplication, AScreenNotThereIsNotOpened) {
     ScreenCaptureOptions options;
     options.windows = false;

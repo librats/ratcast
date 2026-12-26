@@ -42,6 +42,7 @@ Result<ScreenShareSources> open_screen_share(const ScreenShareConfig& config,
     ScreenCaptureOptions options;
     options.monitors = !config.window;
     options.windows = config.window;
+    options.desktop_duplication = config.desktop_duplication && !config.window;
     options.max_frame_rate = config.video.frame_rate_num;
     options.gpu = config.gpu;
     options.choose = config.choose;

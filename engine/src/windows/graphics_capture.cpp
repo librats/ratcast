@@ -14,6 +14,8 @@
 
 #include "windows/graphics_capture.h"
 
+#include "windows/desktop_duplication.h"
+
 #include <d3d11_4.h>
 #include <dwmapi.h>
 #include <dxgi1_2.h>
@@ -764,6 +766,8 @@ Result<std::unique_ptr<ScreenCapture>> choose(const ScreenCaptureOptions& option
         info.cbSize = sizeof info;
         if (!GetMonitorInfoW(*monitor, &info)) return fail(Errc::Unavailable);  // unplugged
         LOG_INFO("engine", "the screen " << restore_token(*monitor) << " chosen");
+        if (options.desktop_duplication)
+            return dxgi::duplicate_monitor(restore_token(*monitor), options, clock);
         return capture_monitor(*monitor, options, clock);
     }
     const Result<HWND> window = ask(list_windows(), options, stop);

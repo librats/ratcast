@@ -41,6 +41,7 @@ QString id_of(const PeerId& peer) { return QString::fromStdString(peer.to_hex())
 const QString kShareSize = QStringLiteral("share/size");
 const QString kShareFrameRate = QStringLiteral("share/frameRate");
 const QString kShareFor = QStringLiteral("share/for");
+const QString kBorderlessScreen = QStringLiteral("share/borderlessScreen");
 const QString kOnlyWindowSound = QStringLiteral("share/onlyWindowSound");
 const QStringList kShareSizes = {QStringLiteral("auto"), QStringLiteral("original"),
                                  QStringLiteral("1440"), QStringLiteral("1080"),
@@ -909,6 +910,9 @@ void CallController::share(bool window, bool sound) {
     const bool switching = sharing_;
     ScreenShareConfig config;
     config.window = window;
+#ifdef Q_OS_WIN
+    config.desktop_duplication = !window && borderless_screen_;
+#endif
     config.only_window_sound = window && only_window_sound_ && environment_.window_sound;
     config.sound =
         switching ? share_sound_ && (share_sound_only_ || config.only_window_sound) : sound;
@@ -1033,19 +1037,25 @@ void CallController::stop_share() {
 // ── How a share is sent ─────────────────────────────────────────────────────
 //
 // Kept in the settings as share/size, share/frameRate, share/for and
-// share/onlyWindowSound.
+// share/onlyWindowSound and share/borderlessScreen.
 
 void CallController::load_share_settings() {
     QString size = QStringLiteral("auto");
     int frames = 60;
     QString viewers = QStringLiteral("each");
+    bool borderless = false;
     bool only_window_sound = false;
     if (environment_.settings) {
         const std::unique_ptr<QSettings> settings = environment_.settings();
         size = settings->value(kShareSize, size).toString();
         frames = settings->value(kShareFrameRate, frames).toInt();
         viewers = settings->value(kShareFor, viewers).toString();
+        borderless = settings->value(kBorderlessScreen, false).toBool();
         only_window_sound = settings->value(kOnlyWindowSound, only_window_sound).toBool();
+    }
+    if (borderless != borderless_screen_) {
+        borderless_screen_ = borderless;
+        Q_EMIT borderlessScreenChanged();
     }
     if (only_window_sound != only_window_sound_) {
         only_window_sound_ = only_window_sound;
@@ -1097,6 +1107,13 @@ void CallController::setShareFrameRate(int frames) {
     share_frame_rate_ = frames;
     if (environment_.settings) environment_.settings()->setValue(kShareFrameRate, frames);
     Q_EMIT shareFrameRateChanged();
+}
+
+void CallController::setBorderlessScreen(bool enabled) {
+    if (enabled == borderless_screen_) return;
+    borderless_screen_ = enabled;
+    if (environment_.settings) environment_.settings()->setValue(kBorderlessScreen, enabled);
+    Q_EMIT borderlessScreenChanged();
 }
 
 void CallController::setOnlyWindowSound(bool only) {
