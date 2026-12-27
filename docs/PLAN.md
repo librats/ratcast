@@ -14,7 +14,7 @@ ratcast is two things built together:
 |---|---|
 | Transport | librats live messages (deadline-bound, FEC, BBRv3, `PathStats`), extended in-tree as needed |
 | UI | Qt 6 / QML (QRhi for zero-copy video), same code for Android later |
-| Servers | Optional SFU / relay nodes are allowed; P2P stays the default for small rooms |
+| Servers | Optional SFU / relay nodes are allowed; P2P stays the default for small rooms. The project's are one network, in a list its key signs (17); anyone's own is a network of its own |
 | Scope, first stages | Calls and streams; text chat in a room (7.1) |
 | Identity | A person is a key of their own, each device a librats node whose key the person's signs; friends and groups kept by their members (14, 15); an account (a name, a login) optional, on a service, pointing at the key (16) |
 | License | MIT, open source. No GPL dependencies (no x264) |
@@ -149,7 +149,7 @@ Stages keep their numbers when their order changes (steps and `docs/bench.md` re
 the app (6) comes before watching together (5), as one viewer is enough for its first version,
 the call monitor (9) right after the app, the room (10) after it and full screen (11) after
 that, before 5; Android (13) taken out of 8 and done before it; people (14), groups (15) and
-accounts (16) after Android.
+accounts (16) after Android; one network of servers (17) before accounts.
 Every step ends with tests (and benchmarks when it moves a number) and leaves the code in its
 final place and shape: stage 0 is a walking skeleton, not a throwaway prototype.
 
@@ -172,6 +172,7 @@ final place and shape: stage 0 is a walking skeleton, not a throwaway prototype.
 | **14. People** ✅ | one person on all their devices; friends added once by a link, seen online, called with a ring — no server but stage 12's, no account | L26 ✅ |
 | **15. Groups** | a room that lasts: joined once by its link, who is in it now seen from the list, a click to join; laid out to grow into a community as Discord's when one is wanted | — |
 | **16. Accounts** (optional) | a service beside the P2P: a name to be found by, a phone that rings with the app closed, everything back with every device lost | — |
+| **17. One network of servers** | the project's servers as one: whichever a member reaches, it is met by those at any other; friends and rooms alike; what a server carries carried by a near one with room; a server added with no release | L28, L29, L30 |
 
 ### Stage 0 — Skeleton ✅
 
@@ -2348,6 +2349,98 @@ and has her friends and groups back.
 Later: a mailbox for what was sent while one was off.
 Not decided until reached: who hosts the project's service, how names are kept from abuse.
 
+### Stage 17 — One network of servers
+
+Today each server is an island: two meet through servers only at one they both reach, so the
+room picks the same two for everyone by a hash (12.3), the home node registers at every one it
+knows, and a server blocked for one member alone is of no use to the rest, who cannot tell.
+Friends seen online and rung hang on the build's one server. Wanted: the project's servers know
+together who is where, and a member enters by any of them. Members still connect straight to
+each other wherever they can. *Done when* two members, each reaching another server only, meet
+in a room, see each other online and ring each other; a pair no punch joins is carried by the
+server nearest to both that has room; a server stopped mid-call costs those it carried a few
+seconds and the others nothing; and a fourth server is taken into use by apps already
+installed.
+
+Three things kept apart, that are one choice today:
+
+- **the directory** — who is where, who is online, who is rung: small, the same at every server;
+- **the carrying** — relayed connections and forwarded shares: heavy, at one server, chosen by
+  how near it is and how loaded;
+- **the DHT** — a way of its own to a room, needing none of them, as now.
+
+Whose servers: the project's network is closed. Each of its servers sees the addresses of all
+its users and which keys are watched by whom, and a false record of one is told by all, so only
+servers the project's list names are in it. A server of one's own (the settings, a link's
+`via`) is a network of its own beside it, for rooms and for friends both. A stranger's is met
+at only when named so, never learnt of.
+
+- **17.1 Three servers**: `s1`, `s2`, `s3.ratcast.app`, port 7700, at different providers and
+  in different regions, in `RATCAST_SERVERS` in place of `degitx.com`. That is enough for more
+  than one server to help with the code as it is: every member has the same list, a room is met
+  at two of the three, friends at all. `degitx.com` stays up, a name of `s1`'s host, for the
+  versions that know no other. A server's bounds as options, and higher (`max_keys` 4096 is
+  some 800 people, five keys each; `max_peers` 1024), what is refused for them counted in its
+  stats line. More ports than one (`--port` again: 443 beside 7700). And measured before
+  anything below is built: which of another address, another provider and another port gets
+  through on a network that blocks `degitx.com`. If none does, it is the protocol that is
+  blocked, and no number of servers helps: a transport that passes for HTTPS is then the work
+  to weigh, not in this stage.
+- **17.2 The list** (L28): a server is known by its key (its peer id), not its address, and has
+  as many addresses as it likes: names, IPv4, IPv6, ports. `ServerList`: a version that only
+  grows and, for each server, its peer id, its region and its addresses, signed by the
+  project's key (Monocypher's EdDSA, as `PersonKey`'s; in libratcast, which the server and the
+  client both link). The build carries the public key, a second one kept in reserve should the
+  first be lost or stolen, and the list as it was at the release — addresses as well as names,
+  so that a blocked or failing DNS does not take every server at once. A server hands its list
+  to whoever connects with an older one, clients and servers alike; a newer version properly
+  signed replaces the one kept in the data directory, anything else is dropped.
+  A fourth server is so added with no release: it is started and says its id; the list with it
+  in, signed on the maintainer's own machine by a tool (the private key is on no server), is
+  put on any one server (`--list FILE`, read again as it changes); the others have it within
+  moments, and each app as it next speaks to any of them. One taken out goes the same way. What
+  the three say of a fourth unsigned would do as well while all three are honest; signed, one
+  broken into adds nobody.
+  `KnownServers` and what servers tell of each other (L24) go, `--announce` with them, once the
+  app is on the list; another application's servers (`--protocol`, ratvnc's) are a network with
+  a list and a key of its own.
+- **17.3 The directory** (L29): each server of the list is connected to each other one, by its
+  key, and tells them of what is registered with it: the key's hash, the peer, its addresses.
+  Changes as they come, everything once as two connect. A server speaks only for the peers
+  connected to it; its records go some 30 s after its link does, so a short cut unregisters
+  nobody. Every server holds the whole: 10 000 people online are some 10 MB, so there is
+  nothing to divide yet, and dividing it later changes nothing for a client. Registering at one
+  server introduces to those at every other, each told by its own server, at once but for the
+  way between the two, which the dense dials cover; a peer that moved (L23) and a key watched
+  (L26) alike, a key's count now being of distinct peers over all servers rather than the most
+  any one tells. Told with a peer: which servers it is at.
+- **17.4 The app on it**: `Call` and `People` keep to two servers of the list, the nearest that
+  answers and another elsewhere, and take the next when one does not; no choice by hash
+  (12.3), no registering everywhere. The home node takes the server of the settings too, which
+  only rooms do today, and a list that changes as it runs. The settings say which servers it is
+  at and which do not answer. README and the privacy policy say what the servers now share.
+- **17.5 Carried by the right one** (L30): only what no straight path takes, or a share its
+  sender's uplink is short for. Each member measures its round trip to the list's servers and
+  tells it as it registers; two that must be carried so rank the servers alike, by the sum of
+  both ways, those that either cannot reach left out and those that say they are full last, and
+  meet at the first that works. Two Americans are carried in America, two Europeans in Europe,
+  one of each where the whole way is shortest. A share to forward goes by the same measure over
+  the viewers handed on, not to the first server that will do. A server says how loaded it is,
+  has a bound on all it carries together (`--carry-mbps`; relaying is bounded per connection
+  today, forwarding not at all) and refuses more before it is full; what it already carries
+  stays. With no server both reach, a member that reaches both carries them, as now.
+- **17.6 Rung with no server**: a person's ring key announced and searched in the DHT as well,
+  the caller's side only while it rings. Slower (a round of the home node's DHT is 30 s); who is
+  online stays the servers' to tell.
+
+Tested in virtual networks of several servers: a member cut off from each server in turn, the
+link between two servers cut, a server stopped while it carries, a list older, badly signed or
+signed by the reserve key, a server not of the list refused by those that are.
+
+Not here: servers run by anyone in one network (a guard against one who runs many); hiding from
+a server which keys are watched by whom; a pair carried over two servers in a row. That a peer
+proves a room's secret before it is a member is 7.5's.
+
 ### Stage 8 — Beyond
 
 Cinema mode (5.5), HDR, polish; from stage 7, moderation (7.5, but the room's key: 15.1),
@@ -2422,19 +2515,22 @@ and the list is in priority order:
 | | L25 | A key's servers chosen alike of many known: rendezvous hashing | needed | 12.3 | ✅ |
 | | L27 | Several DHT keys, each announced, searched or both, set as a node runs | needed | 14.3b | ✅ |
 | | L26 | A key watched: told as its registrations come and go | needed | 14.4 | ✅ |
-| 2 | L2 (a) | A live flow's start: the initial window | needed | 1.2 (long paths) | put off; eased by (b) |
-| 3 | L15 | Fewer system calls per reactor turn | improves | 3.2 (CPU) | |
-| 4 | L16 | ProbeRTT that does not starve a live flow | improves | 3.2 (`reorder`) | |
-| 5 | L8 | `send_many` with a shared buffer | improves | stage 5 (SFU) | |
-| 6 | L11 | One copy fewer on the send path | improves | with L8 | |
-| 7 | L6 | FEC across messages | optional | 2.1 | if Opus FEC + RED fall short |
-| 8 | L9 | Path MTU discovery | optional | 3.4, 4K | |
-| 9 | L10 | A clock-sync service | not needed | stage 5 (playout) | libratcast does it on its media lane (5.2) |
-| 10 | L7 | A delay-sensitive realtime mode | optional | — | mostly done with L2 (c) |
-| 11 | L12 | Live outcomes and ranks in the C ABI | optional | other bindings | when one needs them |
-| 12 | L13 | Fewer ACKs for live data | optional | feedback on a narrow uplink | tried: needs receive timestamps |
-| 13 | L14 | A faster ChaCha20-Poly1305 | optional | — | ~0.5% of a core at 8 Mbit/s |
-| 14 | L17 | A finer timer on Windows | optional | 4.3 | tried: no gain measured |
+| 1 | L28 | A server known by its key, at several addresses, and a signed list passed on | needed | 17.2 | |
+| 2 | L29 | A directory servers share: met under a key at any of them | needed | 17.3 | |
+| 3 | L30 | A server's load told; the one that carries chosen by both ends' round trips | needed | 17.5 | |
+| 4 | L2 (a) | A live flow's start: the initial window | needed | 1.2 (long paths) | put off; eased by (b) |
+| 5 | L15 | Fewer system calls per reactor turn | improves | 3.2 (CPU) | |
+| 6 | L16 | ProbeRTT that does not starve a live flow | improves | 3.2 (`reorder`) | |
+| 7 | L8 | `send_many` with a shared buffer | improves | stage 5 (SFU) | |
+| 8 | L11 | One copy fewer on the send path | improves | with L8 | |
+| 9 | L6 | FEC across messages | optional | 2.1 | if Opus FEC + RED fall short |
+| 10 | L9 | Path MTU discovery | optional | 3.4, 4K | |
+| 11 | L10 | A clock-sync service | not needed | stage 5 (playout) | libratcast does it on its media lane (5.2) |
+| 12 | L7 | A delay-sensitive realtime mode | optional | — | mostly done with L2 (c) |
+| 13 | L12 | Live outcomes and ranks in the C ABI | optional | other bindings | when one needs them |
+| 14 | L13 | Fewer ACKs for live data | optional | feedback on a narrow uplink | tried: needs receive timestamps |
+| 15 | L14 | A faster ChaCha20-Poly1305 | optional | — | ~0.5% of a core at 8 Mbit/s |
+| 16 | L17 | A finer timer on Windows | optional | 4.3 | tried: no gain measured |
 
 Where it stands after L1, L2 (c) and L3: the steady state holds — one-way delay + ~18 ms on a
 clean path, 59–60 fps under 1–5% loss, bursts, jitter and reordering, and BBR's estimate follows
@@ -2686,6 +2782,28 @@ becomes another person's registers and takes back all of them. Older servers ign
 ops. Tested: a watcher told as peers come and go and meeting none; a key taken back told and
 no longer met under; a list replaced whole, the watcher not counted; a server lost; the bounds;
 malformed watches; a watch past the budget told again.
+
+**L28 — A server known by its key, at several addresses; a list passed on.** *Needed by 17.2.*
+`Rendezvous` takes a server for an address, and one at two addresses for two. Wanted: servers
+given as a peer id and its addresses, dialed in turn until one answers as that id (one that
+answers as another is dropped), changed as the node runs, the ones to keep picked by whether
+they answer and how soon; a node listening on more ports than one. And a list carried for the
+application, bytes with a version librats does not read: told between nodes as one has a newer,
+kept only if the application's check passes it.
+
+**L29 — A directory servers share.** *Needed by 17.3.* What is registered at one server is known
+there alone. Wanted: servers given each other's ids (L28's list) telling one another of their
+registrations — all as they connect, then each change — with only the server a peer is connected
+to speaking for it, and its records let go a while after its link; `Register`, `Watch` and a
+move answered from all of it; `Peers` naming the servers each peer is at, in an op of its own so
+that an older client is answered as before. Bounded per server as registrations are per peer.
+
+**L30 — The server that carries, chosen.** *Needed by 17.5.* `Relay` opens through a peer both
+ends already hold. Wanted: each end's round trips to the servers told with its registration,
+both ends ranking the servers alike from them and connecting to the first for the circuit, then
+the next; a server telling its load, bounded over all it carries, and refusing a circuit when
+full. The servers answering STUN on their own port would give the round trip and the NAT's
+mapping at once, with no other's STUN asked.
 
 **L13 — Fewer ACKs for live data.** *Optional; tried, put off.* An ACK every second packet
 (RFC 9000) is ~440 a second for an 8 Mbit/s feed in full frames — 0.22 Mbit/s back (2.7% of the
