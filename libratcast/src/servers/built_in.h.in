@@ -1,0 +1,14 @@
+#pragma once
+
+// The servers this build knows of (CMakeLists.txt): made by CMake.
+
+namespace ratcast {
+
+/// Public keys a list may be signed by, in hex, by commas (RATCAST_SERVER_KEYS).
+inline constexpr char kBuiltInKeys[] = "@_ratcast_server_keys@";
+/// Servers known before there is a list, by commas (RATCAST_SERVERS).
+inline constexpr char kBuiltInNames[] = "@_ratcast_servers@";
+/// The list as it was (RATCAST_SERVER_LIST).
+inline constexpr char kBuiltInList[] = R"list(@_ratcast_server_list@)list";
+
+}  // namespace ratcast

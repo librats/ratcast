@@ -45,7 +45,8 @@
  * (ring_ended: Accepted, Declined) and the rest stop ringing (their own
  * devices tell each other; the caller tells them too). Unanswered for
  * ring_for, it is Missed on both sides; taken back (hang_up()), Cancelled.
- * With no server, only a friend's device met already is rung.
+ * With no server it goes through the DHT, where each device is announced under
+ * that key too, and the caller while it rings: slower, by a search of the DHT.
  *
  * A group (group.h) is made here (make_group(): its key kept with what the
  * person knows, so that each of their devices may change it) or joined by
@@ -91,6 +92,7 @@
 #include "ratcast/client/identity.h"
 #include "ratcast/core/result.h"
 #include "ratcast/ratcast.h"
+#include "ratcast/servers/server_list_store.h"
 
 #include "librats/core/address.h"
 
@@ -199,11 +201,11 @@ struct PeopleConfig {
     /// Where the person's key, what they know and the home node's identity
     /// are kept; "": nowhere, a new person each run (tests).
     std::string data_dir;
-    /// The servers met at: those given, and those KnownServers keeps in the
-    /// data directory ("servers"), after the build's.
+    /// Servers of the user's own, each kept: set_servers() changes them.
     std::vector<librats::HostAddress> servers = {};
-    std::vector<librats::HostAddress> built_in_servers = {};
-    std::string known_servers_file = {};
+    /// The project's: the network of the signed list, or, before there is one,
+    /// every server named to the build. Null: none of them.
+    std::shared_ptr<ServerListStore> project_servers = nullptr;
     /// The name told to those met, until set_name().
     std::string name;
     /// What this device is called among the person's (device_asks).
@@ -232,6 +234,18 @@ enum class FriendNews : uint8_t {
     Asks,      ///< asks to be a friend: answer with accept() or decline()
     Accepted,  ///< said yes to what this person asked, or asked too: friends now
     Declined,  ///< said no to it
+};
+
+/// A server the home node meets at, or could.
+struct ServerSeen {
+    std::string name;    ///< a name of it, or an address
+    std::string region;  ///< as the list says; "": of the user's own, or not in a list
+    enum class State : uint8_t {
+        At,      ///< connected
+        Spare,   ///< of the network, not needed: enough others are nearer
+        Silent,  ///< dialed, and has not answered
+    } state = State::Silent;
+    bool own = false;  ///< the user's (PeopleConfig::servers)
 };
 
 struct PeopleHandlers {
@@ -280,6 +294,10 @@ public:
     void set_name(std::string name);
     /// The home node's peer id.
     PeerId home() const;
+    /// The servers it meets at and those it could, the user's own first.
+    std::vector<ServerSeen> servers() const;
+    /// The user's own from now on, in place of PeopleConfig::servers.
+    void set_servers(std::vector<librats::HostAddress> servers);
     /// Where the home node keeps its identity and its DHT's tables ("" with
     /// no data directory): what a call's DHT starts from
     /// (CallConfig::dht_seed_dir), the home node's running all along.

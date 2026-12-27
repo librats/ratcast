@@ -5,7 +5,7 @@ import { Footer } from "./Footer";
 import { Logo } from "./Nav";
 
 /** When the policy last changed: change it with the text. */
-export const PRIVACY_UPDATED = "December 24, 2026";
+export const PRIVACY_UPDATED = "December 27, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -135,10 +135,11 @@ export function Privacy() {
               While the app is running, it stays reachable for friend requests and your other devices: it connects to
               a ratcast server and is listed there under codes derived from your links, and it announces itself under
               the same codes in the public DHT, so that it can be found when no server is reached. The server and the
-              DHT's devices see your IP address and those codes, not who you are or who your friends are: a code can
+              DHT's devices see your IP address and those codes, not your name or your links: a code can
               only be worked out from a link. Your friends see whether you are online or in a room: your devices are
-              listed at the server under a code only your friends can work out, and watch your friends' codes there,
-              which tells the server how many devices are listed under each, never who they are.
+              listed at the server under a code only your friends can work out, and watch your friends' codes there.
+              So a server knows which devices watch which codes, though not whose they are or anyone's name. Another
+              such code, under which your friends call you, is in the DHT as well, for when no server is reached.
             </li>
             <li>
               A group is joined by its link, which anyone you send it to can open. Its members' devices keep its name
@@ -173,7 +174,10 @@ export function Privacy() {
             <li>
               a ratcast server (by default <code className="font-mono text-sm">degitx.com</code>, run by the project, or
               one named in your settings or in a room's link), which helps devices behind strict networks meet and, when
-              no direct path works, carries their encrypted traffic. It cannot decrypt what it carries.
+              no direct path works, carries their encrypted traffic. It cannot decrypt what it carries. The project's
+              servers work as one: each tells the others which codes are listed with it and at which IP addresses, so
+              that people connected to different servers can meet. The app takes the list of them from the project,
+              signed, and joins no other server by itself.
             </li>
           </ul>
           <p>These addresses are used only to make and keep the connection.</p>
@@ -190,7 +194,7 @@ export function Privacy() {
               your groups: their names, their links (and the one before a reset), the public keys of the members
               known and, for a group you made, the key that renames it;
             </li>
-            <li>the ratcast servers it has heard of;</li>
+            <li>the list of the project's servers;</li>
             <li>
               the last three rooms you left that others were in, to return to: their links, the names the others gave
               there and when you left (you can forget each one);

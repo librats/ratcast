@@ -60,7 +60,6 @@ CallConfig config(std::optional<RatsUrl> dial = std::nullopt) {
     return CallConfig{
         .bind_address = "127.0.0.1",
         .dial = std::move(dial),
-        .built_in_servers = {},
         .protocol = std::string("ratcast-test/") + test->test_suite_name() + "." + test->name(),
         .watch_network = false,
     };
@@ -1549,62 +1548,77 @@ TEST_F(CallTest, AServerAMemberNamesIsNoMemberEither) {
     EXPECT_EQ(guest.told_times("joined"), 2u);
 }
 
-// The server a call meets at tells it of the others it knows; the call keeps
-// them in its data directory, and the next one there knows them from the start.
-TEST_F(CallTest, ACallKeepsTheServersItIsToldOfForTheNext) {
-    StandInServer server, other;
-    server.meet(other);
-    const std::filesystem::path folder =
-        std::filesystem::temp_directory_path() / "ratcast_call_known_servers";
-    std::filesystem::remove_all(folder);
-    const auto knows = [](Side& side, const librats::HostAddress& at) {
-        const std::vector<librats::HostAddress> known = side->known_servers();
-        return std::ranges::find(known, at) != known.end();
-    };
-    const auto knows_other = [&](Side& side) { return knows(side, other.address()); };
+namespace {
 
-    Side first;
-    CallConfig config = at_server(server);
-    config.data_dir = folder.string();
-    first.start(config, false, false);
-    EXPECT_TRUE(wait_for([&] { return knows_other(first); }));
-    EXPECT_FALSE(knows(first, server.address())) << "told of the server it is at";
-    first.hang_up();
+/// The project's servers of a test: its own key, its own list.
+class ProjectServers {
+public:
+    explicit ProjectServers(size_t count) {
+        for (size_t i = 0; i < count; ++i) servers_.push_back(std::make_unique<StandInServer>());
+    }
+    /// A list of the first `count`, as version `version`.
+    std::string list(size_t count, uint32_t version) const {
+        std::string text = "ratcast servers\n";
+        for (size_t i = 0; i < count; ++i)
+            text += "server " + servers_[i]->id().to_hex() + " here " +
+                    servers_[i]->address().to_string() + "\n";
+        return *signer_.sign(text, version);
+    }
+    std::shared_ptr<ServerListStore> store(std::string list = {},
+                                           std::vector<librats::HostAddress> names = {}) const {
+        return std::make_shared<ServerListStore>(ServerListStore::Config{.keys = {signer_.key()},
+                                                                         .list = std::move(list),
+                                                                         .names = std::move(names),
+                                                                         .file = {}});
+    }
+    StandInServer& operator[](size_t i) { return *servers_[i]; }
 
-    Side next;
-    CallConfig alone = config;
-    alone.servers = {};
-    next.start(alone, false, false);
-    EXPECT_TRUE(knows_other(next));
-    next.hang_up();
-    std::filesystem::remove_all(folder);
+private:
+    ServerListSigner signer_ = ServerListSigner::generate();
+    std::vector<std::unique_ptr<StandInServer>> servers_;
+};
+
+CallConfig member_of(const RoomSecret& secret, std::shared_ptr<ServerListStore> servers) {
+    CallConfig config = room(RatsUrl{secret});
+    config.dht = false;
+    config.project_servers = std::move(servers);
+    return config;
 }
 
-// Two that named no server meet at one of those they know, chosen alike by
-// the call's key though their lists differ. On loopback every server is one
-// host, whose first given is the one chosen.
-TEST_F(CallTest, CallsMeetAtAServerTheyChoseOfThoseTheyKnow) {
-    StandInServer only_host, both, only_guest;
-    const auto knowing = [](CallConfig config, std::vector<librats::HostAddress> servers) {
-        config.dht = false;
-        config.chosen_servers = 2;
-        config.built_in_servers = std::move(servers);
-        return config;
-    };
-    Side host;
-    CallConfig hosting = config();
-    hosting.discoverable = true;
-    host.start(knowing(hosting, {both.address(), only_host.address()}), false, false);
-    host.publish_voice();
-    Side guest;
-    guest.start(knowing(config(RatsUrl{host->id()}), {both.address(), only_guest.address()}), false,
-                false);
+}  // namespace
 
-    ASSERT_TRUE(wait_for([&] { return guest.heard_from(host->id()) > 0; }))
-        << ::testing::PrintToString(guest.events());
-    EXPECT_EQ(host->servers(), std::vector<PeerId>{both.id()});
-    EXPECT_EQ(guest->servers(), std::vector<PeerId>{both.id()});
-    EXPECT_EQ(guest->peers(), std::vector<PeerId>{host->id()});
+// Before there is a list, a room is met at every server named to the build, and
+// its invites name none of them: everyone has the same.
+TEST_F(CallTest, ARoomIsMetAtTheServersNamedToTheBuild) {
+    ProjectServers servers(2);
+    const auto store = servers.store({}, {servers[0].address(), servers[1].address()});
+    const RoomSecret secret = RoomSecret::random();
+    Side ann, bob;
+    ann.start(member_of(secret, store), false, false);
+    bob.start(member_of(secret, store), false, false);
+    ASSERT_TRUE(wait_for([&] { return ann->peers() == std::vector<PeerId>{bob->id()}; }));
+    EXPECT_TRUE(wait_for([&] { return ann->servers().size() == 2; }));
+    EXPECT_EQ(parse_rats_link(ann->invites().front()), (RatsLink{secret, {}}));
+}
+
+// The list's servers are met at by who they are, never taken for members; and a
+// newer list is met at as the call goes on, the old servers let go of.
+TEST_F(CallTest, ARoomIsMetAtTheServersOfTheListAsItChanges) {
+    ProjectServers servers(2);
+    const auto ann_store = servers.store(servers.list(1, 1));
+    const auto bob_store = servers.store(servers.list(1, 1));
+    const RoomSecret secret = RoomSecret::random();
+    Side ann, bob;
+    ann.start(member_of(secret, ann_store), false, false);
+    bob.start(member_of(secret, bob_store), false, false);
+    ASSERT_TRUE(wait_for([&] { return ann->peers() == std::vector<PeerId>{bob->id()}; }));
+    EXPECT_EQ(ann->servers(), std::vector<PeerId>{servers[0].id()});
+    EXPECT_EQ(ann.told_times("joined"), 1u);
+
+    EXPECT_TRUE(ann_store->offer(servers.list(2, 2)));
+    EXPECT_TRUE(wait_for([&] { return ann->servers().size() == 2; }));
+    EXPECT_EQ(ann->peers(), std::vector<PeerId>{bob->id()});
+    EXPECT_EQ(ann.told_times("joined"), 1u);
 }
 
 // A room by its secret is nobody's: its members meet under its key, whoever

@@ -174,10 +174,16 @@ QString data_folder() {
 #endif
 }
 
+std::shared_ptr<ServerListStore> project_servers() {
+    static const auto store = std::make_shared<ServerListStore>(ServerListStore::built_in(
+        std::filesystem::path(data_folder().toStdString()) / ServerListStore::kFile));
+    return store;
+}
+
 void forget_rooms_nodes(const QString& data) {
     const std::filesystem::path folder(data.toStdString());
     std::error_code ignored;
-    for (const char* file : {"identity.key", "dht_routing.json", "dht_routing_v6.json"})
+    for (const char* file : {"identity.key", "dht_routing.json", "dht_routing_v6.json", "servers"})
         std::filesystem::remove(folder / file, ignored);
     std::filesystem::remove_all(folder / "guest", ignored);
 }
@@ -192,11 +198,7 @@ CallController::Environment CallController::Environment::system() {
     // memory in the decoder's thread where they would not.
     environment.call.playback.video.gpu = VideoView::drawsGpuPictures();
     environment.call.lost_after = kLostAfter;
-    environment.call.chosen_servers = kChosenServers;
-    // One list for every room, the home node's too: each room's node keeps
-    // nothing else (start()).
-    environment.call.known_servers_file =
-        (std::filesystem::path(data_folder().toStdString()) / KnownServers::kFile).string();
+    environment.call.project_servers = project_servers();
     environment.open_share = [](const ScreenShareConfig& config, std::stop_token cancel) {
         return open_screen_share(config, std::move(cancel));
     };
@@ -386,6 +388,7 @@ void CallController::setCameraView(const QString& id, VideoView* view) {
 void CallController::setServer(const QString& server) {
     if (server == server_) return;
     server_ = server;
+    if (people_) people_->setServer(server_);
     Q_EMIT serverChanged();
 }
 
@@ -1195,6 +1198,7 @@ void CallController::setPeople(PeopleController* people) {
         connect(people_, &PeopleController::ringNotice, this,
                 [this](const QString& notice) { set_notice(notice); });
         follow();
+        people_->setServer(server_);
     }
     Q_EMIT peopleChanged();
 }

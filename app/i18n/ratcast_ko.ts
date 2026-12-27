@@ -1211,16 +1211,36 @@
         <translation>창을 공유하면 다른 사람에게 이 컴퓨터의 모든 소리가 아니라 해당 앱의 소리만 들립니다. 화면을 공유하면 모든 소리가 들립니다. 다음 공유부터 적용됩니다.</translation>
     </message>
     <message>
-        <source>Server</source>
+        <source>Servers</source>
         <translation>서버</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>없음</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>연결됨</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>응답 없음</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>예비</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>내 서버</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>위의 서버와 함께 쓰는 내 ratcast-server예요. 친구와 방이 이 서버에서도 만나고, 직접 연결할 수 없으면 이 서버가 대신 전달해요. 방에는 만들거나 참여할 때 적용돼요.</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>없음: HOST 또는 HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>방이 모이는 ratcast-server예요. 어떤 NAT도 통과하고, 직접 연결할 수 없으면 서버가 대신 전달해요. 방을 만들거나 참여할 때 적용돼요.</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

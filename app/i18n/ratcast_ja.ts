@@ -1211,16 +1211,36 @@
         <translation>ウィンドウの共有では、このコンピューターのすべての音ではなく、そのアプリの音だけが相手に聞こえます。画面の共有ではすべての音が聞こえます。次の共有から適用されます。</translation>
     </message>
     <message>
-        <source>Server</source>
+        <source>Servers</source>
         <translation>サーバー</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>なし</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>接続済み</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>応答なし</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>予備</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>自分のサーバー</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>上のサーバーと併用する、自分の ratcast-server です。友だちやルームとはここでもつながり、直接つながる経路がないときは通信を中継します。ルームには、作成時または参加時に反映されます。</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>なし：HOST または HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>ルームの待ち合わせに使う ratcast-server です。どんな NAT 越しでもつながり、直接つながらない場合はサーバーが中継します。ルームを作成または参加するときに適用されます。</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

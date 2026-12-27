@@ -35,6 +35,7 @@
 #include <variant>
 #include <vector>
 
+#include "ratcast/servers/server_list.h"
 #include "ratcast/session/media_network.h"
 
 #include "librats/core/address.h"
@@ -87,7 +88,7 @@ inline constexpr std::string_view kWebLinkPrefix = "https://ratcast.app/r/#";
 std::string to_web_link(const RatsLink& link);
 
 /// The port a ratcast-server listens on unless told otherwise.
-inline constexpr uint16_t kServerPort = 7700;
+inline constexpr uint16_t kServerPort = kRatcastServerPort;
 
 /// A server as a user writes one: "HOST", "HOST:PORT" or "rats://HOST[:PORT]"
 /// ("[IPV6]" for an IPv6 address), the port kServerPort if none is given.

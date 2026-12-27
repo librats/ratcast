@@ -109,9 +109,13 @@ namespace ratcast::app {
 /// in the user's local application data (%LOCALAPPDATA% on Windows,
 /// ~/.local/share on Linux, ~/Library/Application Support on macOS).
 QString data_folder();
+/// The project's servers, one store for the whole app: the build's list, or a
+/// newer one heard of since and kept in the data folder.
+std::shared_ptr<ServerListStore> project_servers();
 /// What rooms' nodes kept in the data folder `data` before they were of a
 /// moment — the room made here its identity and DHT tables at the top, one
-/// joined in "guest" — taken away; the person's and the home node's stay.
+/// joined in "guest" — taken away, and the servers heard of before there was a
+/// signed list; the person's and the home node's stay.
 void forget_rooms_nodes(const QString& data);
 
 class CallController : public QObject {
@@ -138,10 +142,10 @@ class CallController : public QObject {
     /// otherwise. Whitespace runs and control characters are not told, nor
     /// what is past Presence::kMaxNameSize bytes.
     Q_PROPERTY(QString name READ name WRITE setName NOTIFY nameChanged)
-    /// The server rooms are met at — HOST or HOST:PORT of a ratcast-server,
-    /// through NATs no straight path gets through — "" for none: the
-    /// environment's until the user says otherwise. Taken as a room is made
-    /// or joined.
+    /// A server of the user's own — HOST or HOST:PORT of a ratcast-server — "" for
+    /// none, beside the project's: the environment's until the user says
+    /// otherwise. Taken as a room is made or joined, and by the person's home
+    /// node (PeopleController::server) as it is given.
     Q_PROPERTY(QString server READ server WRITE setServer NOTIFY serverChanged)
     /// The others in the room (MembersModel): peerId, peer (a short one),
     /// name, muted, deafened, speaking, camera, sharing.
@@ -288,10 +292,6 @@ public:
     /// link no way round brings back is looked for again soon, and long enough
     /// that a network gone for a few seconds is waited out.
     static constexpr std::chrono::seconds kLostAfter{15};
-    /// The servers a room is met at of those known, besides the one named
-    /// (CallConfig::chosen_servers): two, so that members whose lists differ
-    /// by one meet all the same.
-    static constexpr size_t kChosenServers = 2;
     /// How often how the call goes is written to the log while in a room: the
     /// monitor's report of the time since, a line a part.
     static constexpr std::chrono::seconds kLogStatsEvery{60};
@@ -363,9 +363,9 @@ public:
         /// This computer's: its desktop, its speaker, the user's data
         /// directory, settings and name, discoverable through the DHT, the
         /// build's server (RATCAST_DEFAULT_SERVER), kMostCameras, kLostAfter,
-        /// kChosenServers of the servers known, kept in the data directory;
-        /// the files of what is said fetched into the cache, and those that
-        /// are no images put among the user's downloads.
+        /// the project's servers (project_servers()); the files of what is said
+        /// fetched into the cache, and those that are no images put among the
+        /// user's downloads.
         static Environment system();
     };
 

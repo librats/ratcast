@@ -1211,16 +1211,36 @@
         <translation>مع نافذة، يسمع الآخرون ما يشغّله تطبيقها فقط، لا كل ما على هذا الحاسوب؛ ومع شاشة، يسمعون كل شيء. يسري ابتداءً من المشاركة التالية.</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>الخادم</translation>
+        <source>Servers</source>
+        <translation>الخوادم</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>لا يوجد</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>متصل</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>لا يستجيب</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>احتياطي</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>خادمك الخاص</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>خادم ratcast-server خاص بك يُستخدم إلى جانب الخوادم أعلاه: يلتقي عبره أصدقاؤك وغرفك، وينقل الاتصال عندما لا يوجد مسار مباشر. تأخذ به الغرفة عند إنشائها أو الانضمام إليها.</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>بلا: HOST أو HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>خادم ratcast-server تلتقي عنده الغرف: يعبر بها أي NAT، وينقل بياناتها حيث لا يوجد مسار مباشر. يُطبَّق عند إنشاء غرفة أو الانضمام إليها.</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

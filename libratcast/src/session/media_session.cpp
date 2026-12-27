@@ -457,7 +457,7 @@ struct MediaSession::OutgoingStream {
     /// nobody: one connected to it whose uplink is not known to be full,
     /// through which its frames may arrive in time (in_time(), the round trip
     /// between them at least the difference of theirs from here). A forwarder
-    /// first — one sent to already, else one of `forwarders` made a
+    /// first — one sent to already, else the nearest of `forwarders` made a
     /// subscriber now, if `new_forwarder` — then the subscriber the fewest hops
     /// from here, passing it on to the fewest, the nearest (the round trip from
     /// here: what is known of where it is). With `carried` — a viewer a server
@@ -484,6 +484,10 @@ struct MediaSession::OutgoingStream {
         }
         if (best && best->peer->is_forwarder()) return best->peer;
         if (new_forwarder) {
+            // The nearest of them, by the whole way: here to it, and on to the
+            // viewer, as far as is known.
+            std::shared_ptr<PeerState> nearest;
+            Duration nearest_way{};
             for (const std::shared_ptr<PeerState>& forwarder : forwarders) {
                 const Duration apart =
                     std::chrono::abs(viewer.peer->least_rtt() - forwarder->least_rtt());
@@ -491,9 +495,15 @@ struct MediaSession::OutgoingStream {
                     !timely(forwarder->least_rtt() / 2, apart)) {
                     continue;
                 }
+                const Duration way = forwarder->least_rtt() + apart;
+                if (nearest && nearest_way <= way) continue;
+                nearest = forwarder;
+                nearest_way = way;
+            }
+            if (nearest) {
                 // Sent to from now on, from the next keyframe, as a subscriber.
-                fanout.copies.emplace_back(forwarder);
-                return forwarder;
+                fanout.copies.emplace_back(nearest);
+                return nearest;
             }
         }
         return best && !carried ? best->peer : nullptr;
@@ -1001,6 +1011,20 @@ std::optional<uint64_t> MediaSession::uplink_capacity() const {
     return uplink_.capacity();
 }
 
+std::optional<uint64_t> MediaSession::told_uplink() const {
+    std::lock_guard lock(uplink_mutex_);
+    return held_uplink_ ? held_uplink_ : uplink_.capacity();
+}
+
+void MediaSession::hold_uplink(std::optional<uint64_t> bits_per_second) {
+    {
+        std::lock_guard lock(uplink_mutex_);
+        if (held_uplink_ == bits_per_second) return;
+        held_uplink_ = bits_per_second;
+    }
+    tell_uplink();
+}
+
 MediaSession::Copies MediaSession::copies() const {
     std::vector<std::shared_ptr<OutgoingStream>> streams;
     std::vector<std::shared_ptr<IncomingStream>> relayed;
@@ -1259,7 +1283,7 @@ void MediaSession::announce_all(const PeerId& peer) {
     for (const StreamDescription& description : descriptions) {
         network_.send_reliable(peer, wire::encode_control(wire::Announce{description}));
     }
-    if (const std::optional<uint64_t> uplink = uplink_capacity()) {
+    if (const std::optional<uint64_t> uplink = told_uplink()) {
         network_.send_reliable(peer, wire::encode_control(wire::Uplink{uplink}));
     }
     if (config_.forwarder) network_.send_reliable(peer, wire::encode_control(wire::Forwarder{}));
@@ -1493,7 +1517,7 @@ void MediaSession::on_peer_path(const PeerId& peer, const PathStats& sample) {
     }
     // The peers choosing relays hear of it; and copies through it go through
     // relays where they can.
-    if (news) tell_uplink(uplink);
+    if (news) tell_uplink();
     if (found) {
         arrange_all();
         all = copies();
@@ -1695,7 +1719,9 @@ void MediaSession::on_frame(const PeerId& origin, const PeerId& from,
         if (!stream->relayed.copies.empty()) {
             Duration left = deadline ? *deadline - now : stream->description.lifetime;
             if (sender) left -= sender->rtt() / 2;
+            const uint64_t before = stream->relayed.bytes;
             pass_on(origin, *stream, header->info, message, left, now);
+            passed_on_.fetch_add(stream->relayed.bytes - before, std::memory_order_relaxed);
         }
         if (config_.forwarder) return;  // passed on, and that is all
         std::optional<Buffer> payload = open(origin, from, *header, message);
@@ -2024,8 +2050,8 @@ void MediaSession::arrange_all() {
     for (const auto& [id, stream] : outgoing_streams()) arrange(*stream);
 }
 
-void MediaSession::tell_uplink(std::optional<uint64_t> capacity) {
-    const Buffer message = wire::encode_control(wire::Uplink{capacity});
+void MediaSession::tell_uplink() {
+    const Buffer message = wire::encode_control(wire::Uplink{told_uplink()});
     for (const PeerId& peer : connected_peers()) network_.send_reliable(peer, message);
 }
 

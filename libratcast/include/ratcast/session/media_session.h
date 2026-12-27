@@ -332,6 +332,14 @@ public:
     /// (shared_uplink.h); nullopt until the copies are found to fill it.
     std::optional<uint64_t> uplink_capacity() const;
 
+    /// Peers told that this node's uplink is full at `bits_per_second`, whatever
+    /// its copies were found to fill: a server at what its owner lets it carry.
+    /// Senders hand it no more viewers and take one off it, a stream each time
+    /// it is said. nullopt: it has room again. Nothing is sent unless it changed.
+    void hold_uplink(std::optional<uint64_t> bits_per_second);
+    /// Bytes this node has passed on for others, over every stream so far.
+    uint64_t passed_on_bytes() const noexcept { return passed_on_.load(std::memory_order_relaxed); }
+
     /// The frames of `stream` to `viewer` go through `relay`, another of its
     /// subscribers, which passes them on; nullopt: straight to it again, from
     /// its next keyframe. Fails with InvalidArgument for a stream that is not
@@ -485,7 +493,9 @@ private:
     /// `relay`'s uplink was found full: one viewer of each stream it passes
     /// on goes back to this node, or to another relay.
     void relieve(const PeerId& relay);
-    void tell_uplink(std::optional<uint64_t> capacity);
+    /// What peers are told of it: held, or found.
+    std::optional<uint64_t> told_uplink() const;
+    void tell_uplink();
     void on_uplink(const PeerId& peer, std::optional<uint64_t> capacity);
     void on_forward(const PeerId& sender, const wire::Forward& forward);
     /// `peer` passes on what it is handed: a relay for every stream here.
@@ -592,8 +602,10 @@ private:
     /// The next stream's slot in the tags of its frames; never 0, so no tag is.
     uint16_t next_slot_ = 1;
 
-    mutable std::mutex uplink_mutex_;  ///< guards the two below; taken holding no other lock
+    std::atomic<uint64_t> passed_on_{0};
+    mutable std::mutex uplink_mutex_;  ///< guards the three below; taken holding no other lock
     SharedUplink uplink_;
+    std::optional<uint64_t> held_uplink_;  ///< hold_uplink()'s
     /// The ceilings the network was told, by peer (pace_to_uplink).
     std::unordered_map<PeerId, uint64_t, PeerId::Hash> ceilings_;
 

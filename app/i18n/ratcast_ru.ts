@@ -1211,16 +1211,36 @@
         <translation>С окном другие слышат лишь то, что играет его приложение, а не всё на этом компьютере; с экраном — всё. Применяется со следующего показа.</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>Сервер</translation>
+        <source>Servers</source>
+        <translation>Серверы</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Нет</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>подключён</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>не отвечает</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>в запасе</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>Свой сервер</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>Ваш собственный ratcast-server, который работает вместе с серверами выше: через него находятся ваши друзья и комнаты, а где прямого пути нет, связь идёт через него. Комната учитывает его при создании или входе.</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>Нет: HOST или HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>ratcast-server, через который встречаются комнаты: так они проходят любой NAT, а где прямого пути нет, связь идёт через него. Применяется при создании комнаты или входе в неё.</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

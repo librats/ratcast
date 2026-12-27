@@ -17,6 +17,14 @@ target_link_libraries(ratcast_server_tool PRIVATE ratcast::server)
 ratcast_target_defaults(ratcast_server_tool)
 ratcast_install_programs(ratcast_server_tool)
 
+# Signs the list of a network's servers (libratcast's servers/server_list.h), on
+# the machine of whoever runs them.
+add_executable(ratcast_server_list src/list_main.cpp)
+set_target_properties(ratcast_server_list PROPERTIES OUTPUT_NAME ratcast-server-list)
+target_link_libraries(ratcast_server_list PRIVATE ratcast::ratcast)
+ratcast_target_defaults(ratcast_server_list)
+ratcast_install_programs(ratcast_server_list)
+
 if(RATCAST_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

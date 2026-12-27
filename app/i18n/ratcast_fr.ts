@@ -1211,16 +1211,36 @@
         <translation>Avec une fenêtre, les autres entendent ce que joue son application, et non tout ce que joue cet ordinateur ; avec un écran, tout. Pris en compte au prochain partage.</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>Serveur</translation>
+        <source>Servers</source>
+        <translation>Serveurs</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Aucun</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>connecté</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>ne répond pas</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>en réserve</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>Votre propre serveur</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>Un ratcast-server à vous, utilisé en plus de ceux ci-dessus&#xa0;: vos amis et vos salons s’y retrouvent, et il relaie la connexion quand aucun chemin direct n’est possible. Un salon le prend en compte à sa création ou quand vous le rejoignez.</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>Aucun&#xa0;: HOST ou HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>Un ratcast-server où les salons se retrouvent&#xa0;: ils passent tout NAT, relayés par lui là où aucun chemin direct ne passe. Pris en compte à la création d’un salon ou en le rejoignant.</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

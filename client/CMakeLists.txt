@@ -19,7 +19,6 @@ add_library(ratcast_client STATIC
     src/group.cpp
     src/identity.cpp
     src/key_link.cpp
-    src/known_servers.cpp
     src/people.cpp
     src/log_file.cpp
     src/playback_meter.cpp
@@ -47,9 +46,6 @@ target_include_directories(ratcast_client
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 target_link_libraries(ratcast_client PUBLIC ratcast::engine ratcast::ratcast PRIVATE monocypher)
-# Commas between them: a CMake list's semicolons would split the definition.
-string(REPLACE ";" "," _ratcast_servers "${RATCAST_SERVERS}")
-target_compile_definitions(ratcast_client PRIVATE RATCAST_SERVERS="${_ratcast_servers}")
 set_target_properties(ratcast_client PROPERTIES POSITION_INDEPENDENT_CODE ON)
 ratcast_target_defaults(ratcast_client)
 

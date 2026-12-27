@@ -1211,16 +1211,36 @@
         <translation>共享窗口时，其他人只听到该应用播放的声音，而不是这台电脑上的所有声音；共享屏幕时则听到全部。从下次共享起生效。</translation>
     </message>
     <message>
-        <source>Server</source>
+        <source>Servers</source>
         <translation>服务器</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>无</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>已连接</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>无响应</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>备用</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>自己的服务器</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>您自己的 ratcast-server，与上面的服务器一起使用：您的好友和房间也在这里会合，没有直连路径时由它中转。房间在创建或加入时采用该设置。</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>无：HOST 或 HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>房间用来汇合的 ratcast-server：可穿透任何 NAT，无法直连时由它中转。在创建或加入房间时生效。</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

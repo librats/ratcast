@@ -2266,6 +2266,67 @@ TEST_F(ForwarderTest, AViewerTheForwarderCannotReachGoesAnotherWay) {
     EXPECT_EQ(sender.session.outgoing_stats(2)->relayed, 2u);
 }
 
+// Held to what its owner lets it carry, a server is handed no viewer until it
+// has room again, and says so once to each of its peers.
+TEST_F(ForwarderTest, AServerHeldToARateIsHandedNobody) {
+    server.session.hold_uplink(1'000'000);
+    hub.deliver_all();
+    watch({&a, &b, &c});
+    fill_uplink();
+    EXPECT_EQ(relaying_to(server), 0u);
+
+    const int told = hub.delivered[wire::MessageKind::Uplink];
+    server.session.hold_uplink(1'000'000);
+    hub.deliver_all();
+    EXPECT_EQ(hub.delivered[wire::MessageKind::Uplink], told) << "said again, unchanged";
+    server.session.hold_uplink(std::nullopt);
+    hub.deliver_all();
+    EXPECT_EQ(hub.delivered[wire::MessageKind::Uplink], told + 4) << "the sender and the three";
+}
+
+// Full while it forwards, it has a viewer taken off it.
+TEST_F(ForwarderTest, AServerThatFillsHasAViewerTakenOffIt) {
+    watch({&a, &b, &c});
+    fill_uplink();
+    ASSERT_EQ(relaying_to(server), 3u);
+    for (FrameNumber n = 0; n < 2; ++n) {
+        ASSERT_TRUE(send(n, n == 0));
+        hub.deliver_all();
+    }
+    EXPECT_EQ(server.session.passed_on_bytes(),
+              server.session.incoming_stats(sender.id, 2)->relayed_bytes);
+    EXPECT_GT(server.session.passed_on_bytes(), 0u);
+    server.session.hold_uplink(1'000'000);
+    hub.deliver_all();
+    EXPECT_EQ(relaying_to(server), 2u);
+}
+
+// Of two servers that carry a viewer both, the nearer forwards, whichever of
+// them that is.
+TEST_F(ForwarderTest, TheNearerServerForwards) {
+    Party other{hub, clock, 10, SessionConfig{.forwarder = true}};
+    for (Party* p : {&sender, &a, &b, &c}) connect(other, *p);
+    hub.deliver_all();
+    sender.endpoint.carried = {a.id, b.id};
+    const auto round_trip = [&](const Party& to, uint32_t us) {
+        PathStats sample = path();
+        sample.srtt_us = us;
+        sender.session.on_peer_path(to.id, sample);
+    };
+    round_trip(server, 100'000);
+    round_trip(other, 20'000);
+    watch({&a});
+    EXPECT_EQ(relaying_to(other), 1u);
+    EXPECT_EQ(relaying_to(server), 0u);
+
+    a.session.unsubscribe(sender.id, 2);
+    hub.deliver_all();
+    round_trip(server, 10'000);
+    watch({&b});
+    EXPECT_EQ(relaying_to(server), 1u);
+    EXPECT_EQ(relaying_to(other), 0u);
+}
+
 TEST_F(ForwarderTest, AServerThatLeavesHandsItsViewersBack) {
     watch({&a, &b, &c});
     fill_uplink();

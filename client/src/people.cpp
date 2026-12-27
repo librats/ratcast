@@ -15,7 +15,6 @@
 #include "book.h"
 #include "bytes.h"
 #include "key_link.h"
-#include "ratcast/client/known_servers.h"
 #include "ratcast/log.h"
 
 #include "librats/node/node.h"
@@ -277,24 +276,48 @@ struct People::State {
         return keys;
     }
 
+    /// What is met under in the DHT: those, and where the person is rung —
+    /// slower than at a server, and with none of them all there is. Seen
+    /// online there they are not: it has nothing to watch with (L26).
+    std::vector<std::string> dht_keys() const {
+        std::vector<std::string> all = keys();
+        for (std::string& ring : ring_keys()) all.push_back(std::move(ring));
+        return all;
+    }
+
+    /// Where this person's devices are rung; and, while ringing a friend, where
+    /// theirs are.
+    std::vector<std::string> ring_keys() const {
+        std::vector<std::string> all = {ring_key(key.id(), presence_secret(key))};
+        if (ringing) {
+            const auto it = book.friends.find(ringing->ring.person);
+            if (it != book.friends.end() && !is_zero(it->second.presence))
+                all.push_back(ring_key(ringing->ring.person, it->second.presence));
+        }
+        return all;
+    }
+
+    /// The servers met at by address: the user's own, and the project's while
+    /// there is no list of them.
+    std::vector<librats::HostAddress> met_at() const {
+        std::vector<librats::HostAddress> all = config.servers;
+        if (config.project_servers)
+            for (const librats::HostAddress& at : config.project_servers->names())
+                if (std::ranges::find(all, at) == all.end()) all.push_back(at);
+        return all;
+    }
+
     /// What is registered at servers: those, and the person's presence key —
     /// their room key too while in a room — last: a server that keeps fewer
-    /// keys is an older one, which nobody watches at. Not in the DHT: it has
-    /// nothing to watch with (L26), and a friend not met there is not seen.
+    /// keys is an older one, which nobody watches at.
     std::vector<std::string> server_keys() const {
         std::vector<std::string> all = keys();
         for (const auto& [group, entry] : book.groups)
             if (!entry.left && entry.previous) all.push_back(reset_key(group, *entry.previous));
         const Secret own = presence_secret(key);
         all.push_back(presence_key(key.id(), own));
-        all.push_back(ring_key(key.id(), own));
         if (in_room) all.push_back(in_room_key(key.id(), own));
-        // While ringing a friend: where their devices are.
-        if (ringing) {
-            const auto it = book.friends.find(ringing->ring.person);
-            if (it != book.friends.end() && !is_zero(it->second.presence))
-                all.push_back(ring_key(ringing->ring.person, it->second.presence));
-        }
+        for (std::string& ring : ring_keys()) all.push_back(std::move(ring));
         return all;
     }
 
@@ -452,7 +475,7 @@ struct People::State {
             rendezvous->set_keys(server_keys());
             rendezvous->set_watched(watched());
         }
-        if (dht) dht->set_keys(keys());
+        if (dht) dht->set_keys(dht_keys());
     }
 
     void send_presence(const PeerId& peer) {
@@ -1175,6 +1198,7 @@ struct People::State {
     bool stopping = false;
     std::thread timer;
     librats::Node node;
+    std::unique_ptr<ServerListExchange> server_list;  ///< with the project's servers
     librats::Rendezvous* rendezvous = nullptr;
     librats::DhtDiscovery* dht = nullptr;
 };
@@ -1220,19 +1244,22 @@ People::People(PeopleConfig config, PeopleHandlers handlers) {
     State& s = *state_;
     if (fresh) s.save();
 
-    KnownServers known(
-        s.config.known_servers_file.empty() && !s.config.data_dir.empty()
-            ? (std::filesystem::path(s.config.data_dir) / KnownServers::kFile).string()
-            : s.config.known_servers_file,
-        s.config.built_in_servers);
     librats::Rendezvous::Config meeting;
-    meeting.servers = s.config.servers;
-    for (const librats::HostAddress& at : known.all())
-        if (std::ranges::find(meeting.servers, at) == meeting.servers.end())
-            meeting.servers.push_back(at);
+    meeting.servers = s.met_at();
+    if (s.config.project_servers)
+        if (const std::optional<ServerList> list = s.config.project_servers->list())
+            meeting.network = list->network();
     meeting.keys = s.server_keys();
     meeting.watched = s.watched();
     s.rendezvous = s.node.add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
+    if (s.config.project_servers) {
+        s.server_list = std::make_unique<ServerListExchange>(
+            s.node, *s.config.project_servers, /*serve=*/false, [&s](const ServerList& list) {
+                s.rendezvous->set_network(list.network());
+                std::lock_guard lock(s.mutex);
+                s.rendezvous->set_servers(s.met_at());
+            });
+    }
     // A friend came online or went, or into a room or out (friends() reads
     // the counts as they are); a group's room no longer empty, or empty: its
     // members there met for, to be told who they are, or no longer.
@@ -1258,7 +1285,7 @@ People::People(PeopleConfig config, PeopleHandlers handlers) {
         discovery.discover_external_ip = internet;
         discovery.search_interval = s.config.dht_search_interval;
         auto dht = std::make_unique<librats::DhtDiscovery>(std::move(discovery));
-        dht->set_keys(s.keys());
+        dht->set_keys(s.dht_keys());
         s.dht = s.node.add_subsystem(std::move(dht));
     }
 
@@ -1313,6 +1340,50 @@ People::~People() {
     s.wake.notify_all();
     if (s.timer.joinable()) s.timer.join();
     s.node.stop();
+    s.server_list.reset();  // nothing of the node calls it now
+}
+
+std::vector<ServerSeen> People::servers() const {
+    State& s = *state_;
+    std::vector<librats::HostAddress> own;
+    {
+        std::lock_guard lock(s.mutex);
+        own = s.config.servers;
+    }
+    using Seen = ServerSeen::State;
+    std::vector<ServerSeen> out;
+    for (const librats::Rendezvous::GivenState& given : s.rendezvous->given()) {
+        const std::string name =
+            given.at.port == kRatcastServerPort ? given.at.host : given.at.to_string();
+        out.push_back({.name = name,
+                       .state = given.connected ? Seen::At : Seen::Silent,
+                       .own = std::ranges::find(own, given.at) != own.end()});
+    }
+    const std::optional<ServerList> list =
+        s.config.project_servers ? s.config.project_servers->list() : std::nullopt;
+    if (!list) return out;
+    for (const librats::Rendezvous::ServerState& state : s.rendezvous->network()) {
+        const auto server = std::ranges::find(list->servers, state.id, &ServerList::Server::id);
+        if (server == list->servers.end()) continue;
+        // Its name, where it has one: an address says nothing to a reader.
+        const auto named = std::ranges::find_if(server->at, [](const librats::HostAddress& at) {
+            return !librats::IpAddress::parse(at.host);
+        });
+        out.push_back({.name = (named != server->at.end() ? *named : server->at.front()).host,
+                       .region = server->region,
+                       .state = state.connected        ? Seen::At
+                                : state.unanswered > 1 ? Seen::Silent
+                                                       : Seen::Spare});
+    }
+    return out;
+}
+
+void People::set_servers(std::vector<librats::HostAddress> servers) {
+    State& s = *state_;
+    std::lock_guard lock(s.mutex);
+    if (servers == s.config.servers) return;
+    s.config.servers = std::move(servers);
+    s.rendezvous->set_servers(s.met_at());
 }
 
 PersonId People::person() const {
@@ -1628,7 +1699,8 @@ Result<Ring> People::ring(const PersonId& person, std::string room) {
     State& s = *state_;
     std::lock_guard lock(s.mutex);
     const auto it = s.book.friends.find(person);
-    // Found at the servers by their ring key, or met already (rung at once).
+    // Found by their ring key, at the servers or in the DHT, or met already
+    // (rung at once).
     if (it == s.book.friends.end() || it->second.removed ||
         (is_zero(it->second.presence) && s.met_of(person).empty()) || room.empty() ||
         room.size() > kMostRoomLink)

@@ -322,9 +322,10 @@ ColumnLayout {
             }
             ToolButton {
                 // Rung on each device of theirs online, to a room made for it.
+                // With no server to say who is, whoever it is may be tried.
                 display: AbstractButton.IconOnly
                 icon.source: "icons/phone.svg"
-                visible: modelData.online
+                visible: modelData.online || !panel.people.atServer
                 onClicked: panel.call.ring(modelData.person)
                 ToolTip.visible: hovered
                 ToolTip.text: panel.call.state === CallController.Idle ? qsTr("Call")

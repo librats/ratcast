@@ -170,18 +170,38 @@ journalctl -u ratcast-server -f             # its id, then what it does each min
 
 The server listens on port **7700, both UDP and TCP** (change it with `--port`), so open both in
 the firewall. Enter it in the app's *Settings*, under *Network* (`HOST` or `HOST:PORT`), or pass
-`--server HOST` to the tools. A build can name a default server with
-`-DRATCAST_DEFAULT_SERVER=HOST`. `ratcast-server --help` lists the limits you can set. When a
+`--server HOST` to the tools. The app meets your friends and your rooms at it, beside the
+project's servers, and names it in your rooms' links (`?via=HOST`), so guests need no settings.
+A build can name a default server with `-DRATCAST_DEFAULT_SERVER=HOST`. `ratcast-server --help`
+lists the limits you can set; `--carry-mbps` bounds everything it relays and forwards. When a
 line of its log says **AT ITS LIMITS**, some users are being turned down: raise the limit it names.
 
-With `--announce` the server is found by the other servers that announce themselves in the
-DHT, and finds them. Each tells the calls it helps about the others, and a call remembers them
-in its data folder. The members of a room all pick the same two of the servers they know, by a
-hash of the room's link, so a room needs no server named to meet at one. A room that wants its
-own names it in its link: `rats://PEER-ID?via=HOST`, which the app adds when its settings name
-a server. A build starts from the servers it is given with `-DRATCAST_SERVERS=HOST;…`
-(`degitx.com` by default). The DHT runs on a UDP port of its own, so let outgoing UDP and its
-answers through.
+### Several servers as one network
+
+Servers can form one network: whoever is connected to any of them is met by those at any other.
+A client keeps to the two that answer first and takes another when one is lost or blocked, and
+what has to be relayed goes through the server on the shortest way between the two. Which servers
+are in it is said by a list signed with a key you keep, so no server can add another by itself:
+
+```bash
+ratcast-server-list keygen network.key         # prints the public key; keep the file off the servers
+ratcast-server                                 # each server prints its id as it starts
+
+cat > servers.list <<END                       # a server a line: id, region, addresses
+ratcast servers
+server 5b1f… eu s1.example.org 203.0.113.5
+server 90ac… us s2.example.org 198.51.100.7
+END
+ratcast-server-list sign network.key servers.list
+```
+
+Start each server with `--list-key PUBLIC-KEY`, and give the signed list to any one of them with
+`--list servers.list`: the others, and every client, take it from there. To add or remove a server
+later, edit the file and sign it again; no server is restarted and no app is rebuilt. Give the
+servers a `--data-dir`, which keeps their ids and the list. The apps know a network by its key:
+build them with `-DRATCAST_SERVER_KEYS=KEY` (several by `;`, one of them a reserve) and put the
+list in `libratcast/servers.list`. A build without a list meets at every server of
+`-DRATCAST_SERVERS=HOST;…` (`degitx.com` by default).
 
 ## Building
 

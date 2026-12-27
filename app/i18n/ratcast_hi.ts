@@ -1211,16 +1211,36 @@
         <translation>विंडो के साथ दूसरे केवल उसके ऐप की आवाज़ सुनते हैं, इस कंप्यूटर की हर आवाज़ नहीं; स्क्रीन के साथ सब कुछ। अगली शेयरिंग से लागू होता है।</translation>
     </message>
     <message>
-        <source>Server</source>
+        <source>Servers</source>
         <translation>सर्वर</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>कोई नहीं</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>कनेक्टेड</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>जवाब नहीं दे रहा</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>रिज़र्व में</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>आपका अपना सर्वर</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>आपका अपना ratcast-server, जो ऊपर दिए गए सर्वरों के साथ इस्तेमाल होता है: आपके दोस्त और रूम इसी पर मिलते हैं, और जहाँ सीधा रास्ता न हो, वहाँ कनेक्शन इसी से होकर जाता है। रूम बनाते या उससे जुड़ते समय लागू होता है।</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>कोई नहीं: HOST या HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>एक ratcast-server, जिस पर रूम मिलते हैं: इससे वे हर NAT पार कर लेते हैं, और जहाँ सीधा रास्ता नहीं है वहाँ डेटा इसी से होकर जाता है। रूम बनाते या उससे जुड़ते समय लागू होता है।</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <filesystem>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -345,10 +344,6 @@ Call::Call(CallConfig config, CallHandlers handlers)
     : config_(std::move(config)),
       handlers_(std::move(handlers)),
       node_(node_config(config_)),
-      known_servers_(!config_.known_servers_file.empty() || config_.data_dir.empty()
-                         ? config_.known_servers_file
-                         : (std::filesystem::path(config_.data_dir) / KnownServers::kFile).string(),
-                     config_.built_in_servers),
       sync_(SteadyClock::instance(), config_.playback.sync) {
     if (config_.playback.sound) mixer_.emplace(*config_.playback.sound);
     // What it sends is sealed end to end, its key given to members alone: a
@@ -412,29 +407,32 @@ Call::Call(CallConfig config, CallHandlers handlers)
             node_.add_subsystem(std::make_unique<librats::DhtDiscovery>(std::move(discovery)));
         }
         meeting.keys = {key};
-        // And the servers of the key: the same at every member that knows
-        // much the same ones.
-        if (config_.chosen_servers > 0) {
-            meeting.candidates = known_servers_.all();
-            meeting.choose = config_.chosen_servers;
-        }
     }
+    ServerListStore* project = meets ? config_.project_servers.get() : nullptr;
     if (meets || config_.mesh) {
         // A room's members met by address are carried by a server they all
         // reach too, where no punch gets through.
         meeting.servers = config_.servers;
+        if (project) {
+            for (const librats::HostAddress& at : project->names())
+                if (std::ranges::find(meeting.servers, at) == meeting.servers.end())
+                    meeting.servers.push_back(at);
+            if (const std::optional<ServerList> list = project->list())
+                meeting.network = list->network();
+        }
+        // At a server of each other member: where no punch joins two of them, or
+        // a share is to be forwarded, there is one both are at.
+        meeting.share_a_server = true;
         rendezvous_ = node_.add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
+        if (project) {
+            server_list_ = std::make_unique<ServerListExchange>(
+                node_, *project, /*serve=*/false, [this](const ServerList& list) {
+                    rendezvous_->set_network(list.network());
+                    rendezvous_->set_servers(config_.servers);
+                });
+        }
         // A server learnt of from a member was taken for a member as it came.
         rendezvous_->on_server_found([this](const PeerId& peer) { notify(handlers_.left, peer); });
-        rendezvous_->on_servers(
-            [this](const PeerId& server, const std::vector<librats::Address>& told) {
-                LOG_DEBUG("call", "server " << server.short_hex() << " told of " << told.size()
-                                            << " other server(s)");
-                std::vector<librats::HostAddress> servers;
-                for (const librats::Address& at : told)
-                    servers.push_back({at.ip.to_string(), at.port});
-                known_servers_.told(servers);
-            });
         node_.add_subsystem(std::make_unique<librats::HolePunch>());
         // And by each other: two members no punch joins, and whose server will
         // not carry them (a network that blocks it), meet through a member both
@@ -539,7 +537,8 @@ Call::~Call() {
         ended_feed = std::move(ended_feed_);
     }
     node_.stop();
-    // Nothing of the node calls it now.
+    // Nothing of the node calls them now.
+    server_list_.reset();
     files_.reset();
 }
 
@@ -604,8 +603,6 @@ bool Call::interrupted(const PeerId& peer, Duration after) const {
 std::vector<PeerId> Call::servers() const {
     return rendezvous_ ? rendezvous_->servers() : std::vector<PeerId>{};
 }
-
-std::vector<librats::HostAddress> Call::known_servers() const { return known_servers_.all(); }
 
 bool Call::is_server(const PeerId& peer) const {
     return rendezvous_ && rendezvous_->is_server(peer);

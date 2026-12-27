@@ -194,68 +194,105 @@ TEST(Server, ForwardsAShareToTheViewersItCarries) {
     EXPECT_GT(stats.forwarded_bytes, 0u);
 }
 
-// Servers that announce themselves find each other in the DHT and connect;
-// a call is told of the others by the one it meets at.
-TEST(Server, ServersThatAnnounceKnowEachOtherAndTellACall) {
-    const auto announcing = [](std::vector<librats::HostAddress> bootstrap) {
-        ServerConfig config = server_config();
-        config.announce = true;
-        // A DHT of their own on loopback, which the first enters nowhere.
-        config.dht.bootstrap = bootstrap.empty() ? std::vector{librats::HostAddress{"127.0.0.1", 1}}
-                                                 : std::move(bootstrap);
-        config.dht.stun = false;
-        config.dht.search_every = 500ms;
-        return start_server(config);
-    };
-    const auto first = announcing({});
-    ASSERT_TRUE(first);
-    ASSERT_TRUE(wait_for([&] { return first->dht_port() != 0; }, 5s));
-    const librats::HostAddress entry{"127.0.0.1", first->dht_port()};
-    const auto second = announcing({entry});
-    const auto third = announcing({entry});
-    ASSERT_TRUE(second && third);
-    EXPECT_TRUE(wait_for(
-        [&] {
-            return first->stats().servers == 2 && second->stats().servers == 2 &&
-                   third->stats().servers == 2;
-        },
-        30s))
-        << "servers " << first->stats().servers << " " << second->stats().servers << " "
-        << third->stats().servers;
+namespace {
 
-    librats::NodeConfig config;
-    config.bind_address = "127.0.0.1";
-    config.protocol = kProtocol;
-    librats::Node call(config);
-    librats::Rendezvous::Config meeting;
-    meeting.keys = {"ratcast/stream/room"};
-    meeting.servers = {librats::HostAddress{"127.0.0.1", first->port()}};
-    auto* rendezvous = call.add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
-    std::mutex mutex;
-    std::vector<uint16_t> told;
-    rendezvous->on_servers([&](const PeerId&, const std::vector<librats::Address>& servers) {
-        std::lock_guard lock(mutex);
-        told.clear();
-        for (const librats::Address& at : servers) told.push_back(at.port);
-        std::ranges::sort(told);
-    });
-    ASSERT_TRUE(call.start());
-    std::vector<uint16_t> others{second->port(), third->port()};
-    std::ranges::sort(others);
-    EXPECT_TRUE(wait_for([&] {
-        std::lock_guard lock(mutex);
-        return told == others;
-    }));
-    EXPECT_EQ(first->stats().peers, 3u);
-    call.stop();
+/// The key of a network of the tests' own.
+const ServerListSigner& network_key() {
+    static const ServerListSigner signer = ServerListSigner::generate();
+    return signer;
 }
 
-// One that does not announce is in no DHT.
-TEST(Server, AServerAnnouncesItselfOnlyIfAsked) {
-    const auto server = start_server();
+std::string server_line(const Server& server) {
+    return "server " + server.id().to_hex() + " here 127.0.0.1:" + std::to_string(server.port()) +
+           "\n";
+}
+
+std::string signed_list(const std::vector<const Server*>& servers, uint32_t version) {
+    std::string text = "ratcast servers\n";
+    for (const Server* server : servers) text += server_line(*server);
+    return *network_key().sign(text, version);
+}
+
+ServerConfig network_config() {
+    ServerConfig config = server_config();
+    config.list = {.keys = {network_key().key()}};
+    return config;
+}
+
+}  // namespace
+
+// A list put on one server makes a network of those it names: the others are
+// told of it as it reaches them, each knows what is registered with any, and
+// two calls that reach a server each meet.
+TEST(Server, ServersOfOneListAreOneNetwork) {
+    const auto first = start_server(network_config());
+    const auto second = start_server(network_config());
+    const auto third = start_server(network_config());
+    ASSERT_TRUE(first && second && third);
+    EXPECT_FALSE(first->listed());
+
+    // Each of the first two is given the list by hand; the third has it from
+    // them, as they find it.
+    const std::string list = signed_list({first.get(), second.get(), third.get()}, 1);
+    EXPECT_TRUE(first->offer_list(list));
+    EXPECT_FALSE(first->offer_list(list)) << "no newer than it has";
+    EXPECT_TRUE(wait_for([&] {
+        return first->stats().servers == 2 && second->stats().servers == 2 &&
+               third->stats().servers == 2;
+    }));
+    EXPECT_TRUE(third->listed());
+    EXPECT_EQ(third->stats().list, 1u);
+
+    auto a = call_node("ratcast/stream/room", first->port());
+    auto b = call_node("ratcast/stream/room", second->port());
+    ASSERT_TRUE(a->start() && b->start());
+    EXPECT_TRUE(wait_for([&] { return a->peer(b->local_id()) && b->peer(a->local_id()); }));
+    EXPECT_TRUE(wait_for([&] { return third->stats().shared == 2 && first->stats().shared == 1; }));
+    b->stop();
+    a->stop();
+
+    // One taken out is let go of by the rest.
+    EXPECT_TRUE(second->offer_list(signed_list({first.get(), second.get()}, 2)));
+    EXPECT_TRUE(wait_for([&] {
+        return first->stats().list == 2 && first->stats().servers == 1 &&
+               second->stats().servers == 1;
+    }));
+}
+
+// One that is not in its list — of one's own, from the project's sources — keeps
+// to itself: it goes to none of those servers, and tells them of nobody.
+TEST(Server, AServerNotInItsListKeepsToItself) {
+    const auto listed = start_server(network_config());
+    ASSERT_TRUE(listed);
+    const std::string list = signed_list({listed.get()}, 1);
+    ASSERT_TRUE(listed->offer_list(list));
+    ServerConfig config = network_config();
+    config.list.list = list;  // the build's
+    const auto own = start_server(config);
+    ASSERT_TRUE(own);
+    EXPECT_EQ(own->stats().list, 1u);
+    EXPECT_FALSE(own->listed());
+
+    auto a = call_node("room", own->port());
+    ASSERT_TRUE(a->start());
+    ASSERT_TRUE(wait_for([&] { return own->stats().registrations == 1; }));
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(own->stats().peers, 1u) << "the call alone";
+    EXPECT_EQ(listed->stats().peers, 0u);
+    EXPECT_EQ(listed->stats().shared, 0u);
+    a->stop();
+}
+
+// A list of another key, or an older one, changes nothing.
+TEST(Server, OnlyANewerListOfItsKeyIsTaken) {
+    const auto server = start_server(network_config());
     ASSERT_TRUE(server);
-    EXPECT_EQ(server->dht_port(), 0);
-    EXPECT_EQ(server->stats().servers, 0u);
+    const std::string text = "ratcast servers\n" + server_line(*server);
+    EXPECT_FALSE(server->offer_list(*ServerListSigner::generate().sign(text, 9)));
+    EXPECT_FALSE(server->offer_list(text)) << "signed by nobody";
+    EXPECT_TRUE(server->offer_list(signed_list({server.get()}, 5)));
+    EXPECT_FALSE(server->offer_list(signed_list({server.get()}, 4)));
+    EXPECT_EQ(server->stats().list, 5u);
 }
 
 // Held to its limits, it says what it turned down for each: a server that is

@@ -1211,16 +1211,36 @@
         <translation>Con una ventana, los demás oyen lo que reproduce su aplicación, no todo lo de este equipo; con una pantalla, todo. Se aplica la próxima vez que compartas.</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>Servidor</translation>
+        <source>Servers</source>
+        <translation>Servidores</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Ninguno</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>conectado</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>no responde</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>en reserva</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>Tu propio servidor</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>Un ratcast-server tuyo, usado junto a los de arriba: en él se encuentran tus amigos y tus salas, y lleva la conexión cuando no hay un camino directo. Una sala lo usa al crearla o al entrar.</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>Ninguno: HOST o HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>Un ratcast-server donde se encuentran las salas: atraviesan cualquier NAT, y el servidor lleva la llamada donde no hay conexión directa. Se aplica al crear una sala o unirse a ella.</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

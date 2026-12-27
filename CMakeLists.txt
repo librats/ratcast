@@ -68,7 +68,14 @@ set(RATCAST_DEFAULT_SERVER "" CACHE STRING
     "The server the app's rooms meet at by default: HOST or HOST:PORT; empty: none")
 # The ratcast-servers a client knows of from the start; more are learnt from them.
 set(RATCAST_SERVERS "degitx.com" CACHE STRING
-    "The servers a client knows of from the start: HOST or HOST:PORT, separated by ';'")
+    "The servers a client knows of while it has no signed list: HOST or HOST:PORT, separated by ';'")
+# The project's servers as one network (libratcast's servers/server_list.h): the
+# list as it was, and the keys a newer one may be signed by — the one in use and
+# one in reserve, their secret halves on no server and in no repository.
+set(RATCAST_SERVER_LIST "${CMAKE_CURRENT_SOURCE_DIR}/libratcast/servers.list" CACHE FILEPATH
+    "The signed list of the project's servers the build starts from, if there is one")
+set(RATCAST_SERVER_KEYS "" CACHE STRING
+    "The public keys a server list may be signed by, in hex, separated by ';'")
 set(RATCAST_UPDATE_REPOSITORY "librats/ratcast" CACHE STRING
     "The GitHub repository (owner/name) whose releases the app updates itself to")
 
@@ -83,12 +90,12 @@ if(RATCAST_BUILD_TESTS)
 endif()
 
 # Dependency order, bottom to top. A module may use only those above it here.
+add_subdirectory(external/monocypher)
 add_subdirectory(libratcast)
 add_subdirectory(server)
 
 if(NOT RATCAST_SERVER_ONLY)
     add_subdirectory(engine)
-    add_subdirectory(external/monocypher)
     add_subdirectory(external/qrcodegen)
     add_subdirectory(client)
 

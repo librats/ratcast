@@ -18,6 +18,8 @@ add_library(ratcast
     src/session/plain_text.cpp
     src/session/presence.cpp
     src/session/rate_controller.cpp
+    src/servers/server_list.cpp
+    src/servers/server_list_store.cpp
     src/session/sframe.cpp
     src/session/shared_uplink.cpp
     src/stream/delivery_buffer.cpp
@@ -43,6 +45,18 @@ configure_file(
     @ONLY
 )
 
+# The servers it knows of. Commas between them: a CMake list's semicolons would
+# split the definition.
+string(REPLACE ";" "," _ratcast_servers "${RATCAST_SERVERS}")
+string(REPLACE ";" "," _ratcast_server_keys "${RATCAST_SERVER_KEYS}")
+set(_ratcast_server_list "")
+if(RATCAST_SERVER_LIST AND EXISTS "${RATCAST_SERVER_LIST}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RATCAST_SERVER_LIST}")
+    file(READ "${RATCAST_SERVER_LIST}" _ratcast_server_list)
+endif()
+configure_file(src/servers/built_in.h.in
+    "${CMAKE_CURRENT_BINARY_DIR}/src/servers/built_in.h" @ONLY)
+
 # One include root per side: public headers are spelled "ratcast/<name>.h"
 # everywhere, generated ones included.
 target_include_directories(ratcast
@@ -51,13 +65,14 @@ target_include_directories(ratcast
         "${CMAKE_CURRENT_BINARY_DIR}/include"
     PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_BINARY_DIR}/src"
 )
 
 if(NOT BUILD_SHARED_LIBS)
     target_compile_definitions(ratcast PUBLIC RATCAST_STATIC_DEFINE)
 endif()
 
-target_link_libraries(ratcast PUBLIC librats::rats)
+target_link_libraries(ratcast PUBLIC librats::rats PRIVATE monocypher)
 set_target_properties(ratcast PROPERTIES POSITION_INDEPENDENT_CODE ON)
 ratcast_target_defaults(ratcast)
 

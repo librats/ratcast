@@ -2,8 +2,11 @@
 
 #include "ratcast/session/media_service.h"
 
+#include <algorithm>
+#include <filesystem>
+#include <utility>
+
 #include "librats/node/node.h"
-#include "librats/subsystems/dht_discovery.h"
 #include "librats/subsystems/hole_punch.h"
 #include "librats/subsystems/relay.h"
 #include "librats/subsystems/rendezvous.h"
@@ -21,9 +24,23 @@ librats::NodeConfig node_config(const ServerConfig& config) {
     return node;
 }
 
-}  // namespace
+ServerListStore::Config list_config(const ServerConfig& config) {
+    ServerListStore::Config list = config.list;
+    if (list.file.empty() && !config.data_dir.empty())
+        list.file = std::filesystem::path(config.data_dir) / ServerListStore::kFile;
+    return list;
+}
 
-std::string servers_key(const std::string& protocol) { return protocol + "/servers"; }
+/// The servers `id` is one of, by `list`; none where it is not in it: a server
+/// of one's own, built with the project's list, keeps to itself — it neither
+/// dials the project's servers nor tells them who is registered with it.
+std::vector<librats::Rendezvous::Server> network_of(const ServerList& list, const PeerId& id) {
+    const bool listed =
+        std::ranges::find(list.servers, id, &ServerList::Server::id) != list.servers.end();
+    return listed ? list.network() : std::vector<librats::Rendezvous::Server>{};
+}
+
+}  // namespace
 
 Result<std::unique_ptr<Server>> Server::start(ServerConfig config) {
     std::unique_ptr<Server> server(new Server(config));
@@ -34,13 +51,18 @@ Result<std::unique_ptr<Server>> Server::start(ServerConfig config) {
 }
 
 Server::Server(const ServerConfig& config)
-    : node_(std::make_unique<librats::Node>(node_config(config))) {
+    : list_(list_config(config)),
+      carry_rate_bps_(config.carry_rate_bps),
+      node_(std::make_unique<librats::Node>(node_config(config))) {
     media_ = node_->add_subsystem(
         std::make_unique<MediaService>(SessionHandlers{}, SessionConfig{.forwarder = true}));
     librats::Rendezvous::Config meeting;
     meeting.serve = true;
     meeting.max_keys = config.max_keys;
     meeting.max_watches = config.max_keys * 8;
+    meeting.max_shared = config.max_keys;
+    if (const std::optional<ServerList> list = list_.list())
+        meeting.network = network_of(*list, id());
     rendezvous_ = node_->add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
     // It carries punches for others (on by default) and punches nobody itself.
     punch_ = node_->add_subsystem(std::make_unique<librats::HolePunch>());
@@ -53,38 +75,56 @@ Server::Server(const ServerConfig& config)
     relay.max_circuit_rate_bps = config.relay_rate_bps;
     // A call lasts as long as it lasts: a carried one is not cut after an hour.
     relay.max_circuit_duration = std::chrono::seconds(0);
+    relay.max_carried_rate_bps = config.carry_rate_bps;
+    // What is forwarded counts with what is relayed; and what they come to is
+    // told to the senders, whose viewers are half of it.
+    relay.also_carried = [this] {
+        MediaSession& session = media_->session();
+        if (carry_rate_bps_ != 0) {
+            const uint64_t rate = relay_->carried_rate_bps();
+            if (rate >= carry_rate_bps_) {
+                session.hold_uplink(carry_rate_bps_);
+            } else if (rate < carry_rate_bps_ - carry_rate_bps_ / 4) {
+                session.hold_uplink(std::nullopt);
+            }
+        }
+        return session.passed_on_bytes();
+    };
     relay_ = node_->add_subsystem(std::make_unique<librats::Relay>(relay));
-    if (config.announce) {
-        // Found under the key of servers, and connecting to the others found
-        // there: each says Hello, and is a server the calls here are told of.
-        librats::DhtDiscovery::Config discovery;
-        discovery.discovery_key = servers_key(config.protocol);
-        discovery.bind_address = config.bind_address;
-        discovery.data_dir = config.data_dir;
-        discovery.bootstrap_nodes = config.dht.bootstrap;
-        discovery.discover_external_ip = config.dht.stun;
-        discovery.search_interval = config.dht.search_every;
-        dht_ = node_->add_subsystem(std::make_unique<librats::DhtDiscovery>(discovery));
-    }
+    exchange_ = std::make_unique<ServerListExchange>(
+        *node_, list_, /*serve=*/true,
+        [this](const ServerList& list) { rendezvous_->set_network(network_of(list, id())); });
 }
 
-Server::~Server() { node_->stop(); }
+Server::~Server() {
+    node_->stop();
+    exchange_.reset();
+}
 
 const PeerId& Server::id() const noexcept { return node_->local_id(); }
 
 uint16_t Server::port() const noexcept { return node_->listen_port(); }
 
-uint16_t Server::dht_port() const noexcept { return dht_ ? dht_->dht_port() : 0; }
+bool Server::offer_list(std::string_view text) { return list_.offer(text); }
+
+bool Server::listed() const {
+    const std::optional<ServerList> list = list_.list();
+    return list && !network_of(*list, id()).empty();
+}
 
 ServerStats Server::stats() const {
     const librats::Rendezvous::Refused refused = rendezvous_->refused();
     ServerStats stats{
         .peers = node_->peer_count(),
-        .servers = rendezvous_->servers().size(),
+        .servers = static_cast<size_t>(std::ranges::count_if(
+            rendezvous_->network(), &librats::Rendezvous::ServerState::connected)),
+        .shared = rendezvous_->shared(),
+        .list = list_.version(),
         .registrations = rendezvous_->registrations(),
         .keys = rendezvous_->registered_keys(),
         .relayed = relay_->carried_circuits(),
         .relayed_bytes = relay_->carried_bytes(),
+        .carried_bps = relay_->carried_rate_bps(),
         .punches = punch_->relayed(),
         .refused = {.peers = node_->refused_peers(),
                     .registrations = refused.registrations,

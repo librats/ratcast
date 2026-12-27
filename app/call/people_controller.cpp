@@ -7,11 +7,9 @@
 #include <QSysInfo>
 
 #include <algorithm>
-#include <filesystem>
 #include <utility>
 
 #include "call_controller.h"
-#include "ratcast/client/known_servers.h"
 #include "ratcast/client/rats_url.h"
 #include "ratcast/log.h"
 
@@ -38,11 +36,7 @@ PeopleController::Environment PeopleController::Environment::system() {
     Environment environment;
     const std::string data = data_folder().toStdString();
     environment.people.data_dir = data;
-    environment.people.built_in_servers = KnownServers::built_in();
-    environment.people.known_servers_file =
-        (std::filesystem::path(data) / KnownServers::kFile).string();
-    if (const std::optional<librats::HostAddress> server = parse_server(RATCAST_DEFAULT_SERVER))
-        environment.people.servers.push_back(*server);
+    environment.people.project_servers = project_servers();
     environment.people.device_name = QSysInfo::machineHostName().toStdString();
     // The name the window kept before people were known (CallController's).
     environment.name = QSettings().value(QStringLiteral("name"), user_name()).toString();
@@ -50,7 +44,51 @@ PeopleController::Environment PeopleController::Environment::system() {
 }
 
 PeopleController::PeopleController(QObject* parent)
-    : QObject(parent), environment_(Environment::system()) {}
+    : QObject(parent), environment_(Environment::system()) {
+    server_typed_.setSingleShot(true);
+    server_typed_.setInterval(kServerTyped);
+    connect(&server_typed_, &QTimer::timeout, this, [this] {
+        if (people_) people_->set_servers(own_servers());
+        look_at_servers();
+    });
+    look_.setInterval(kLookAtServers);
+    connect(&look_, &QTimer::timeout, this, &PeopleController::look_at_servers);
+}
+
+void PeopleController::setServer(const QString& server) {
+    if (server == server_) return;
+    server_ = server;
+    server_typed_.start();
+}
+
+std::vector<librats::HostAddress> PeopleController::own_servers() const {
+    std::vector<librats::HostAddress> servers = environment_.people.servers;
+    if (std::optional<librats::HostAddress> at = parse_server(server_.trimmed().toStdString()))
+        if (std::ranges::find(servers, *at) == servers.end()) servers.push_back(std::move(*at));
+    return servers;
+}
+
+void PeopleController::look_at_servers() {
+    QVariantList servers;
+    bool reached = false;
+    if (people_) {
+        for (const ServerSeen& seen : people_->servers()) {
+            const bool at = seen.state == ServerSeen::State::At;
+            reached = reached || at;
+            servers.push_back(QVariantMap{
+                {QStringLiteral("name"), QString::fromStdString(seen.name)},
+                {QStringLiteral("region"), QString::fromStdString(seen.region)},
+                {QStringLiteral("connected"), at},
+                {QStringLiteral("silent"), seen.state == ServerSeen::State::Silent},
+                {QStringLiteral("own"), seen.own},
+            });
+        }
+    }
+    if (servers == servers_ && reached == at_server_) return;
+    servers_ = std::move(servers);
+    at_server_ = reached;
+    Q_EMIT serversChanged();
+}
 
 PeopleController::~PeopleController() {
     ++generation_;
@@ -70,6 +108,7 @@ void PeopleController::start() {
     const uint64_t generation = ++generation_;
     people_.reset();
     PeopleConfig config = environment_.people;
+    config.servers = own_servers();
     config.name = environment_.name.toStdString();
     PeopleHandlers handlers{
         .changed = [this, generation] { post(generation, [this] { Q_EMIT changed(); }); },
@@ -141,7 +180,9 @@ void PeopleController::start() {
                        : tr("Friends are not reachable: the network did not start."));
     } else {
         people_ = std::move(*started);
+        look_.start();
     }
+    look_at_servers();
     Q_EMIT changed();
     Q_EMIT deviceChanged();
     Q_EMIT ringsChanged();

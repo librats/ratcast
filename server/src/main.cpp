@@ -3,7 +3,7 @@
 //
 //   ratcast-server [--port 7700] [--bind ADDRESS] [--data-dir DIR]
 //                  [--relay-mbps 20] [--max-relayed 64] [--max-peers 8192]
-//                  [--max-keys 65536] [--announce]
+//                  [--max-keys 65536] [--carry-mbps 0] [--list FILE] [--list-key HEX]
 //                  [--protocol ratcast/0] [--stats-every 10] [--verbose]
 
 #include <atomic>
@@ -11,7 +11,9 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -31,9 +33,12 @@ constexpr const char* kUsage =
     "  --max-peers N     connected at once, some two for each person (8192)\n"
     "  --max-keys N      keys registered at once: a room's, and some five for each\n"
     "                    person online (65536)\n"
-    "  --announce        be found by the other servers in the DHT and find them:\n"
-    "                    calls they help are told of this one, and meet and are\n"
-    "                    carried here though nobody named it\n"
+    "  --carry-mbps N    what it carries for others in all, relayed and forwarded, 0:\n"
+    "                    as much as comes (0)\n"
+    "  --list FILE       the signed list of the servers of its network, read again as\n"
+    "                    it changes; put on one of them, a newer one reaches all\n"
+    "  --list-key HEX    the public key that list is signed by, for a network of one's\n"
+    "                    own; again for another (this build's)\n"
     "  --protocol NAME   the protocol its nodes speak (" RATCAST_PROTOCOL
     "): another\n"
     "                    application's on librats, as ratvnc/1, beside ratcast's\n"
@@ -61,6 +66,8 @@ int main(int argc, char** argv) {
     ratcast::ServerConfig config;
     uint32_t stats_every = 10;
     bool verbose = false;
+    bool own_network = false;
+    std::string list_file;
     for (int i = 1; i < argc; ++i) {
         const std::string_view name = argv[i];
         if (name == "--help" || name == "-h") {
@@ -69,10 +76,6 @@ int main(int argc, char** argv) {
         }
         if (name == "--verbose") {
             verbose = true;
-            continue;
-        }
-        if (name == "--announce") {
-            config.announce = true;
             continue;
         }
         if (i + 1 == argc) {
@@ -97,6 +100,16 @@ int main(int argc, char** argv) {
             config.max_peers = *n;
         } else if (name == "--max-keys" && (n = number(value, 10000000)) && *n > 0) {
             config.max_keys = *n;
+        } else if (name == "--carry-mbps" && (n = number(value, 1000000))) {
+            config.carry_rate_bps = uint64_t{*n} * 1'000'000;
+        } else if (name == "--list") {
+            list_file = value;
+        } else if (const auto key = ratcast::ServerListKey::from_hex(value);
+                   name == "--list-key" && key) {
+            // A network of one's own: the build's keys and list are another's.
+            if (!own_network) config.list = {};
+            own_network = true;
+            config.list.keys.push_back(*key);
         } else if (name == "--stats-every" && (n = number(value, 86400))) {
             stats_every = *n;
         } else {
@@ -119,26 +132,62 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::unique_ptr<ratcast::Server>& server = *started;
+    // The list: read now, and again as the file is another.
+    std::string list_text;
+    const auto read_list = [&] {
+        if (list_file.empty()) return;
+        std::ifstream file(list_file, std::ios::binary);
+        std::ostringstream text;
+        text << file.rdbuf();
+        if (!file || text.str() == list_text) return;
+        list_text = text.str();
+        const uint32_t before = server->stats().list;
+        if (server->offer_list(list_text)) {
+            std::printf("server list %u taken from %s\n", unsigned{server->stats().list},
+                        list_file.c_str());
+        } else if (ratcast::ServerList::version_of(list_text).value_or(0) != before) {
+            std::fprintf(stderr,
+                         "ratcast-server: %s: no newer list than %u signed by a key it knows\n",
+                         list_file.c_str(), unsigned{before});
+        }
+    };
+    read_list();
     const std::string protocol =
         config.protocol == RATCAST_PROTOCOL ? std::string() : ", protocol " + config.protocol;
     std::printf("ratcast-server %s on port %u%s%s\n", server->id().to_hex().c_str(),
-                unsigned{server->port()}, config.announce ? ", announced" : "", protocol.c_str());
+                unsigned{server->port()}, server->listed() ? ", of the network" : ", on its own",
+                protocol.c_str());
     std::fflush(stdout);
 
     ratcast::ServerStats::Refused told;
     auto next = std::chrono::steady_clock::now();
+    auto next_list = next;
+    uint32_t said_list = server->stats().list;
     while (!g_interrupted.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        if (std::chrono::steady_clock::now() >= next_list) {
+            next_list += std::chrono::seconds(5);
+            read_list();
+            // By hand or from another server: the log says what it is now.
+            if (const uint32_t list = server->stats().list; list != said_list) {
+                said_list = list;
+                std::printf("server list %u: %s\n", unsigned{list},
+                            server->listed() ? "this server is of the network"
+                                             : "this server is not in it");
+            }
+        }
         if (stats_every == 0 || std::chrono::steady_clock::now() < next) continue;
         next += std::chrono::seconds(stats_every);
         const ratcast::ServerStats stats = server->stats();
         std::printf(
-            "peers %zu (servers %zu), registered %zu (keys %zu), relaying %zu (%.1f MB so far), "
-            "punches %llu, forwarding %zu to %zu (%.1f MB)\n",
-            stats.peers, stats.servers, stats.registrations, stats.keys, stats.relayed,
-            static_cast<double>(stats.relayed_bytes) / 1e6,
+            "peers %zu (servers %zu), registered %zu (keys %zu, at others %zu), "
+            "relaying %zu (%.1f MB so far), punches %llu, forwarding %zu to %zu (%.1f MB), "
+            "%.1f Mbit/s\n",
+            stats.peers, stats.servers, stats.registrations, stats.keys, stats.shared,
+            stats.relayed, static_cast<double>(stats.relayed_bytes) / 1e6,
             static_cast<unsigned long long>(stats.punches), stats.forwarded, stats.forwarded_to,
-            static_cast<double>(stats.forwarded_bytes) / 1e6);
+            static_cast<double>(stats.forwarded_bytes) / 1e6,
+            static_cast<double>(stats.carried_bps) / 1e6);
         if (stats.refused != told) {
             const auto since = [](uint64_t now, uint64_t before) {
                 return static_cast<unsigned long long>(now - before);
@@ -146,7 +195,7 @@ int main(int argc, char** argv) {
             std::printf(
                 "AT ITS LIMITS: turned down since the last: connections %llu (--max-peers), "
                 "registrations %llu and watches %llu (--max-keys, if keys come near it), "
-                "relaying %llu (--max-relayed)\n",
+                "relaying %llu (--max-relayed, --carry-mbps)\n",
                 since(stats.refused.peers, told.peers),
                 since(stats.refused.registrations, told.registrations),
                 since(stats.refused.watches, told.watches),

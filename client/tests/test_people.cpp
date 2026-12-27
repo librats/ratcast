@@ -126,7 +126,6 @@ public:
     void start() {
         PeopleConfig config{.data_dir = dir_.string(),
                             .servers = meeting_.servers,
-                            .built_in_servers = {},
                             .name = name_,
                             .device_name = name_ + "'s device",
                             .bind_address = "127.0.0.1",
@@ -515,6 +514,22 @@ TEST_F(PeopleTest, FriendsSeeEachOtherOnlineAndInARoom) {
 
 // A friend is rung on each device of theirs online, met at the server for it;
 // one answers, the caller is told, and the other stops ringing.
+// The user's own server is for their friends as well, from when it is given.
+TEST_F(PeopleTest, AServerGivenAsItRunsIsMetAt) {
+    auto ann = device("Ann"), bob = device("Bob");
+    ASSERT_TRUE(wait_for([&] {
+        const auto servers = ann->people->servers();
+        return servers.size() == 1 && servers[0].state == ServerSeen::State::At && servers[0].own;
+    }));
+    ann->people->set_servers({});
+    EXPECT_TRUE(ann->people->servers().empty());
+    ASSERT_TRUE(ann->people->add(bob->people->link()));
+    std::this_thread::sleep_for(300ms);
+    EXPECT_FALSE(bob->request_of(*ann->people)) << "met with no server";
+    ann->people->set_servers({server_.address()});
+    EXPECT_TRUE(wait_for([&] { return bob->request_of(*ann->people).has_value(); }));
+}
+
 TEST_F(PeopleTest, AFriendIsRungOnEachDeviceAndAnsweredOnOne) {
     auto ann = device("Ann");
     auto bob = device("Bob");
@@ -663,6 +678,25 @@ TEST_F(PeopleOverTheDhtTest, ARequestWaitsForThePersonToComeOnline) {
     EXPECT_FALSE(bob->people->requests()[0].delivered);
     ann->start();
     EXPECT_TRUE(wait_for([&] { return ann->request_of(*bob->people).has_value(); }, 20s));
+}
+
+// With no server, a friend not met now is still rung: found in the DHT.
+TEST_F(PeopleOverTheDhtTest, AFriendIsRungWithNoServer) {
+    auto ann = device("Ann"), bob = device("Bob");
+    ASSERT_TRUE(ann->people->add(bob->people->link()));
+    ASSERT_TRUE(wait_for([&] { return bob->request_of(*ann->people).has_value(); }, 30s));
+    bob->people->accept(ann->people->person());
+    ASSERT_TRUE(wait_for([&] { return ann->has_friend(*bob->people); }, 30s));
+    // Each away and back: nothing holds them together now.
+    ann->stop();
+    bob->stop();
+    ann->start();
+    bob->start();
+    const Result<Ring> ring =
+        ann->people->ring(bob->people->person(), "rats://r/AAAAAAAAAAAAAAAAAAAAAA");
+    ASSERT_TRUE(ring);
+    ASSERT_TRUE(wait_for([&] { return !bob->rung().empty(); }, 30s));
+    EXPECT_EQ(bob->rung().front().id, ring->id);
 }
 
 TEST_F(PeopleOverTheDhtTest, ADeviceBecomesItsPersonWithNoServer) {

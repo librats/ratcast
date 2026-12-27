@@ -380,7 +380,51 @@ Dialog {
                     spacing: 4
 
                     Heading {
-                        text: qsTr("Server")
+                        text: qsTr("Servers")
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: dialog.people.servers.length === 0
+                        opacity: 0.6
+                        font.pixelSize: 12
+                        text: qsTr("None")
+                    }
+                    Repeater {
+                        model: dialog.people.servers
+
+                        RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Rectangle {
+                                implicitWidth: 8
+                                implicitHeight: 8
+                                radius: 4
+                                color: modelData.connected ? Material.color(Material.Green)
+                                     : modelData.silent ? Material.color(Material.Orange)
+                                     : Material.foreground
+                                opacity: modelData.connected || modelData.silent ? 1 : 0.3
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                elide: Text.ElideMiddle
+                                text: modelData.region.length > 0
+                                    ? modelData.name + " (" + modelData.region + ")" : modelData.name
+                            }
+                            Label {
+                                opacity: 0.6
+                                font.pixelSize: 12
+                                text: modelData.connected ? qsTr("connected")
+                                    : modelData.silent ? qsTr("does not answer")
+                                    : qsTr("in reserve")
+                            }
+                        }
+                    }
+
+                    Heading {
+                        Layout.topMargin: 12
+                        text: qsTr("Your own server")
                     }
                     TextField {
                         Layout.fillWidth: true
@@ -393,9 +437,10 @@ Dialog {
                         wrapMode: Text.Wrap
                         opacity: 0.6
                         font.pixelSize: 12
-                        text: qsTr("A ratcast-server that rooms meet at: they get through any NAT, " +
-                                   "carried by it where no direct path does. Taken as a room is " +
-                                   "made or joined.")
+                        text: qsTr("A ratcast-server of yours, used beside those above: your " +
+                                   "friends are met at it, and your rooms, carried by it where " +
+                                   "no direct path gets through. A room takes it as it is made " +
+                                   "or joined.")
                     }
                 }
 

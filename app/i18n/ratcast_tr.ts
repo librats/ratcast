@@ -1211,16 +1211,36 @@
         <translation>Bir pencerede diğerleri bu bilgisayardaki her şeyi değil, yalnızca o uygulamanın çaldığını duyar; bir ekranda ise her şeyi. Bir sonraki paylaşımda geçerli olur.</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>Sunucu</translation>
+        <source>Servers</source>
+        <translation>Sunucular</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Yok</translation>
+    </message>
+    <message>
+        <source>connected</source>
+        <translation>bağlı</translation>
+    </message>
+    <message>
+        <source>does not answer</source>
+        <translation>yanıt vermiyor</translation>
+    </message>
+    <message>
+        <source>in reserve</source>
+        <translation>yedekte</translation>
+    </message>
+    <message>
+        <source>Your own server</source>
+        <translation>Kendi sunucunuz</translation>
+    </message>
+    <message>
+        <source>A ratcast-server of yours, used beside those above: your friends are met at it, and your rooms, carried by it where no direct path gets through. A room takes it as it is made or joined.</source>
+        <translation>Yukarıdakilerin yanında kullanılan, size ait bir ratcast-server: arkadaşlarınız ve odalarınız onda buluşur, doğrudan yol olmadığında bağlantıyı o taşır. Bir oda onu oluşturulurken veya odaya katılırken dikkate alır.</translation>
     </message>
     <message>
         <source>None: HOST or HOST:PORT</source>
         <translation>Yok: HOST ya da HOST:PORT</translation>
-    </message>
-    <message>
-        <source>A ratcast-server that rooms meet at: they get through any NAT, carried by it where no direct path does. Taken as a room is made or joined.</source>
-        <translation>Odaların buluştuğu bir ratcast-server: her NAT&apos;ı aşarlar, doğrudan yol olmadığında trafik onun üzerinden taşınır. Oda oluşturulurken ya da odaya katılırken uygulanır.</translation>
     </message>
     <message>
         <source>The system&apos;s (%1)</source>

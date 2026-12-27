@@ -121,7 +121,7 @@ CallController::Environment environment() {
     environment.call.protocol =
         std::string("ratcast-test/") + test->test_suite_name() + "." + test->name();
     environment.call.watch_network = false;
-    environment.call.built_in_servers = {};
+    environment.call.project_servers = nullptr;
     environment.call.dht = false;  // a room met by its secret: at a test's server, if any
     environment.open_share = [](const ScreenShareConfig& config,
                                 std::stop_token) -> Result<ScreenShareSources> {
@@ -213,11 +213,11 @@ TEST(DataFolderTest, WhatRoomsNodesKeptIsTakenAwayAndThePersonsStays) {
     const std::filesystem::path folder(data.path().toStdString());
     std::filesystem::create_directories(folder / "guest");
     std::filesystem::create_directories(folder / "home");
-    const std::vector<std::filesystem::path> rooms = {"identity.key", "dht_routing.json",
-                                                      "dht_routing_v6.json", "guest/identity.key",
-                                                      "guest/dht_routing.json"};
+    const std::vector<std::filesystem::path> rooms = {
+        "identity.key", "dht_routing.json",   "dht_routing_v6.json",
+        "servers",      "guest/identity.key", "guest/dht_routing.json"};
     const std::vector<std::filesystem::path> kept = {"person.key",        "people.json",
-                                                     "servers",           "ratcast.log",
+                                                     "servers.list",      "ratcast.log",
                                                      "home/identity.key", "home/dht_routing.json"};
     for (const auto& file : rooms) std::ofstream(folder / file) << "x";
     for (const auto& file : kept) std::ofstream(folder / file) << "x";
@@ -1729,6 +1729,36 @@ private:
     librats::Node server_;
     QTemporaryDir data_;
 };
+
+// The user's own server is where their friends are met too, and is seen so.
+TEST_F(CallControllerTest, TheServerNamedIsForFriendsAsWell) {
+    PeopleAtAServer at;
+    PeopleController people;
+    PeopleController::Environment env;
+    env.people.bind_address = "127.0.0.1";
+    env.people.protocol = environment().call.protocol;
+    env.people.watch_network = false;
+    env.people.dht = false;
+    env.name = "Ann";
+    people.setEnvironment(env);
+    ASSERT_TRUE(people.ready());
+    EXPECT_FALSE(people.atServer());
+    EXPECT_TRUE(people.servers().isEmpty());
+
+    ann_.setPeople(&people);
+    // As it is typed: half a name is met nowhere.
+    ann_.setServer("127.0.0");
+    ann_.setServer(at.server());
+    ASSERT_TRUE(wait_for([&] { return people.atServer(); }));
+    ASSERT_EQ(people.servers().size(), 1);
+    const QVariantMap server = people.servers().front().toMap();
+    EXPECT_EQ(server.value("name").toString(), at.server());
+    EXPECT_TRUE(server.value("own").toBool() && server.value("connected").toBool());
+
+    ann_.setServer("");
+    EXPECT_TRUE(wait_for([&] { return !people.atServer() && people.servers().isEmpty(); }));
+    ann_.setPeople(nullptr);
+}
 
 TEST_F(CallControllerTest, AMemberIsKnownByWhoseItIsAndAskedToBeAFriend) {
     PeopleAtAServer at;

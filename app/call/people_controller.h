@@ -18,12 +18,15 @@
 #include <QObject>
 #include <QQmlParserStatus>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "ratcast/client/people.h"
 
@@ -68,6 +71,13 @@ class PeopleController : public QObject, public QQmlParserStatus {
     Q_PROPERTY(QVariantList rings READ rings NOTIFY ringsChanged)
     /// The friend this device rings, as one of those; empty for none.
     Q_PROPERTY(QVariantMap ringing READ ringing NOTIFY ringsChanged)
+    /// The servers friends are met at, the user's own first: each a map of
+    /// name, region ("" for one of the user's own), connected, silent (dialed,
+    /// and does not answer), own. Neither connected nor silent: in reserve.
+    Q_PROPERTY(QVariantList servers READ servers NOTIFY serversChanged)
+    /// Whether any is connected: without one, who is online is not known, and a
+    /// friend is rung through the DHT.
+    Q_PROPERTY(bool atServer READ atServer NOTIFY serversChanged)
 
 public:
     struct Environment {
@@ -107,6 +117,13 @@ public:
     QString notice() const { return notice_; }
     QVariantList rings() const;
     QVariantMap ringing() const;
+    QVariantList servers() const { return servers_; }
+    bool atServer() const { return at_server_; }
+    /// The user's own server (CallController::server), met at as well once it
+    /// has not changed for kServerTyped: it is typed a letter at a time.
+    void setServer(const QString& server);
+    static constexpr std::chrono::milliseconds kServerTyped{1000};
+    static constexpr std::chrono::milliseconds kLookAtServers{2000};
 
     /// Ring `person` (the key in hex), a friend, to the room at `room`;
     /// whether it rings (CallController::ring() makes the room).
@@ -162,6 +179,7 @@ Q_SIGNALS:
     /// This device became another's person's (true), or was refused.
     void joined(bool joined);
     void ringsChanged();
+    void serversChanged();
     /// What came of a ring, for the user to be told: declined, unanswered,
     /// missed here (CallController shows it).
     void ringNotice(const QString& notice);
@@ -175,6 +193,9 @@ Q_SIGNALS:
 
 private:
     void set_notice(const QString& notice);
+    /// The environment's, and the user's own if what is typed is one.
+    std::vector<librats::HostAddress> own_servers() const;
+    void look_at_servers();
     /// Tell the user what came of this side's asking `person`: asked, or
     /// friends at once, as they had asked first.
     void tell_asked(const PersonId& person);
@@ -188,6 +209,11 @@ private:
     QString device_asking_;
     bool joining_ = false;
     QString notice_;
+    QString server_;
+    QVariantList servers_;
+    bool at_server_ = false;
+    QTimer server_typed_;  ///< since the user's own server changed
+    QTimer look_;
 };
 
 }  // namespace ratcast::app

@@ -46,12 +46,12 @@
  * a room's members, however they joined, are carried by one they all reach.
  * A server is no member: never among peers(), nor joined, nor given the key
  * this side's frames are sealed under end to end — what it carries or
- * forwards, it cannot read. A server tells of the others it knows, which the
- * call keeps in its data directory (known_servers(), KnownServers); of those,
- * a call met by peer id meets at a few chosen by its key, the same at every
- * member (CallConfig::chosen_servers), and at the ones the link named
- * (RatsLink's via, given as CallConfig::servers) — which invites() name in
- * turn.
+ * forwards, it cannot read. Those met at are the project's servers
+ * (CallConfig::project_servers: one network, so that members at different ones
+ * meet all the same — this side keeps to the nearest two, and goes to a
+ * member's where it is at none of theirs) and the ones named: the user's own,
+ * or a link's (RatsLink's via, given as CallConfig::servers), which invites()
+ * name in turn.
  *
  * A call may be a room (CallConfig::mesh): everyone with everyone, whoever
  * joins by whichever member's link — a room's secret (RoomSecret), nobody's
@@ -93,7 +93,6 @@
 #include "ratcast/client/data_player.h"
 #include "ratcast/client/data_publisher.h"
 #include "ratcast/client/identity.h"
-#include "ratcast/client/known_servers.h"
 #include "ratcast/client/playout_clock.h"
 #include "ratcast/client/rats_url.h"
 #include "ratcast/client/recorder.h"
@@ -106,6 +105,7 @@
 #include "ratcast/engine/audio_mixer.h"
 #include "ratcast/engine/ts_io.h"
 #include "ratcast/ratcast.h"
+#include "ratcast/servers/server_list_store.h"
 #include "ratcast/session/chat.h"
 #include "ratcast/session/media_session.h"
 
@@ -204,16 +204,11 @@ struct CallConfig {
     /// A call met by peer id is looked for, and announced, through the DHT as
     /// well as at the servers; false: at the servers alone.
     bool dht = true;
-    /// A call met by peer id meets, besides `servers`, at so many of the
-    /// servers it knows (known_servers()): the same ones at every member,
-    /// chosen by the key it is met under (librats' Rendezvous::choose()), so
-    /// that members who named no server meet at one all the same. 0: none.
-    size_t chosen_servers = 0;
-    /// The servers known from the start (KnownServers::built_in(): the
-    /// build's), and where those servers tell of are kept from one run to the
-    /// next — "": `servers` in the data directory, if there is one.
-    std::vector<librats::HostAddress> built_in_servers = KnownServers::built_in();
-    std::string known_servers_file = {};
+    /// The project's servers, for a call met by a room's secret or by peer id:
+    /// the network of the signed list, or, before there is one, every server
+    /// named to the build. A newer list heard of is taken as the call goes on.
+    /// Null: none of them.
+    std::shared_ptr<ServerListStore> project_servers = nullptr;
     /// Nodes of another protocol never connect: another version, or a test.
     std::string protocol = RATCAST_PROTOCOL;
     /// Follow the host's network changes (interfaces, addresses, sleep).
@@ -366,9 +361,6 @@ public:
     /// The servers it is connected to (CallConfig::servers, or named by a
     /// peer): none of peers().
     std::vector<PeerId> servers() const;
-    /// The servers this side knows of: the build's, and those servers told it
-    /// of — in this call or, kept in the data directory, an earlier one.
-    std::vector<librats::HostAddress> known_servers() const;
     /// Say who this side is — a name, muted, deafened — to every peer now and
     /// to each as it connects; what it decodes is the call's own
     /// (CallPlayback::decodes), told from the start, and whether it records
@@ -612,9 +604,10 @@ private:
     /// Set as the destructor begins: no handler runs, no player starts.
     std::atomic<bool> closing_{false};
     librats::Node node_;
-    MediaService* media_ = nullptr;              ///< the node's
-    librats::Rendezvous* rendezvous_ = nullptr;  ///< the node's, if it meets by peer id
-    std::vector<uint8_t> identity_;              ///< the card its presence carries, encoded
+    MediaService* media_ = nullptr;                    ///< the node's
+    std::unique_ptr<ServerListExchange> server_list_;  ///< with the project's servers
+    librats::Rendezvous* rendezvous_ = nullptr;        ///< the node's, if it meets by peer id
+    std::vector<uint8_t> identity_;                    ///< the card its presence carries, encoded
     /// Held while this side's presence is put together and told.
     mutable std::mutex presence_mutex_;
     Presence presence_;  ///< as set_presence() last said it
@@ -647,7 +640,6 @@ private:
     uint64_t measured_fell_behind_ = 0;
     /// What is told of each codec's decoder, and when (under measuring_).
     std::map<Codec, DecoderSpeed> speeds_;
-    KnownServers known_servers_;
     /// The peers away, and what each member last said of itself: kept while
     /// it is away and as it comes back, until it says again.
     mutable std::mutex members_mutex_;

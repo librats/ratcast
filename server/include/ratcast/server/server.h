@@ -22,29 +22,27 @@
  * whose connection it carries anyway. It watches nothing, decodes nothing,
  * keeps no frame.
  *
- * Servers that announce themselves (ServerConfig::announce) know each other:
- * each is found in the DHT under the protocol's key of servers
- * (servers_key()) and connects to the others there, and tells each call it
- * helps of them (librats' Rendezvous, Servers) — which the call keeps, to
- * meet at any of them later.
+ * Servers of one network (ServerConfig::list, a list its key signs:
+ * libratcast's servers/server_list.h) are one to the calls: a peer registered
+ * with any of them is met by those at any other, so a member blocked from one,
+ * or far from it, meets the rest all the same. A server is of the network if
+ * its own peer id is in the list; it finds the others there, and takes a newer
+ * list from whoever has one. One that is in none stands alone.
  *
  * Threads: every method may be called from any thread.
  */
 
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
+#include <string_view>
 
 #include "ratcast/core/result.h"
 #include "ratcast/ratcast.h"
+#include "ratcast/servers/server_list_store.h"
 #include "ratcast/session/media_network.h"
 
-#include "librats/core/address.h"
-
 namespace librats {
-class DhtDiscovery;
 class HolePunch;
 class Node;
 class Relay;
@@ -78,35 +76,25 @@ struct ServerConfig {
     /// each person online (their links, their devices, seen online, rung).
     /// Keys watched, a friend's or a group's each a couple, eight times that.
     size_t max_keys = 65536;
-    /// Be found by the other servers and find them (servers_key()): calls
-    /// told of each — and so told of this one by the others — meet and are
-    /// carried here though their users never named it. Off by default, as
-    /// what it carries spends its owner's bandwidth.
-    bool announce = false;
-    /// The DHT an announcing server is found in: the internet's, or one of
-    /// its own (servers on one network, tests).
-    struct Dht {
-        /// Where it is entered; none: the internet's well-known nodes.
-        std::vector<librats::HostAddress> bootstrap = {};
-        /// Ask STUN where the server is seen from — its public address, and
-        /// a NAT's port — for its DHT id and what it announces; off in a DHT
-        /// of its own, where the internet's view is no use.
-        bool stun = true;
-        /// How often the others are looked for.
-        std::chrono::milliseconds search_every{30000};
-    } dht = {};
+    /// Bits per second it carries for others in all, relayed and forwarded: at
+    /// it no more is taken, and forwarding is handed back to the senders; near
+    /// it, calls take another server first. 0: no bound.
+    uint64_t carry_rate_bps = 0;
+    /// The servers of its network, and who may change them: the build's. Kept
+    /// in the data directory.
+    ServerListStore::Config list = ServerListStore::built_in();
 };
-
-/// The DHT key servers of `protocol` announce themselves under.
-std::string servers_key(const std::string& protocol);
 
 struct ServerStats {
     size_t peers = 0;          ///< connected now, other servers too
-    size_t servers = 0;        ///< other servers connected now
+    size_t servers = 0;        ///< others of its network connected now
+    size_t shared = 0;         ///< registrations they told it of
+    uint32_t list = 0;         ///< the version of its server list; 0: none
     size_t registrations = 0;  ///< of keys, every peer's
     size_t keys = 0;           ///< registered now (ServerConfig::max_keys)
     size_t relayed = 0;        ///< connections carried now
     uint64_t relayed_bytes = 0;
+    uint64_t carried_bps = 0;      ///< relayed and forwarded lately, bits per second
     uint64_t punches = 0;          ///< rendezvous messages carried for punches
     size_t forwarded = 0;          ///< streams forwarded now
     size_t forwarded_to = 0;       ///< viewers they are passed on to
@@ -134,19 +122,24 @@ public:
 
     const PeerId& id() const noexcept;
     uint16_t port() const noexcept;
-    /// The DHT's port, where another server may enter it; 0: not announcing.
-    uint16_t dht_port() const noexcept;
     ServerStats stats() const;
+    /// A newer list of its network, as text: whether it was taken — and so
+    /// passed on to the other servers and to every peer.
+    bool offer_list(std::string_view text);
+    /// Whether its own peer id is in its list.
+    bool listed() const;
 
 private:
     explicit Server(const ServerConfig& config);
 
+    ServerListStore list_;
+    uint64_t carry_rate_bps_ = 0;
     std::unique_ptr<librats::Node> node_;
+    std::unique_ptr<ServerListExchange> exchange_;
     MediaService* media_ = nullptr;  ///< the node's
     librats::Rendezvous* rendezvous_ = nullptr;
     librats::HolePunch* punch_ = nullptr;
     librats::Relay* relay_ = nullptr;
-    librats::DhtDiscovery* dht_ = nullptr;  ///< announcing
 };
 
 }  // namespace ratcast
