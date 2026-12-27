@@ -74,7 +74,7 @@ set(RATCAST_SERVERS "degitx.com" CACHE STRING
 # one in reserve, their secret halves on no server and in no repository.
 set(RATCAST_SERVER_LIST "${CMAKE_CURRENT_SOURCE_DIR}/libratcast/servers.list" CACHE FILEPATH
     "The signed list of the project's servers the build starts from, if there is one")
-set(RATCAST_SERVER_KEYS "" CACHE STRING
+set(RATCAST_SERVER_KEYS "8be11cc8a57cb77597af7ed02c06efee20821f121ea358436382a6e8660349f0" CACHE STRING
     "The public keys a server list may be signed by, in hex, separated by ';'")
 set(RATCAST_UPDATE_REPOSITORY "librats/ratcast" CACHE STRING
     "The GitHub repository (owner/name) whose releases the app updates itself to")

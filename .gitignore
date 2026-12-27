@@ -10,6 +10,7 @@ compile_commands.json
 analyze*/
 promo/
 reference/
+ratcast-main.key
 
 # IDEs
 .vscode/
