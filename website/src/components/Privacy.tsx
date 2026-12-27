@@ -5,7 +5,7 @@ import { Footer } from "./Footer";
 import { Logo } from "./Nav";
 
 /** When the policy last changed: change it with the text. */
-export const PRIVACY_UPDATED = "December 27, 2026";
+export const PRIVACY_UPDATED = "December 28, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -172,7 +172,7 @@ export function Privacy() {
               tell the app the address the internet sees it at, and your router, which the app may ask to open a port;
             </li>
             <li>
-              a ratcast server (by default <code className="font-mono text-sm">degitx.com</code>, run by the project, or
+              a ratcast server (by default <code className="font-mono text-sm">s1.ratcast.app</code>, run by the project, or
               one named in your settings or in a room's link), which helps devices behind strict networks meet and, when
               no direct path works, carries their encrypted traffic. It cannot decrypt what it carries. The project's
               servers work as one: each tells the others which codes are listed with it and at which IP addresses, so

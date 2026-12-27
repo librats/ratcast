@@ -224,7 +224,7 @@ later, edit the file and sign it again; no server is restarted and no app is reb
 servers a `--data-dir`, which keeps their ids and the list. The apps know a network by its key:
 build them with `-DRATCAST_SERVER_KEYS=KEY` (several by `;`, one of them a reserve) and put the
 list in `libratcast/servers.list`. A build without a list meets at every server of
-`-DRATCAST_SERVERS=HOST;…` (`degitx.com` by default).
+`-DRATCAST_SERVERS=HOST;…` (`s1.ratcast.app` by default).
 
 ## Building
 

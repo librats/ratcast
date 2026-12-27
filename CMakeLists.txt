@@ -67,7 +67,7 @@ option(RATCAST_UPDATES "The app updates itself from GitHub's releases (release p
 set(RATCAST_DEFAULT_SERVER "" CACHE STRING
     "The server the app's rooms meet at by default: HOST or HOST:PORT; empty: none")
 # The ratcast-servers a client knows of from the start; more are learnt from them.
-set(RATCAST_SERVERS "degitx.com" CACHE STRING
+set(RATCAST_SERVERS "s1.ratcast.app" CACHE STRING
     "The servers a client knows of while it has no signed list: HOST or HOST:PORT, separated by ';'")
 # The project's servers as one network (libratcast's servers/server_list.h): the
 # list as it was, and the keys a newer one may be signed by — the one in use and
