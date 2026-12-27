@@ -141,11 +141,11 @@ def server_stats(log):
     forwards to, MB forwarded."""
     if not Path(log).exists():
         return {}
-    lines = [line for line in Path(log).read_text().splitlines() if line.startswith("peers ")]
-    match = re.search(r"relaying (\d+) \(([\d.]+) MB.*forwarding \d+ to (\d+) \(([\d.]+) MB",
-                      lines[-1]) if lines else None
-    if not match:
+    said = [*re.finditer(r"\bpeers \d+ .*relaying (\d+) \(([\d.]+) MB.*"
+                         r"forwarding \d+ to (\d+) \(([\d.]+) MB", Path(log).read_text())]
+    if not said:
         return {}
+    match = said[-1]
     return {"relaying": int(match[1]), "relayed_mb": float(match[2]),
             "forwarding_to": int(match[3]), "forwarded_mb": float(match[4])}
 

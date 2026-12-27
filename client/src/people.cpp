@@ -1365,11 +1365,7 @@ std::vector<ServerSeen> People::servers() const {
     for (const librats::Rendezvous::ServerState& state : s.rendezvous->network()) {
         const auto server = std::ranges::find(list->servers, state.id, &ServerList::Server::id);
         if (server == list->servers.end()) continue;
-        // Its name, where it has one: an address says nothing to a reader.
-        const auto named = std::ranges::find_if(server->at, [](const librats::HostAddress& at) {
-            return !librats::IpAddress::parse(at.host);
-        });
-        out.push_back({.name = (named != server->at.end() ? *named : server->at.front()).host,
+        out.push_back({.name = server->name(),
                        .region = server->region,
                        .state = state.connected        ? Seen::At
                                 : state.unanswered > 1 ? Seen::Silent

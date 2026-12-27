@@ -82,6 +82,9 @@ struct RATCAST_EXPORT ServerList {
         librats::PeerId id;
         std::string region;
         std::vector<librats::HostAddress> at;
+        /// What to call it to a reader: a name of it, or an address where it
+        /// has none, the port with it unless it is the usual one.
+        std::string name() const;
         bool operator==(const Server&) const = default;
     };
     uint32_t version = 0;

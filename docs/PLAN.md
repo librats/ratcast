@@ -2390,6 +2390,9 @@ at only when named so, never learnt of.
   was a friend who looked offline and nothing to say why. In librats: `Node::refused_peers()`,
   `Rendezvous::refused()`, `Relay::refused_circuits()`; and `PeerNetwork::peer_info()`, one peer
   looked up where answering each registration, probe and circuit copied the whole peer table.
+  And its log says which servers of its network are connected, a line as one comes or goes,
+  and how many devices have the app open, here and in the whole network
+  (`Rendezvous::registered_peers()`), one at two servers counted once and nobody remembered.
   Left, on the servers themselves: the other two, `RATCAST_SERVERS` once they answer, and the
   measurement.
 - **17.2 The list** ✅ (L28): a server is known by its key (its peer id), not its address, and

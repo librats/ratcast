@@ -14,6 +14,10 @@
 namespace ratcast {
 namespace {
 
+/// The keys of a device's home node, at least: its person's links, devices,
+/// presence and ring are more, and a room's node has the room's alone.
+constexpr size_t kDeviceKeys = 2;
+
 librats::NodeConfig node_config(const ServerConfig& config) {
     librats::NodeConfig node;
     node.listen_port = config.port;
@@ -112,13 +116,32 @@ bool Server::listed() const {
     return list && !network_of(*list, id()).empty();
 }
 
+uint32_t Server::list_version() const { return list_.version(); }
+
+std::vector<Neighbour> Server::neighbours() const {
+    const std::optional<ServerList> list = list_.list();
+    if (!list) return {};
+    const std::vector<librats::Rendezvous::ServerState> states = rendezvous_->network();
+    std::vector<Neighbour> out;
+    for (const ServerList::Server& server : list->servers) {
+        const auto state =
+            std::ranges::find(states, server.id, &librats::Rendezvous::ServerState::id);
+        if (server.id == id() || state == states.end()) continue;
+        out.push_back({server.id, server.name(), server.region, state->connected});
+    }
+    return out;
+}
+
 ServerStats Server::stats() const {
     const librats::Rendezvous::Refused refused = rendezvous_->refused();
+    const librats::Rendezvous::Peers devices = rendezvous_->registered_peers(kDeviceKeys);
     ServerStats stats{
         .peers = node_->peer_count(),
         .servers = static_cast<size_t>(std::ranges::count_if(
             rendezvous_->network(), &librats::Rendezvous::ServerState::connected)),
         .shared = rendezvous_->shared(),
+        .devices = devices.here,
+        .devices_in_network = devices.anywhere,
         .list = list_.version(),
         .registrations = rendezvous_->registrations(),
         .keys = rendezvous_->registered_keys(),
@@ -129,6 +152,7 @@ ServerStats Server::stats() const {
         .refused = {.peers = node_->refused_peers(),
                     .registrations = refused.registrations,
                     .watches = refused.watches,
+                    .shared = refused.shared,
                     .relayed = relay_->refused_circuits()},
     };
     const MediaSession& session = media_->session();

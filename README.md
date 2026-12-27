@@ -176,6 +176,29 @@ A build can name a default server with `-DRATCAST_DEFAULT_SERVER=HOST`. `ratcast
 lists the limits you can set; `--carry-mbps` bounds everything it relays and forwards. When a
 line of its log says **AT ITS LIMITS**, some users are being turned down: raise the limit it names.
 
+Its log is a line of numbers every so often (`--stats-every`), and a line as something happens:
+
+```
+2026-12-27 18:57:41 server s2.example.org (us) connected
+2026-12-27 18:59:03 server s2.example.org (us) disconnected
+2026-12-27 18:59:10 peers 412 (servers 1 of 2: s3.example.org), devices 350 here, 512 in the network, registered 2060 (keys 1980, at others 1544), relaying 3 (84.1 MB so far), punches 57, forwarding 2 to 9 (310.5 MB), 14.2 Mbit/s
+```
+
+| | |
+|---|---|
+| `peers` | connections now: one for each device with the app open, one more while it is in a room, and the other servers |
+| `servers` | the others of its network that are connected, of how many in the list, and which, unless all are |
+| `devices` | devices with the app open, one at several servers counted once; not people, who may have a few |
+| `registered` | who can be met here, under how many keys, and how many the other servers told of |
+| `relaying` | connections carried because no direct path works, and what they moved since the start |
+| `punches` | messages passed on to help direct connections through NATs, since the start |
+| `forwarding` | shares passed on now, to how many viewers |
+| `Mbit/s` | what it moves for others now, relayed and forwarded |
+
+Not every server of the list has to run: one is enough, and the others are taken in as they come up.
+A server that is stopped is seen to go at once; one that crashed or was cut off, after some 45
+seconds of silence. `--log-level info` adds who comes, goes and is relayed, by peer id.
+
 ### Several servers as one network
 
 Servers can form one network: whoever is connected to any of them is met by those at any other.

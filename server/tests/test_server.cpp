@@ -5,6 +5,7 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -46,22 +47,26 @@ std::unique_ptr<Server> start_server(const ServerConfig& config = server_config(
     return server ? std::move(*server) : nullptr;
 }
 
-/// A call's node as far as the server is concerned: met under `key` through
-/// the server at `port` (none: not met), punching and relayed as a call is.
-std::unique_ptr<librats::Node> call_node(const std::string& key, uint16_t port) {
+/// A node as far as the server is concerned: met under `keys` through the
+/// server at `port` (none: not met), punching and relayed as a call is.
+std::unique_ptr<librats::Node> call_node(const std::vector<std::string>& keys, uint16_t port) {
     librats::NodeConfig config;
     config.bind_address = "127.0.0.1";
     config.protocol = kProtocol;
     auto node = std::make_unique<librats::Node>(config);
-    if (!key.empty()) {
+    if (!keys.empty()) {
         librats::Rendezvous::Config meeting;
-        meeting.keys = {key};
+        meeting.keys = keys;
         meeting.servers = {librats::HostAddress{"127.0.0.1", port}};
         node->add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
     }
     node->add_subsystem(std::make_unique<librats::HolePunch>());
     node->add_subsystem(std::make_unique<librats::Relay>());
     return node;
+}
+
+std::unique_ptr<librats::Node> call_node(const std::string& key, uint16_t port) {
+    return call_node(key.empty() ? std::vector<std::string>{} : std::vector{key}, port);
 }
 
 std::optional<librats::TransportKind> transport_to(librats::Node& node, const PeerId& peer) {
@@ -242,6 +247,13 @@ TEST(Server, ServersOfOneListAreOneNetwork) {
     }));
     EXPECT_TRUE(third->listed());
     EXPECT_EQ(third->stats().list, 1u);
+    EXPECT_EQ(third->list_version(), 1u);
+    const std::vector<Neighbour> others = third->neighbours();
+    ASSERT_EQ(others.size(), 2u) << "itself is none";
+    EXPECT_EQ(others[0].id, first->id());
+    EXPECT_EQ(others[0].name, "127.0.0.1:" + std::to_string(first->port()));
+    EXPECT_EQ(others[0].region, "here");
+    EXPECT_TRUE(others[0].connected && others[1].connected);
 
     auto a = call_node("ratcast/stream/room", first->port());
     auto b = call_node("ratcast/stream/room", second->port());
@@ -256,6 +268,36 @@ TEST(Server, ServersOfOneListAreOneNetwork) {
     EXPECT_TRUE(wait_for([&] {
         return first->stats().list == 2 && first->stats().servers == 1 &&
                second->stats().servers == 1;
+    }));
+}
+
+// A device with the app open is counted once in the network, wherever it is, and
+// a room's node not at all; and which server is gone is said by name.
+TEST(Server, CountsDevicesAndSaysWhichServerIsGone) {
+    const auto first = start_server(network_config());
+    auto second = start_server(network_config());
+    ASSERT_TRUE(first && second);
+    const std::string list = signed_list({first.get(), second.get()}, 1);
+    ASSERT_TRUE(first->offer_list(list));
+    ASSERT_TRUE(
+        wait_for([&] { return first->stats().servers == 1 && second->stats().servers == 1; }));
+
+    auto device = call_node(std::vector<std::string>{"link", "presence"}, second->port());
+    auto room = call_node("room", second->port());
+    ASSERT_TRUE(device->start() && room->start());
+    EXPECT_TRUE(wait_for([&] { return first->stats().shared == 3; }));
+    EXPECT_EQ(first->stats().devices, 0u);
+    EXPECT_EQ(first->stats().devices_in_network, 1u);
+    EXPECT_EQ(second->stats().devices, 1u);
+    EXPECT_EQ(second->stats().devices_in_network, 1u);
+    room->stop();
+    device->stop();
+
+    const PeerId gone = second->id();
+    second.reset();
+    EXPECT_TRUE(wait_for([&] {
+        const std::vector<Neighbour> others = first->neighbours();
+        return others.size() == 1 && others[0].id == gone && !others[0].connected;
     }));
 }
 

@@ -240,6 +240,14 @@ std::optional<uint32_t> ServerList::version_of(std::string_view text) {
     return list ? std::optional(list->version) : std::nullopt;
 }
 
+std::string ServerList::Server::name() const {
+    if (at.empty()) return id.short_hex();
+    const auto named = std::ranges::find_if(
+        at, [](const librats::HostAddress& a) { return !librats::IpAddress::parse(a.host); });
+    const librats::HostAddress& best = named != at.end() ? *named : at.front();
+    return best.port == kRatcastServerPort ? best.host : best.to_string();
+}
+
 std::vector<librats::Rendezvous::Server> ServerList::network() const {
     std::vector<librats::Rendezvous::Server> out;
     for (const Server& server : servers) out.push_back({server.id, server.at});

@@ -36,6 +36,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "ratcast/core/result.h"
 #include "ratcast/ratcast.h"
@@ -86,9 +87,14 @@ struct ServerConfig {
 };
 
 struct ServerStats {
-    size_t peers = 0;          ///< connected now, other servers too
-    size_t servers = 0;        ///< others of its network connected now
-    size_t shared = 0;         ///< registrations they told it of
+    size_t peers = 0;    ///< connected now, other servers too
+    size_t servers = 0;  ///< others of its network connected now
+    size_t shared = 0;   ///< registrations they told it of
+    /// Devices with the app open, registered here; and at any server of the
+    /// network, one at several of them once. Told by their keys: a device's home
+    /// node has several, a room's node the room's alone.
+    size_t devices = 0;
+    size_t devices_in_network = 0;
     uint32_t list = 0;         ///< the version of its server list; 0: none
     size_t registrations = 0;  ///< of keys, every peer's
     size_t keys = 0;           ///< registered now (ServerConfig::max_keys)
@@ -107,9 +113,18 @@ struct ServerStats {
         uint64_t peers = 0;          ///< connections (max_peers)
         uint64_t registrations = 0;  ///< of a key (max_keys, or a share): not met, not seen
         uint64_t watches = 0;        ///< of a key: a friend not seen online
+        uint64_t shared = 0;         ///< told by another server (max_keys of each): not met here
         uint64_t relayed = 0;        ///< connections to carry (max_relayed, a peer's share)
         bool operator==(const Refused&) const = default;
     } refused = {};
+};
+
+/// Another server of its network.
+struct Neighbour {
+    PeerId id;
+    std::string name;  ///< ServerList::Server::name()
+    std::string region;
+    bool connected = false;
 };
 
 class Server {
@@ -122,7 +137,12 @@ public:
 
     const PeerId& id() const noexcept;
     uint16_t port() const noexcept;
+    /// Counted over every registration: for a report now and then.
     ServerStats stats() const;
+    /// The others of its network, in its list's order; none where it is in none.
+    std::vector<Neighbour> neighbours() const;
+    /// The version of its server list; 0: none.
+    uint32_t list_version() const;
     /// A newer list of its network, as text: whether it was taken — and so
     /// passed on to the other servers and to every peer.
     bool offer_list(std::string_view text);
