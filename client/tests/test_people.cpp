@@ -512,8 +512,6 @@ TEST_F(PeopleTest, FriendsSeeEachOtherOnlineAndInARoom) {
     }));
 }
 
-// A friend is rung on each device of theirs online, met at the server for it;
-// one answers, the caller is told, and the other stops ringing.
 // The user's own server is for their friends as well, from when it is given.
 TEST_F(PeopleTest, AServerGivenAsItRunsIsMetAt) {
     auto ann = device("Ann"), bob = device("Bob");
@@ -530,6 +528,8 @@ TEST_F(PeopleTest, AServerGivenAsItRunsIsMetAt) {
     EXPECT_TRUE(wait_for([&] { return bob->request_of(*ann->people).has_value(); }));
 }
 
+// A friend is rung on each device of theirs online, met at the server for it;
+// one answers, the caller is told, and the other stops ringing.
 TEST_F(PeopleTest, AFriendIsRungOnEachDeviceAndAnsweredOnOne) {
     auto ann = device("Ann");
     auto bob = device("Bob");
