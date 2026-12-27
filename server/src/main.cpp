@@ -2,7 +2,8 @@
 // carried by where nothing else gets through (ratcast/server/server.h).
 //
 //   ratcast-server [--port 7700] [--bind ADDRESS] [--data-dir DIR]
-//                  [--relay-mbps 20] [--max-relayed 64] [--announce]
+//                  [--relay-mbps 20] [--max-relayed 64] [--max-peers 8192]
+//                  [--max-keys 65536] [--announce]
 //                  [--protocol ratcast/0] [--stats-every 10] [--verbose]
 
 #include <atomic>
@@ -27,13 +28,17 @@ constexpr const char* kUsage =
     "  --data-dir DIR    where the server keeps its identity across runs\n"
     "  --relay-mbps N    what one carried connection may move each way (20)\n"
     "  --max-relayed N   connections carried at once (64)\n"
+    "  --max-peers N     connected at once, some two for each person (8192)\n"
+    "  --max-keys N      keys registered at once: a room's, and some five for each\n"
+    "                    person online (65536)\n"
     "  --announce        be found by the other servers in the DHT and find them:\n"
     "                    calls they help are told of this one, and meet and are\n"
     "                    carried here though nobody named it\n"
     "  --protocol NAME   the protocol its nodes speak (" RATCAST_PROTOCOL
     "): another\n"
     "                    application's on librats, as ratvnc/1, beside ratcast's\n"
-    "  --stats-every S   print what it does every S seconds, 0: never (10)\n"
+    "  --stats-every S   print what it does every S seconds, 0: never (10); what it\n"
+    "                    turned down for its limits since the last, if anything\n"
     "  --verbose         librats' logs, all of them\n"
     "Calls reach it as rats://HOST:PORT (CallConfig::servers, the app's settings,\n"
     "the tools' --server).\n";
@@ -88,6 +93,10 @@ int main(int argc, char** argv) {
             config.relay_rate_bps = uint64_t{*n} * 1'000'000;
         } else if (name == "--max-relayed" && (n = number(value, 100000))) {
             config.max_relayed = *n;
+        } else if (name == "--max-peers" && (n = number(value, 1000000)) && *n > 0) {
+            config.max_peers = *n;
+        } else if (name == "--max-keys" && (n = number(value, 10000000)) && *n > 0) {
+            config.max_keys = *n;
         } else if (name == "--stats-every" && (n = number(value, 86400))) {
             stats_every = *n;
         } else {
@@ -116,6 +125,7 @@ int main(int argc, char** argv) {
                 unsigned{server->port()}, config.announce ? ", announced" : "", protocol.c_str());
     std::fflush(stdout);
 
+    ratcast::ServerStats::Refused told;
     auto next = std::chrono::steady_clock::now();
     while (!g_interrupted.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -123,12 +133,26 @@ int main(int argc, char** argv) {
         next += std::chrono::seconds(stats_every);
         const ratcast::ServerStats stats = server->stats();
         std::printf(
-            "peers %zu (servers %zu), registered %zu, relaying %zu (%.1f MB so far), "
+            "peers %zu (servers %zu), registered %zu (keys %zu), relaying %zu (%.1f MB so far), "
             "punches %llu, forwarding %zu to %zu (%.1f MB)\n",
-            stats.peers, stats.servers, stats.registrations, stats.relayed,
+            stats.peers, stats.servers, stats.registrations, stats.keys, stats.relayed,
             static_cast<double>(stats.relayed_bytes) / 1e6,
             static_cast<unsigned long long>(stats.punches), stats.forwarded, stats.forwarded_to,
             static_cast<double>(stats.forwarded_bytes) / 1e6);
+        if (stats.refused != told) {
+            const auto since = [](uint64_t now, uint64_t before) {
+                return static_cast<unsigned long long>(now - before);
+            };
+            std::printf(
+                "AT ITS LIMITS: turned down since the last: connections %llu (--max-peers), "
+                "registrations %llu and watches %llu (--max-keys, if keys come near it), "
+                "relaying %llu (--max-relayed)\n",
+                since(stats.refused.peers, told.peers),
+                since(stats.refused.registrations, told.registrations),
+                since(stats.refused.watches, told.watches),
+                since(stats.refused.relayed, told.relayed));
+            told = stats.refused;
+        }
         std::fflush(stdout);
     }
     return 0;

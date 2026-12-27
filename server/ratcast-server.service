@@ -21,8 +21,8 @@ Restart=on-failure
 RestartSec=5
 DynamicUser=yes
 StateDirectory=ratcast-server
-# A connection a socket: room for max_peers and the connections carried.
-LimitNOFILE=8192
+# A socket for each peer connected over TCP: room for --max-peers of them.
+LimitNOFILE=16384
 
 NoNewPrivileges=yes
 ProtectSystem=strict

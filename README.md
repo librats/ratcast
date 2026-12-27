@@ -171,7 +171,8 @@ journalctl -u ratcast-server -f             # its id, then what it does each min
 The server listens on port **7700, both UDP and TCP** (change it with `--port`), so open both in
 the firewall. Enter it in the app's *Settings*, under *Network* (`HOST` or `HOST:PORT`), or pass
 `--server HOST` to the tools. A build can name a default server with
-`-DRATCAST_DEFAULT_SERVER=HOST`. `ratcast-server --help` lists the limits you can set.
+`-DRATCAST_DEFAULT_SERVER=HOST`. `ratcast-server --help` lists the limits you can set. When a
+line of its log says **AT ITS LIMITS**, some users are being turned down: raise the limit it names.
 
 With `--announce` the server is found by the other servers that announce themselves in the
 DHT, and finds them. Each tells the calls it helps about the others, and a call remembers them

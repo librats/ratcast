@@ -71,8 +71,13 @@ struct ServerConfig {
     /// NAT no punch gets through needs one to each other member.
     size_t max_relayed = 64;
     size_t max_relayed_per_peer = 8;
-    /// Peers connected at once.
-    size_t max_peers = 1024;
+    /// Peers connected at once: each device with the app open holds one
+    /// connection for its person, and one more while in a room.
+    size_t max_peers = 8192;
+    /// Keys registered at once, over every peer: a room's, and some five for
+    /// each person online (their links, their devices, seen online, rung).
+    /// Keys watched, a friend's or a group's each a couple, eight times that.
+    size_t max_keys = 65536;
     /// Be found by the other servers and find them (servers_key()): calls
     /// told of each — and so told of this one by the others — meet and are
     /// carried here though their users never named it. Off by default, as
@@ -98,13 +103,25 @@ std::string servers_key(const std::string& protocol);
 struct ServerStats {
     size_t peers = 0;          ///< connected now, other servers too
     size_t servers = 0;        ///< other servers connected now
-    size_t registrations = 0;  ///< of rooms' keys, every peer's
+    size_t registrations = 0;  ///< of keys, every peer's
+    size_t keys = 0;           ///< registered now (ServerConfig::max_keys)
     size_t relayed = 0;        ///< connections carried now
     uint64_t relayed_bytes = 0;
     uint64_t punches = 0;          ///< rendezvous messages carried for punches
     size_t forwarded = 0;          ///< streams forwarded now
     size_t forwarded_to = 0;       ///< viewers they are passed on to
     uint64_t forwarded_bytes = 0;  ///< passed on so far, of the streams forwarded now
+
+    /// What was turned down for a bound of ServerConfig's, so far: requests,
+    /// each counted again as it is tried again. Any that grows says that the
+    /// bound is too low — whoever is turned down is not told why.
+    struct Refused {
+        uint64_t peers = 0;          ///< connections (max_peers)
+        uint64_t registrations = 0;  ///< of a key (max_keys, or a share): not met, not seen
+        uint64_t watches = 0;        ///< of a key: a friend not seen online
+        uint64_t relayed = 0;        ///< connections to carry (max_relayed, a peer's share)
+        bool operator==(const Refused&) const = default;
+    } refused = {};
 };
 
 class Server {

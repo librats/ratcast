@@ -258,6 +258,34 @@ TEST(Server, AServerAnnouncesItselfOnlyIfAsked) {
     EXPECT_EQ(server->stats().servers, 0u);
 }
 
+// Held to its limits, it says what it turned down for each: a server that is
+// full is otherwise a friend who looks offline.
+TEST(Server, CountsWhatItsLimitsTurnDown) {
+    ServerConfig config = server_config();
+    config.max_keys = 1;
+    config.max_peers = 2;
+    const auto server = start_server(config);
+    ASSERT_TRUE(server);
+    auto a = call_node("room", server->port());
+    ASSERT_TRUE(a->start());
+    ASSERT_TRUE(wait_for([&] { return server->stats().registrations == 1; }));
+    EXPECT_EQ(server->stats().refused, ServerStats::Refused{});
+
+    auto b = call_node("another room", server->port());
+    ASSERT_TRUE(b->start());
+    EXPECT_TRUE(wait_for([&] { return server->stats().refused.registrations > 0; }));
+    EXPECT_EQ(server->stats().keys, 1u);
+    EXPECT_EQ(server->stats().refused.peers, 0u);
+
+    auto c = call_node("room", server->port());
+    ASSERT_TRUE(c->start());
+    EXPECT_TRUE(wait_for([&] { return server->stats().refused.peers > 0; }));
+    EXPECT_EQ(server->stats().peers, 2u);
+    c->stop();
+    b->stop();
+    a->stop();
+}
+
 TEST(Server, APortTakenIsUnavailable) {
     const auto first = start_server();
     ASSERT_TRUE(first);

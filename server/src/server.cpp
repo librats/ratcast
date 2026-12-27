@@ -39,6 +39,8 @@ Server::Server(const ServerConfig& config)
         std::make_unique<MediaService>(SessionHandlers{}, SessionConfig{.forwarder = true}));
     librats::Rendezvous::Config meeting;
     meeting.serve = true;
+    meeting.max_keys = config.max_keys;
+    meeting.max_watches = config.max_keys * 8;
     rendezvous_ = node_->add_subsystem(std::make_unique<librats::Rendezvous>(meeting));
     // It carries punches for others (on by default) and punches nobody itself.
     punch_ = node_->add_subsystem(std::make_unique<librats::HolePunch>());
@@ -75,13 +77,19 @@ uint16_t Server::port() const noexcept { return node_->listen_port(); }
 uint16_t Server::dht_port() const noexcept { return dht_ ? dht_->dht_port() : 0; }
 
 ServerStats Server::stats() const {
+    const librats::Rendezvous::Refused refused = rendezvous_->refused();
     ServerStats stats{
         .peers = node_->peer_count(),
         .servers = rendezvous_->servers().size(),
         .registrations = rendezvous_->registrations(),
+        .keys = rendezvous_->registered_keys(),
         .relayed = relay_->carried_circuits(),
         .relayed_bytes = relay_->carried_bytes(),
         .punches = punch_->relayed(),
+        .refused = {.peers = node_->refused_peers(),
+                    .registrations = refused.registrations,
+                    .watches = refused.watches,
+                    .relayed = relay_->refused_circuits()},
     };
     const MediaSession& session = media_->session();
     for (const OfferedStream& offered : session.offered()) {

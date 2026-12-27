@@ -2379,13 +2379,18 @@ at only when named so, never learnt of.
   in different regions, in `RATCAST_SERVERS` in place of `degitx.com`. That is enough for more
   than one server to help with the code as it is: every member has the same list, a room is met
   at two of the three, friends at all. `degitx.com` stays up, a name of `s1`'s host, for the
-  versions that know no other. A server's bounds as options, and higher (`max_keys` 4096 is
-  some 800 people, five keys each; `max_peers` 1024), what is refused for them counted in its
-  stats line. More ports than one (`--port` again: 443 beside 7700). And measured before
-  anything below is built: which of another address, another provider and another port gets
-  through on a network that blocks `degitx.com`. If none does, it is the protocol that is
-  blocked, and no number of servers helps: a transport that passes for HTTPS is then the work
-  to weigh, not in this stage.
+  versions that know no other. And measured before anything below is built: whether a server at
+  another address and another provider gets through on a network that blocks `degitx.com` (and
+  another port of the same one: a redirect in its firewall, no code). If neither does, it is the
+  protocol that is blocked, and no number of servers helps: a transport that passes for HTTPS is
+  then the work to weigh, not in this stage.
+  Done so far: a server held more people than it was let. Its bounds are options, and higher:
+  `--max-keys` 65536 (4096 was some 800 people, five keys each), `--max-peers` 8192 (1024); what
+  they turn down is counted (`ServerStats::refused`) and printed under the stats line, where it
+  was a friend who looked offline and nothing to say why. In librats: `Node::refused_peers()`,
+  `Rendezvous::refused()`, `Relay::refused_circuits()`; and `PeerNetwork::peer_info()`, one peer
+  looked up where answering each registration, probe and circuit copied the whole peer table.
+  Left: the other two servers, and `RATCAST_SERVERS` once they answer.
 - **17.2 The list** (L28): a server is known by its key (its peer id), not its address, and has
   as many addresses as it likes: names, IPv4, IPv6, ports. `ServerList`: a version that only
   grows and, for each server, its peer id, its region and its addresses, signed by the
@@ -2787,9 +2792,9 @@ malformed watches; a watch past the budget told again.
 `Rendezvous` takes a server for an address, and one at two addresses for two. Wanted: servers
 given as a peer id and its addresses, dialed in turn until one answers as that id (one that
 answers as another is dropped), changed as the node runs, the ones to keep picked by whether
-they answer and how soon; a node listening on more ports than one. And a list carried for the
-application, bytes with a version librats does not read: told between nodes as one has a newer,
-kept only if the application's check passes it.
+they answer and how soon. And a list carried for the application, bytes with a version librats
+does not read: told between nodes as one has a newer, kept only if the application's check
+passes it.
 
 **L29 — A directory servers share.** *Needed by 17.3.* What is registered at one server is known
 there alone. Wanted: servers given each other's ids (L28's list) telling one another of their
