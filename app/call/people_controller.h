@@ -72,8 +72,10 @@ class PeopleController : public QObject, public QQmlParserStatus {
     /// The friend this device rings, as one of those; empty for none.
     Q_PROPERTY(QVariantMap ringing READ ringing NOTIFY ringsChanged)
     /// The servers friends are met at, the user's own first: each a map of
-    /// name, region ("" for one of the user's own), connected, silent (dialed,
-    /// and does not answer), own. Neither connected nor silent: in reserve.
+    /// name (the address of one of the user's own; "Ratcast 1" and on for the
+    /// project's, as listed: their addresses say nothing to a reader), region
+    /// ("" for one of the user's own), connected, silent (dialed, and does not
+    /// answer), own. Neither connected nor silent: in reserve.
     Q_PROPERTY(QVariantList servers READ servers NOTIFY serversChanged)
     /// Whether any is connected: without one, who is online is not known, and a
     /// friend is rung through the DHT.

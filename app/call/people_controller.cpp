@@ -71,12 +71,14 @@ std::vector<librats::HostAddress> PeopleController::own_servers() const {
 void PeopleController::look_at_servers() {
     QVariantList servers;
     bool reached = false;
+    int number = 0;  // of the project's, in the order they come
     if (people_) {
         for (const ServerSeen& seen : people_->servers()) {
             const bool at = seen.state == ServerSeen::State::At;
             reached = reached || at;
             servers.push_back(QVariantMap{
-                {QStringLiteral("name"), QString::fromStdString(seen.name)},
+                {QStringLiteral("name"), seen.own ? QString::fromStdString(seen.name)
+                                                  : QStringLiteral("Ratcast %1").arg(++number)},
                 {QStringLiteral("region"), QString::fromStdString(seen.region)},
                 {QStringLiteral("connected"), at},
                 {QStringLiteral("silent"), seen.state == ServerSeen::State::Silent},

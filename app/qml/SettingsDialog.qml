@@ -428,7 +428,8 @@ Dialog {
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
                                 text: modelData.region.length > 0
-                                    ? modelData.name + " (" + modelData.region + ")" : modelData.name
+                                    ? modelData.name + " · " + modelData.region.toUpperCase()
+                                    : modelData.name
                             }
                             Label {
                                 opacity: 0.6

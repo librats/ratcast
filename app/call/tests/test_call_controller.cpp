@@ -1796,6 +1796,36 @@ TEST_F(CallControllerTest, TheServerNamedIsForFriendsAsWell) {
     ann_.setPeople(nullptr);
 }
 
+// The project's servers are shown by number and region, not by address; the
+// user's own by the address they gave.
+TEST_F(CallControllerTest, TheProjectsServersAreShownWithoutTheirAddresses) {
+    const ServerListSigner signer = ServerListSigner::generate();
+    const Result<std::string> list =
+        signer.sign("ratcast servers\nserver " + std::string(64, 'a') +
+                        " eu 127.0.0.1:1 s1.example.org\nserver " + std::string(64, 'b') +
+                        " by 127.0.0.1:2 s2.example.org\n",
+                    1);
+    ASSERT_TRUE(list);
+    PeopleController people;
+    PeopleController::Environment env;
+    env.people.bind_address = "127.0.0.1";
+    env.people.protocol = environment().call.protocol;
+    env.people.watch_network = false;
+    env.people.dht = false;
+    env.people.servers = {{"127.0.0.1", 3}};
+    env.people.project_servers = std::make_shared<ServerListStore>(
+        ServerListStore::Config{.keys = {signer.key()}, .list = *list});
+    env.name = "Ann";
+    people.setEnvironment(env);
+    ASSERT_TRUE(people.ready());
+
+    QStringList shown;
+    for (const QVariant& server : people.servers())
+        shown << server.toMap().value("name").toString() + "|" +
+                     server.toMap().value("region").toString();
+    EXPECT_EQ(shown, QStringList({"127.0.0.1:3|", "Ratcast 1|eu", "Ratcast 2|by"}));
+}
+
 TEST_F(CallControllerTest, AMemberIsKnownByWhoseItIsAndAskedToBeAFriend) {
     PeopleAtAServer at;
     PeopleController ann_people;
