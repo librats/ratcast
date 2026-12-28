@@ -17,6 +17,10 @@
  * the sound captured with them is heard, and the player says how long the
  * pictures need for the sound to wait for them.
  *
+ * What waits long waits as frames, not pictures: a decoder may have only so
+ * many pictures to give (VideoDecoderInfo::pictures_ahead), and with those
+ * kept, the next frame is decoded once the first of them is handed on.
+ *
  * A share sent in layers (simulcast.h) is played one layer at a time, and
  * another taken in its place as it goes (switch_to()): subscribed at once,
  * the one before played until the new one's first frame — a keyframe —
@@ -53,8 +57,12 @@ namespace ratcast {
 
 struct VideoPlayerConfig {
     /// Frames waiting for the decoder before the player gives up on them and
-    /// starts again from a keyframe.
+    /// starts again from a keyframe. Those that wait for their time, enough
+    /// pictures decoded ahead of them, are not counted.
     size_t max_queued_frames = 16;
+    /// Pictures decoded ahead of their time at most; 0: any number. nullopt:
+    /// as many as the decoder has to give (VideoDecoderInfo::pictures_ahead).
+    std::optional<size_t> max_ahead{};
     /// The most a picture is held back to play evenly past late frames.
     /// nullopt: the stream's lifetime, past which no frame comes; zero: every
     /// picture as soon as it is decoded.
@@ -89,6 +97,7 @@ struct VideoPlayerStats {
     StreamId layer = 0;           ///< the stream played: of a share's layers, the one now
     uint64_t layer_switches = 0;  ///< to another layer of the share
     Duration delay{};             ///< pictures are held back for, past the fastest frames
+    size_t most_ahead = 0;        ///< the most pictures decoded and not yet due at once
     FramePace pace;               ///< of the pictures handed on
     uint32_t width = 0;           ///< of the last picture
     uint32_t height = 0;
@@ -154,9 +163,16 @@ public:
     VideoPlayerStats stats() const;
 
 private:
+    /// What the decoder thread is to know from some frame on.
+    struct News {
+        std::optional<StreamDescription> description;  ///< the stream's from there on
+        /// The frame is a new layer's first: when switch_to() asked for it.
+        std::optional<Timestamp> switch_asked_at;
+    };
     struct Arrival {
         EncodedFrame frame;
         Timestamp at;
+        News news;
     };
     struct Held {
         Timestamp due;
@@ -166,6 +182,11 @@ private:
     void run();
     void decode(const Arrival& arrival);
     void show_due();
+    /// Whether as many pictures are decoded ahead as may be: the next frame
+    /// waits for the first of them to be handed on.
+    bool enough_ahead() const;
+    /// Throw the queued frames away, but not the news that came with them.
+    void drop_queue();
     Duration max_delay() const noexcept;
     Result<void> open_decoder(const StreamDescription& description);
     void request_keyframe();
@@ -183,15 +204,18 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<Arrival> queue_;
-    std::optional<StreamDescription> new_description_;  ///< for the decoder thread to pick up
-    bool awaiting_keyframe_ = false;                    ///< drop frames until one
+    News news_;             ///< goes with the next frame queued
+    bool waiting_ = false;  ///< the decoder thread, for its pictures' time (enough_ahead())
+    /// Of the frames queued, those that waited for their time rather than for
+    /// the decoder: no sign of its being slow.
+    size_t early_ = 0;
+    bool awaiting_keyframe_ = false;  ///< drop frames until one
     bool running_ = false;
     StreamDescription layer_;                ///< the layer played's, as last announced
     std::optional<StreamDescription> next_;  ///< the layer switched to, until its first frame
     Timestamp switch_asked_at_{};            ///< when switch_to() asked for it
-    /// The switch made, for the decoder thread: the layer now, and those let
-    /// go — more than one where it switched again before taking the last.
-    std::optional<StreamDescription> switched_;
+    /// The layers let go, for the decoder thread to unsubscribe from: more
+    /// than one where it switched again before that.
     std::vector<StreamId> let_go_;
     /// Each layer's counts in the session as this player subscribed to it
     /// last: what stream_stats() counts from.

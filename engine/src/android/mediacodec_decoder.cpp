@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -35,9 +36,16 @@ constexpr int64_t kInputWaitUs = 50'000;
 constexpr auto kImageWait = std::chrono::milliseconds(30);
 /// How often the reader is looked at meanwhile.
 constexpr auto kImageLookEvery = std::chrono::microseconds(500);
-/// Pictures the reader of GPU pictures holds, those a view keeps among them:
-/// the one drawn, the one waiting, those the GPU may still be drawing from.
-constexpr int32_t kHeldImages = 8;
+/// Pictures of the reader's that may be kept ahead of a view
+/// (VideoDecoderInfo::pictures_ahead): at 60 a second, enough to play evenly
+/// past a frame slow to decode. Each takes a whole picture's memory, so what
+/// waits longer waits as a frame, not decoded yet.
+constexpr int32_t kImagesAhead = 5;
+/// Those a view keeps: the one waiting, the one drawn, and the one before,
+/// which the GPU may still be drawing from.
+constexpr int32_t kImagesInView = 3;
+/// Pictures the reader of GPU pictures holds.
+constexpr int32_t kHeldImages = kImagesAhead + kImagesInView;
 /// What GPU pictures are decoded for: the GPU draws them, and the CPU may
 /// read them for whatever does not.
 constexpr uint64_t kGpuUsage =
@@ -68,7 +76,9 @@ public:
     /// With `reader`, the decoder renders into its surface: pictures in GPU
     /// memory.
     MediaCodecDecoder(AMediaCodec* codec, std::string name, Reader reader)
-        : codec_(codec), info_{std::move(name)}, reader_(std::move(reader)) {}
+        : codec_(codec),
+          info_{std::move(name), reader ? size_t(kImagesAhead) : 0},
+          reader_(std::move(reader)) {}
 
     ~MediaCodecDecoder() override {
         AMediaCodec_stop(codec_);
@@ -135,8 +145,10 @@ private:
             if (reader_) {
                 // Into the reader, stamped with the frame's time.
                 AMediaCodec_releaseOutputBuffer(codec_, size_t(index), buffer.size > 0);
-                if (buffer.size > 0) ++rendering_;
-                collect(sink);
+                if (buffer.size > 0) {
+                    awaited_ = buffer.presentationTimeUs;
+                    collect(sink);
+                }
                 continue;
             }
             size_t capacity = 0;
@@ -151,14 +163,23 @@ private:
     }
 
     /// The pictures rendered into the reader, each handed out in its buffer
-    /// as it comes there, those still owed waited for a little.
+    /// as it comes there, up to the last, which is waited for a little. Known
+    /// by its time, not counted: one before it may never come, its place in
+    /// the reader's queue taken by the next. None is asked for past the last:
+    /// with as many held as may be, asking is an error, and logged by the
+    /// system each time.
     void collect(Sink sink) {
         const auto until = std::chrono::steady_clock::now() + kImageWait;
-        for (;;) {
+        while (awaited_) {
             AImage* acquired = nullptr;
             const media_status_t status = AImageReader_acquireNextImage(reader_.get(), &acquired);
             if (status == AMEDIA_OK && acquired) {
-                rendering_ = std::max(0, rendering_ - 1);
+                int64_t time_ns = 0;
+                // Those before it have come by now, or never will.
+                if (AImage_getTimestamp(acquired, &time_ns) == AMEDIA_OK &&
+                    time_ns / 1000 == *awaited_) {
+                    awaited_.reset();
+                }
                 hand_out(acquired, sink);
                 continue;
             }
@@ -166,10 +187,9 @@ private:
                 full_said_ = true;
                 LOG_WARN("engine", info_.name << ": pictures kept too long, others wait");
             }
-            if (rendering_ == 0 || status != AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE ||
+            if (status != AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE ||
                 std::chrono::steady_clock::now() >= until) {
-                rendering_ = 0;  // come later, if at all: taken with the next
-                return;
+                return;  // comes later, if at all: taken with the next
             }
             std::this_thread::sleep_for(kImageLookEvery);
         }
@@ -260,8 +280,10 @@ private:
     const Reader reader_;  ///< what pictures are rendered into, if anything
     MediaLayout layout_;
     ColorSpace color_space_;
-    int pending_ = 0;    ///< frames given whose pictures have not come
-    int rendering_ = 0;  ///< pictures rendered that have not reached the reader
+    int pending_ = 0;  ///< frames given whose pictures have not come
+    /// The time of the last picture rendered, in microseconds, until it comes
+    /// out of the reader.
+    std::optional<int64_t> awaited_;
     uint64_t pictures_ = 0;
     bool full_said_ = false;
     bool crop_said_ = false;

@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -302,5 +303,83 @@ TEST(GpuDecodingTest, PicturesStayInGpuMemoryAndAreRead) {
             EXPECT_FALSE(read->gpu());
             EXPECT_EQ(read_timestamp(*read), at) << to_string(codec) << ", picture " << i;
         }
+    }
+}
+
+// As many pictures as it says may be kept ahead, and the three a view keeps,
+// are kept while it goes on decoding.
+TEST(GpuDecodingTest, GivesAsManyPicturesAsItSays) {
+    for (const Codec codec : {Codec::H265, Codec::H264}) {
+        VideoEncoderConfig config;
+        config.codec = codec;
+        config.width = kWidth;
+        config.height = kHeight;
+        config.bitrate = 2'000'000;
+        Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
+        Result<std::unique_ptr<VideoDecoder>> decoder =
+            open_video_decoder({.codec = codec, .codec_config = {}, .gpu = true});
+        if (!encoder || !decoder) continue;
+        const size_t ahead = (*decoder)->info().pictures_ahead;
+        ASSERT_GT(ahead, 0u);
+        std::deque<VideoFrame> kept;
+        for (uint64_t i = 0; i < 40; ++i) {
+            const Timestamp at{1s + std::chrono::milliseconds(i * 17)};
+            std::vector<EncodedVideo> frames;
+            ASSERT_TRUE((*encoder)->encode(
+                draw_pattern({PixelFormat::NV12, kWidth, kHeight}, i, at), i == 0,
+                [&](EncodedVideo&& v) { frames.push_back(std::move(v)); }));
+            ASSERT_EQ(frames.size(), 1u);
+            if (kept.size() == ahead + 3) kept.pop_front();
+            const size_t before = kept.size();
+            ASSERT_TRUE(
+                (*decoder)->decode({frames[0].info, Buffer::copy_of(frames[0].payload.bytes())},
+                                   [&](VideoFrame&& p) { kept.push_back(std::move(p)); }));
+            ASSERT_EQ(kept.size(), before + 1) << to_string(codec) << ", picture " << i;
+            EXPECT_EQ(kept.back().capture_time(), at);
+        }
+    }
+}
+
+// Pictures kept past what it has to give are lost, and only they: once let go
+// of, each frame gives its picture again, as soon as before.
+TEST(GpuDecodingTest, GoesOnAsBeforeOncePicturesKeptTooLongAreLetGo) {
+    for (const Codec codec : {Codec::H265, Codec::H264}) {
+        VideoEncoderConfig config;
+        config.codec = codec;
+        config.width = kWidth;
+        config.height = kHeight;
+        config.bitrate = 2'000'000;
+        Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
+        Result<std::unique_ptr<VideoDecoder>> decoder =
+            open_video_decoder({.codec = codec, .codec_config = {}, .gpu = true});
+        if (!encoder || !decoder) continue;
+        constexpr uint64_t kKeptFrom = 20;
+        constexpr uint64_t kKeptUntil = 40;
+        std::deque<VideoFrame> kept;
+        auto quickest = std::chrono::steady_clock::duration::max();
+        for (uint64_t i = 0; i < 70; ++i) {
+            const Timestamp at{1s + std::chrono::milliseconds(i * 17)};
+            std::vector<EncodedVideo> frames;
+            ASSERT_TRUE((*encoder)->encode(
+                draw_pattern({PixelFormat::NV12, kWidth, kHeight}, i, at), i == 0,
+                [&](EncodedVideo&& v) { frames.push_back(std::move(v)); }));
+            ASSERT_EQ(frames.size(), 1u);
+            const bool keeping = i >= kKeptFrom && i < kKeptUntil;
+            while (!keeping && kept.size() > 2) kept.pop_front();
+            Timestamp last{};
+            const auto start = std::chrono::steady_clock::now();
+            ASSERT_TRUE((*decoder)->decode(
+                {frames[0].info, Buffer::copy_of(frames[0].payload.bytes())}, [&](VideoFrame&& p) {
+                    last = p.capture_time();
+                    kept.push_back(std::move(p));
+                }));
+            const auto took = std::chrono::steady_clock::now() - start;
+            if (i >= kKeptUntil + 5) {  // caught up
+                quickest = std::min(quickest, took);
+                EXPECT_EQ(last, at) << to_string(codec) << ", picture " << i;
+            }
+        }
+        // Waiting for a picture that never comes, each would take 30 ms more.
+        EXPECT_LT(quickest, 30ms) << to_string(codec);
     }
 }

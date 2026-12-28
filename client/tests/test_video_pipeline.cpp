@@ -154,6 +154,16 @@ protected:
         ASSERT_TRUE(player_->start());
     }
 
+    /// The stream's description, once it is announced.
+    StreamDescription announced() {
+        EXPECT_TRUE(eventually([&] {
+            std::lock_guard lock(mutex_);
+            return !announced_.empty();
+        }));
+        std::lock_guard lock(mutex_);
+        return announced_.empty() ? StreamDescription{} : announced_.back();
+    }
+
     size_t picture_count() {
         std::lock_guard lock(mutex_);
         return pictures_.size();
@@ -172,6 +182,44 @@ protected:
             return false;
         });
     }
+
+    /// `count` frames of `stream` at 60 a second, `first` the number of the
+    /// first, a keyframe: to feed a player by hand.
+    static std::vector<EncodedFrame> encoded(StreamId stream, uint64_t first, size_t count) {
+        std::vector<EncodedFrame> frames;
+        VideoEncoderConfig config;
+        config.width = 320;
+        config.height = 240;
+        Result<std::unique_ptr<VideoEncoder>> encoder = open_video_encoder(config);
+        if (!encoder) return frames;
+        for (uint64_t i = first; i < first + count; ++i) {
+            const VideoFrame frame = draw_pattern({(*encoder)->info().input_format, 320, 240}, i,
+                                                  Timestamp{10s} + int64_t(i) * kFrame60);
+            (void)(*encoder)->encode(frame, i == first, [&](EncodedVideo&& v) {
+                frames.push_back({v.info, Buffer::copy_of(v.payload.bytes())});
+                frames.back().info.stream = stream;
+            });
+        }
+        return frames;
+    }
+
+    /// Feed `frames` as a path would that delays none, the sound captured
+    /// with each heard `sound_after` it came.
+    static void feed(VideoPlayer& player, PlayoutClock& sync, std::vector<EncodedFrame> frames,
+                     Duration sound_after, const std::function<void(size_t)>& before = {}) {
+        Sleeper sleeper;
+        const Timestamp start = SteadyClock::instance().now();
+        const auto steady_start = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < frames.size(); ++i) {
+            sleeper.until(steady_start + int64_t(i) * kFrame60);
+            const Timestamp capture = frames[i].info.capture_time;
+            sync.sound_played(capture, start + int64_t(i) * kFrame60 + sound_after, 0us, 0us);
+            if (before) before(i);
+            player.push(std::move(frames[i]));
+        }
+    }
+
+    static constexpr Duration kFrame60 = 16'667us;
 
     const PeerId sender_id_ = make_peer(1);
     const PeerId receiver_id_ = make_peer(2);
@@ -501,6 +549,125 @@ TEST_F(VideoPipelineTest, PlaysEvenlyPastFramesThatCameLate) {
     EXPECT_GE(longest_gap(10, 25), 70ms);
     EXPECT_LT(longest_gap(40, 60), 45ms);  // shown as they came, one would be 76 ms
     EXPECT_GE(player.stats().delay, 65ms);
+}
+
+// A decoder with only so many pictures to give (Android's), and a sound heard
+// long after the pictures come: what waits for it waits as frames — more of
+// them than a decoder that is behind is given.
+TEST_F(VideoPipelineTest, WaitsForTheSoundWithFewPicturesDecoded) {
+    ASSERT_TRUE(publisher_->start(pattern_));
+    const StreamDescription description = announced();
+    PlayoutClock sync;
+    std::vector<Timestamp> shown;
+    VideoPlayer player(*receiver_, sender_id_, description,
+                       [&](VideoFrame) {
+                           std::lock_guard lock(mutex_);
+                           shown.push_back(SteadyClock::instance().now());
+                       },
+                       {.max_ahead = 5, .max_delay = 450ms, .sync = &sync});
+    ASSERT_TRUE(player.start());
+    std::vector<EncodedFrame> frames = encoded(description.id, 0, 90);
+    ASSERT_EQ(frames.size(), 90u);
+
+    const Timestamp start = SteadyClock::instance().now();
+    feed(player, sync, std::move(frames), 400ms);
+    ASSERT_TRUE(eventually([&] { return player.stats().pictures == 90; }));
+    player.stop();
+
+    const VideoPlayerStats stats = player.stats();
+    EXPECT_EQ(stats.most_ahead, 5u);
+    EXPECT_EQ(stats.dropped, 0u);
+    EXPECT_EQ(stats.fell_behind, 0u);
+    EXPECT_EQ(stats.keyframe_requests, 0u);
+    // Each as its sound is heard, evenly.
+    std::lock_guard lock(mutex_);
+    EXPECT_GE(shown.front() - start, 390ms);
+    Duration longest{};
+    for (size_t i = 1; i < shown.size(); ++i)
+        longest = std::max<Duration>(longest, shown[i] - shown[i - 1]);
+    EXPECT_LT(longest, 60ms);
+}
+
+TEST_F(VideoPipelineTest, ALayersWaitingFramesPlayOnUpToTheNextLayer) {
+    ASSERT_TRUE(publisher_->start(pattern_));
+    const StreamDescription description = announced();
+    StreamDescription other = description;
+    other.id = description.id + 1;
+    PlayoutClock sync;
+    std::vector<Timestamp> captured;
+    VideoPlayer player(*receiver_, sender_id_, description,
+                       [&](VideoFrame picture) {
+                           std::lock_guard lock(mutex_);
+                           captured.push_back(picture.capture_time());
+                       },
+                       {.max_ahead = 5, .max_delay = 450ms, .sync = &sync});
+    ASSERT_TRUE(player.start());
+    std::vector<EncodedFrame> frames = encoded(description.id, 0, 40);
+    for (EncodedFrame& frame : encoded(other.id, 40, 40)) frames.push_back(std::move(frame));
+    ASSERT_EQ(frames.size(), 80u);
+
+    feed(player, sync, std::move(frames), 300ms, [&](size_t i) {
+        if (i == 35) player.switch_to(other);
+    });
+    EXPECT_TRUE(eventually([&] { return player.stats().pictures == 80; }));
+    player.stop();
+
+    const VideoPlayerStats stats = player.stats();
+    EXPECT_EQ(stats.layer_switches, 1u);
+    EXPECT_EQ(stats.layer, other.id);
+    EXPECT_EQ(stats.dropped, 0u);
+    EXPECT_EQ(stats.decode_errors, 0u);
+    // Every one of both layers, in order.
+    std::lock_guard lock(mutex_);
+    ASSERT_EQ(captured.size(), 80u);
+    for (size_t i = 0; i < captured.size(); ++i)
+        EXPECT_EQ(captured[i], Timestamp{10s} + int64_t(i) * kFrame60) << "picture " << i;
+}
+
+TEST_F(VideoPipelineTest, AnotherCodecStartsAtItsOwnFrameNotAtThoseWaiting) {
+    ASSERT_TRUE(publisher_->start(pattern_));
+    const StreamDescription description = announced();
+    StreamDescription other = description;
+    other.codec = Codec::H264;
+    PlayoutClock sync;
+    VideoPlayer player(*receiver_, sender_id_, description, [](VideoFrame) {},
+                       {.max_ahead = 5, .max_delay = 450ms, .sync = &sync, .hardware = false});
+    ASSERT_TRUE(player.start());
+    std::vector<EncodedFrame> frames = encoded(description.id, 0, 41);
+    ASSERT_EQ(frames.size(), 41u);
+
+    // The last is announced as H.264, which it is not: it alone is lost.
+    feed(player, sync, std::move(frames), 300ms, [&](size_t i) {
+        if (i == 40) player.update(other);
+    });
+    EXPECT_TRUE(eventually([&] {
+        const VideoPlayerStats stats = player.stats();
+        return stats.pictures == 40 && stats.decode_errors + stats.dropped == 1;
+    })) << player.stats().pictures
+        << " pictures";
+    player.stop();
+}
+
+// Frames that waited for their time are no excuse for a player that is slow
+// afterwards.
+TEST_F(VideoPipelineTest, FallsBehindAfterItWaited) {
+    ASSERT_TRUE(publisher_->start(pattern_));
+    const StreamDescription description = announced();
+    PlayoutClock sync;
+    std::atomic<int> shown{0};
+    VideoPlayer player(*receiver_, sender_id_, description,
+                       [&](VideoFrame) {
+                           if (++shown > 10) std::this_thread::sleep_for(60ms);
+                       },
+                       {.max_ahead = 5, .max_delay = 450ms, .sync = &sync});
+    ASSERT_TRUE(player.start());
+    std::vector<EncodedFrame> frames = encoded(description.id, 0, 120);
+    ASSERT_EQ(frames.size(), 120u);
+
+    feed(player, sync, std::move(frames), 300ms);
+    EXPECT_TRUE(eventually([&] { return player.stats().fell_behind >= 1; }));
+    EXPECT_GE(player.stats().keyframe_requests, 1u);
+    player.stop();
 }
 
 TEST_F(VideoPipelineTest, JudgesTheDecodersSpeedByPicturesOfOneSize) {

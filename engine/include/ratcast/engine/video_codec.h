@@ -134,6 +134,11 @@ struct VideoDecoderInfo {
     /// The FFmpeg decoder, e.g. "libdav1d", "hevc (vaapi)", "av1 (d3d11va)":
     /// another once the CPU's took over from the GPU's.
     std::string name;
+    /// How many of its pictures may be kept at once ahead of a view, which
+    /// holds up to three more: the one waiting to be drawn, the one drawn and
+    /// the one before it. Kept past that, the decoder has nowhere to decode
+    /// into, and pictures are lost. 0: as many as there is memory for.
+    size_t pictures_ahead = 0;
 };
 
 class VideoDecoder {
