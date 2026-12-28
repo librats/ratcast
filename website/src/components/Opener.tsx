@@ -68,7 +68,8 @@ function linkOf(kind: LinkKind, hash: string): string | null {
  * A link as it opens where ratcast is not reached by itself: the app is opened through rats:// at
  * once, with a button to do it again and the download for one without it. On Android, App Links
  * open the app before this page. Prerendered without the link, which only the browser knows: it is
- * read in an effect.
+ * read in an effect. These pages carry no analytics, as the site's others do (index.html): the link
+ * is a secret, and a click on it would be reported with it.
  */
 export function Opener({ kind }: { kind: LinkKind }) {
   // undefined: not read yet (the prerendered page); null: none.

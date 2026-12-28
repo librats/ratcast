@@ -49,8 +49,9 @@ export function Privacy() {
 
         <p className="mt-8 text-lg text-pretty text-fog/70">
           This policy covers the ratcast app on Android, Windows, Linux and macOS, and this website. ratcast is free,
-          open-source software made by the ratcast contributors. It has no accounts, no ads, no analytics and no
-          tracking, and its makers do not collect, sell or share your personal data. Its{" "}
+          open-source software made by the ratcast contributors. The app has no accounts, no ads, no analytics and no
+          tracking, and its makers do not collect, sell or share your personal data through it. This website counts its
+          visits with Google Analytics (see "This website" below). ratcast's{" "}
           <a href={REPO_URL} className="text-cyan underline-offset-4 hover:underline">
             source code
           </a>{" "}
@@ -235,27 +236,39 @@ export function Privacy() {
 
         <Section title="This website">
           <p>
-            ratcast.app is a static site hosted on GitHub Pages. It sets no cookies and has no analytics. To show the
-            latest release and the number of stars, your browser asks GitHub's public API, and GitHub, as the host,
-            sees the requests your browser makes.
+            ratcast.app is a static site hosted on GitHub Pages. To show the latest release and the number of stars,
+            your browser asks GitHub's public API, and GitHub, as the host, sees the requests your browser makes.
+          </p>
+          <p>
+            To know how many people visit and what they look for, the home page and this one use{" "}
+            <strong>Google Analytics</strong>, loaded through Google Tag Manager. It sets cookies (
+            <code className="font-mono text-sm">_ga</code> and others whose names begin with it) that tell one browser
+            from another, and sends Google the page you are on and the one you came from, what you do there (such as
+            scrolling, downloads and links to other sites you click), your browser, system, screen size and language,
+            and, from your IP address, roughly where you are. Google handles it under{" "}
+            <a href="https://policies.google.com/privacy">its privacy policy</a>. You can block or delete these cookies
+            in your browser, or install{" "}
+            <a href="https://tools.google.com/dlpage/gaoptout">Google's opt-out add-on</a>; the site works the same
+            without them.
           </p>
           <p>
             A link to a room (ratcast.app/r/#…) carries the room after the #, which your browser never sends to any
-            server: the page reads it on your device only to open the app.
+            server: the page reads it on your device only to open the app. The pages that open such links — a room's, a
+            group's, a friend's, a device's — have no analytics.
           </p>
         </Section>
 
         <Section title="Children">
           <p>
-            ratcast is not directed at children under 13, and its makers do not knowingly collect anything from them —
-            or from anyone.
+            ratcast is not directed at children under 13, and its makers do not knowingly collect personal data from
+            them.
           </p>
         </Section>
 
         <Section title="Your choices and deleting data">
           <p>
-            There is no account and nothing about you is held by the makers of ratcast, so there is nothing to request
-            or delete on our side. You can refuse or withdraw the microphone and camera permissions in the system's
+            There is no account, and the app sends nothing about you to the makers of ratcast, so there is nothing of
+            it to request or delete on our side; the website's analytics cookies you can delete in your browser. You can refuse or withdraw the microphone and camera permissions in the system's
             settings at any time (the app then works without them), and remove everything the app keeps by uninstalling
             it or clearing its data.
           </p>
