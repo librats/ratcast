@@ -32,4 +32,6 @@ Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOp
     return wgc::pick(options, std::move(stop));
 }
 
+bool screen_capture_bordered() { return !wgc::borderless(); }
+
 }  // namespace ratcast

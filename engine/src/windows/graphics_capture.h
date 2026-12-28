@@ -39,6 +39,9 @@ namespace ratcast::wgc {
 /// Whether this system can capture screens and windows (Windows 10 1903 on).
 bool supported();
 
+/// Whether a capture goes without the yellow border (Windows 11).
+bool borderless();
+
 /// What a restore token says of `monitor` or `window`; empty when it cannot be
 /// said (a window whose program cannot be read).
 std::string restore_token(HMONITOR monitor);

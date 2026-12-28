@@ -140,4 +140,13 @@ public:
 Result<std::unique_ptr<ScreenCapture>> open_screen_capture(const ScreenCaptureOptions& options,
                                                            std::stop_token stop = {});
 
+/// Whether the system draws a border around a screen for as long as it is
+/// captured, which only ScreenCaptureOptions::desktop_duplication leaves out:
+/// Windows 10's yellow one. From any thread.
+#ifdef _WIN32
+bool screen_capture_bordered();
+#else
+inline bool screen_capture_bordered() { return false; }
+#endif
+
 }  // namespace ratcast

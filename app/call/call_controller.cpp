@@ -206,6 +206,7 @@ CallController::Environment CallController::Environment::system() {
 #ifdef Q_OS_WIN
     environment.window_sound = true;
 #endif
+    environment.borderless_screen = screen_capture_bordered();
     environment.screen_lines = [] {
         uint32_t lines = 0;
         for (const QScreen* screen : QGuiApplication::screens()) {
@@ -338,6 +339,7 @@ void CallController::setEnvironment(Environment environment) {
     load_recent();
     load_share_settings();
     Q_EMIT windowSoundAvailableChanged();
+    Q_EMIT borderlessScreenAvailableChanged();
 }
 
 bool CallController::attach(QPointer<VideoView>& slot, Pictures& pictures, VideoView* view) {
@@ -910,9 +912,7 @@ void CallController::share(bool window, bool sound) {
     const bool switching = sharing_;
     ScreenShareConfig config;
     config.window = window;
-#ifdef Q_OS_WIN
-    config.desktop_duplication = !window && borderless_screen_;
-#endif
+    config.desktop_duplication = !window && borderless_screen_ && environment_.borderless_screen;
     config.only_window_sound = window && only_window_sound_ && environment_.window_sound;
     config.sound =
         switching ? share_sound_ && (share_sound_only_ || config.only_window_sound) : sound;

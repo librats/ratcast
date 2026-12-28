@@ -606,6 +606,25 @@ TEST_F(GraphicsCaptureTest, AWindowsSoundIsItsProcesssUnlessTheListenersIsHeardW
     EXPECT_EQ(wgc::sound_process(closed, kSystem), 0u);
 }
 
+TEST(ScreenCaptureTest, AScreenIsBorderedBeforeWindows11) {
+    using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    const auto get_version = reinterpret_cast<GetVersion>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
+    ASSERT_NE(get_version, nullptr);
+    OSVERSIONINFOW version{};
+    version.dwOSVersionInfoSize = sizeof version;
+    ASSERT_EQ(get_version(&version), 0);
+    // Windows Server 2022's build, the first that can go without.
+    const bool bordered = version.dwBuildNumber < 20348;
+    EXPECT_EQ(screen_capture_bordered(), bordered);
+    // As the app asks, on a UI's thread.
+    std::thread([bordered] {
+        ASSERT_TRUE(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+        EXPECT_EQ(screen_capture_bordered(), bordered);
+        CoUninitialize();
+    }).join();
+}
+
 TEST(ScreenCaptureTest, CalledOffBeforeAskingIsCancelled) {
     std::stop_source stop;
     stop.request_stop();

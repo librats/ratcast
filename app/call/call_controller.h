@@ -213,9 +213,16 @@ class CallController : public QObject {
     /// by the next share.
     Q_PROPERTY(
         int shareFrameRate READ shareFrameRate WRITE setShareFrameRate NOTIFY shareFrameRateChanged)
-    /// Windows only: DXGI instead of Windows.Graphics.Capture for the next monitor share.
+    /// Whether a screen is shared without the system's border around it, and
+    /// without its pointer: through DXGI in place of Windows.Graphics.Capture.
+    /// Kept; taken by the next share of a screen, never a window's. Only
+    /// where borderlessScreenAvailable.
     Q_PROPERTY(bool borderlessScreen READ borderlessScreen WRITE setBorderlessScreen NOTIFY
                    borderlessScreenChanged)
+    /// Whether the system draws a border that can be left out so (Windows 10;
+    /// Windows 11 draws none).
+    Q_PROPERTY(bool borderlessScreenAvailable READ borderlessScreenAvailable NOTIFY
+                   borderlessScreenAvailableChanged)
     /// Whether a window shared with its sound is heard alone: what its
     /// application plays, not all of them. Kept; taken by the next share, or
     /// the next window shown in its place. Only where windowSoundAvailable.
@@ -311,6 +318,9 @@ public:
         /// Whether open_share can share what a window's application plays
         /// alone (ScreenShareConfig::only_window_sound).
         bool window_sound = false;
+        /// Whether a screen shared has a border around it that open_share can
+        /// leave out (ScreenShareConfig::desktop_duplication): Windows 10's.
+        bool borderless_screen = false;
         /// Each opens the device of the id it is given — "" for the
         /// default — or, not there, the default.
         /// The speaker; null: nothing is played.
@@ -516,6 +526,7 @@ public:
     void setShareFrameRate(int frames);
     bool borderlessScreen() const { return borderless_screen_; }
     void setBorderlessScreen(bool enabled);
+    bool borderlessScreenAvailable() const { return environment_.borderless_screen; }
     bool onlyWindowSound() const { return only_window_sound_; }
     void setOnlyWindowSound(bool only);
     bool windowSoundAvailable() const { return environment_.window_sound; }
@@ -570,6 +581,7 @@ Q_SIGNALS:
     void shareSizeChanged();
     void shareFrameRateChanged();
     void borderlessScreenChanged();
+    void borderlessScreenAvailableChanged();
     void onlyWindowSoundChanged();
     void windowSoundAvailableChanged();
     void shareForChanged();

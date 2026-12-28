@@ -358,20 +358,20 @@ Dialog {
 
                     WrappingCheckBox {
                         Layout.topMargin: 12
-                        visible: Qt.platform.os === "windows"
+                        visible: dialog.call.borderlessScreenAvailable
                         text: qsTr("Share a screen without the yellow border (DXGI)")
                         checked: dialog.call.borderlessScreen
                         onToggled: dialog.call.borderlessScreen = checked
                     }
                     Label {
                         Layout.fillWidth: true
-                        visible: Qt.platform.os === "windows"
+                        visible: dialog.call.borderlessScreenAvailable
                         wrapMode: Text.Wrap
                         opacity: 0.6
                         font.pixelSize: 12
                         text: qsTr("Applies to the next full screen share. Everything on the selected " +
-                                   "monitor is visible, including notifications. The pointer may be " +
-                                   "hidden. Turn this off if capture fails. Window sharing is unchanged.")
+                                   "monitor is visible, including notifications. Viewers will not see " +
+                                   "the pointer. Turn this off if capture fails. Window sharing is unchanged.")
                     }
 
                     WrappingCheckBox {

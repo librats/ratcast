@@ -1203,6 +1203,14 @@
         <translation>60 सहज है, गेम और फ़िल्मों के लिए; 30 से कंप्यूटर का काम आधा हो जाता है और दस्तावेज़ों व कोड के लिए काफ़ी है। अगली शेयरिंग से लागू होता है।</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>पीले बॉर्डर के बिना स्क्रीन शेयर करें (DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>पूरी स्क्रीन की अगली शेयरिंग से लागू होता है। चुनी गई स्क्रीन पर सब कुछ दिखता है, सूचनाएँ भी। दर्शकों को पॉइंटर नहीं दिखेगा। कैप्चर न हो पाए तो इसे बंद कर दें। विंडो की शेयरिंग में कोई बदलाव नहीं होता।</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>केवल विंडो की आवाज़</translation>
     </message>

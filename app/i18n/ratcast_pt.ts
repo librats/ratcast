@@ -1203,6 +1203,14 @@
         <translation>60 é fluido, para jogos e filmes; 30 é metade do trabalho para o computador e basta para documentos e código. Vale a partir do próximo compartilhamento.</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>Compartilhar uma tela sem a borda amarela (DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>Vale a partir do próximo compartilhamento de uma tela inteira. Tudo o que está na tela escolhida fica visível, inclusive as notificações. Os espectadores não verão o ponteiro. Desative se a captura falhar. O compartilhamento de janelas não muda.</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>Só o som da janela</translation>
     </message>

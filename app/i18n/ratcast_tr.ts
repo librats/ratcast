@@ -1203,6 +1203,14 @@
         <translation>60 akıcıdır, oyunlar ve filmler için; 30 bilgisayarın işini yarıya indirir ve belgeler ile kod için yeterlidir. Bir sonraki paylaşımda geçerli olur.</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>Ekranı sarı çerçeve olmadan paylaş (DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>Bir sonraki tam ekran paylaşımında geçerli olur. Bildirimler dahil, seçilen ekrandaki her şey görünür. İzleyiciler imleci görmez. Yakalama başarısız olursa bunu kapatın. Pencere paylaşımı değişmez.</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>Yalnızca pencerenin sesi</translation>
     </message>

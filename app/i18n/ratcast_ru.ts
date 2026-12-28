@@ -1203,6 +1203,14 @@
         <translation>60 — плавно, для игр и фильмов. 30 — вдвое меньше работы для компьютера, и этого хватает для документов и кода. Применяется со следующего показа.</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>Показывать экран без жёлтой рамки (DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>Применяется со следующего показа всего экрана. Видно всё, что есть на выбранном экране, включая уведомления. Зрители не увидят курсор. Выключите, если захват не работает. Показ окон не меняется.</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>Только звук окна</translation>
     </message>

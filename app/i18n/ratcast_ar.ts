@@ -1203,6 +1203,14 @@
         <translation>60 سلس، للألعاب والأفلام؛ و30 نصف العمل على الحاسوب، ويكفي للمستندات والشيفرة. يسري من المشاركة التالية.</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>مشاركة شاشة دون الإطار الأصفر (DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>يسري من المشاركة التالية لشاشة كاملة. يظهر كل ما على الشاشة المختارة، بما في ذلك الإشعارات. لن يرى المشاهدون المؤشر. أوقف هذا الخيار إذا فشل الالتقاط. لا تتغير مشاركة النوافذ.</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>صوت النافذة فقط</translation>
     </message>

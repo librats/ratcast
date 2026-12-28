@@ -1203,6 +1203,14 @@
         <translation>60은 부드러워서 게임과 영화에 알맞고, 30은 컴퓨터 부담이 절반이며 문서와 코드에는 충분합니다. 다음 공유부터 적용됩니다.</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>노란색 테두리 없이 화면 공유(DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>다음 전체 화면 공유부터 적용됩니다. 알림을 포함해 선택한 화면의 모든 것이 보입니다. 시청자에게는 포인터가 보이지 않습니다. 캡처에 실패하면 이 옵션을 끄세요. 창 공유는 달라지지 않습니다.</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>창의 소리만</translation>
     </message>

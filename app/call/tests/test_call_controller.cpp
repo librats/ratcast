@@ -745,6 +745,7 @@ TEST_F(CallControllerTest, AWindowIsSharedWithItsSoundAloneWhereAsked) {
         return std::make_unique<QSettings>(file, QSettings::IniFormat);
     };
     ann.window_sound = true;
+    ann.borderless_screen = true;
     auto asked = std::make_shared<std::vector<ScreenShareConfig>>();
     auto told_apart = std::make_shared<std::atomic<bool>>(true);
     ann.open_share = [asked, told_apart, open = ann.open_share](const ScreenShareConfig& config,
@@ -810,6 +811,32 @@ TEST_F(CallControllerTest, AWindowIsSharedWithItsSoundAloneWhereAsked) {
     config = share(true, true);
     EXPECT_TRUE(config.sound);
     EXPECT_FALSE(config.only_window_sound);
+}
+
+TEST_F(CallControllerTest, ABorderlessScreenKeptIsOfNoEffectWhereThereIsNoBorder) {
+    // Set on Windows 10, say, before it became Windows 11.
+    CallController::Environment ann = environment();
+    QTemporaryDir kept;
+    ASSERT_TRUE(kept.isValid());
+    ann.settings = [file = kept.filePath("ratcast.conf")] {
+        return std::make_unique<QSettings>(file, QSettings::IniFormat);
+    };
+    ann.settings()->setValue("share/borderlessScreen", true);
+    auto asked = std::make_shared<std::vector<ScreenShareConfig>>();
+    ann.open_share = [asked, open = ann.open_share](const ScreenShareConfig& config,
+                                                    std::stop_token cancel) {
+        asked->push_back(config);
+        return open(config, std::move(cancel));
+    };
+    ann_.setEnvironment(ann);
+    EXPECT_TRUE(ann_.borderlessScreen());
+    EXPECT_FALSE(ann_.borderlessScreenAvailable());
+
+    make_room();
+    ann_.share(false, false);
+    ASSERT_TRUE(wait_for([&] { return ann_.sharing(); })) << ann_.notice().toStdString();
+    ASSERT_EQ(asked->size(), 1u);
+    EXPECT_FALSE(asked->back().desktop_duplication);
 }
 
 TEST_F(CallControllerTest, ASwitchCalledOffLeavesTheShareAsItWas) {
@@ -1374,6 +1401,7 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     ann.settings = [settings_file] {
         return std::make_unique<QSettings>(settings_file, QSettings::IniFormat);
     };
+    ann.borderless_screen = true;
     auto asked = std::make_shared<std::vector<ScreenShareConfig>>();
     ann.open_share = [asked, open = ann.open_share](const ScreenShareConfig& config,
                                                     std::stop_token cancel) {
@@ -1381,6 +1409,7 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
         return open(config, std::move(cancel));
     };
     ann_.setEnvironment(ann);
+    EXPECT_TRUE(ann_.borderlessScreenAvailable());
     EXPECT_EQ(ann_.shareSize(), "auto") << "as the path and the computer carry, at first";
     EXPECT_EQ(ann_.shareFrameRate(), 60);
     EXPECT_FALSE(ann_.borderlessScreen());
@@ -1424,11 +1453,7 @@ TEST_F(CallControllerTest, AShareIsSentAsSetAndThatIsKept) {
     ASSERT_TRUE(wait_for([&] { return ann_.sharing(); })) << ann_.notice().toStdString();
     ASSERT_EQ(asked->size(), 2u);
     EXPECT_EQ(asked->back().max_lines, 720u);
-#ifdef Q_OS_WIN
     EXPECT_TRUE(asked->back().desktop_duplication);
-#else
-    EXPECT_FALSE(asked->back().desktop_duplication);
-#endif
     EXPECT_FALSE(asked->back().adapt_size);
     EXPECT_EQ(asked->back().video.frame_rate_num, 30u) << "the frame rate with the next share";
     EXPECT_EQ(asked->back().layers, 1u) << "one stream for all";

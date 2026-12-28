@@ -1203,6 +1203,14 @@
         <translation>60 帧流畅，适合游戏和电影；30 帧让电脑的工作量减半，用于文档和代码已经足够。从下一次共享开始生效。</translation>
     </message>
     <message>
+        <source>Share a screen without the yellow border (DXGI)</source>
+        <translation>共享屏幕时不显示黄色边框 (DXGI)</translation>
+    </message>
+    <message>
+        <source>Applies to the next full screen share. Everything on the selected monitor is visible, including notifications. Viewers will not see the pointer. Turn this off if capture fails. Window sharing is unchanged.</source>
+        <translation>从下一次共享整个屏幕开始生效。所选屏幕上的所有内容都可见，包括通知。观看者看不到鼠标指针。如果捕获失败，请关闭此选项。窗口共享不受影响。</translation>
+    </message>
+    <message>
         <source>Only the window&apos;s sound</source>
         <translation>仅窗口的声音</translation>
     </message>

@@ -591,12 +591,6 @@ private:
         std::make_shared<std::atomic<uint32_t>>(0);
 };
 
-/// Whether a capture goes without the yellow border (Windows 11).
-bool borderless() {
-    return winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
-        L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired");
-}
-
 /// A preview of `subject`, a screen or a window (`window`, then): one picture
 /// where a border would stand around it for as long as it goes.
 template <typename Handle>
@@ -648,6 +642,17 @@ bool supported() {
     } catch (const winrt::hresult_error&) {
         return false;
     }
+}
+
+bool borderless() {
+    return win::in_multithreaded_apartment([] {
+        try {
+            return winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+                L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired");
+        } catch (const winrt::hresult_error&) {
+            return false;
+        }
+    });
 }
 
 std::string restore_token(HMONITOR monitor) {
