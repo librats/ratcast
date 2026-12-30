@@ -294,6 +294,37 @@ TEST(DesktopDuplication, PicturesStayOnTheGpuAsNv12) {
     EXPECT_NE(d3d11::picture_of(*seen), nullptr);
 }
 
+// An encoder reads the pictures on their own device, whose lock each of its
+// calls takes: the capture's wait for the screen's next change, which holds the
+// lock of the device it is on, is not to be on that one.
+TEST(DesktopDuplication, WaitingForAChangeKeepsNoEncoderWaiting) {
+    const PhysicalPixels physical;
+    const Primary screen = primary();
+    Newest newest;
+    auto capture = open(screen, PixelFormat::NV12, true);
+    if (!capture && capture.error() == Errc::Unavailable) GTEST_SKIP() << "no duplication here";
+    ASSERT_TRUE(capture);
+    Patch patch({screen.bounds.left + 10, screen.bounds.top + 10, screen.bounds.left + 90,
+                 screen.bounds.top + 90},
+                RGB(255, 0, 255));
+    ASSERT_TRUE((*capture)->start(newest.sink(), {}));
+    const auto seen = newest.wait([](const VideoFrame&) { return true; });
+    ASSERT_TRUE(seen);
+    const d3d11::Picture* picture = d3d11::picture_of(*seen);
+    if (!picture) GTEST_SKIP() << "the GPU cannot convert here (WARP)";
+
+    std::chrono::steady_clock::duration waited{};
+    const auto until = std::chrono::steady_clock::now() + 500ms;
+    while (std::chrono::steady_clock::now() < until) {
+        const auto asked = std::chrono::steady_clock::now();
+        { const d3d11::Lock lock(picture->d3d11()); }
+        waited += std::chrono::steady_clock::now() - asked;
+        std::this_thread::sleep_for(1ms);
+    }
+    (*capture)->stop();
+    EXPECT_LT(waited, 100ms) << "the pictures' device was held while the capture waited";
+}
+
 TEST(DesktopDuplication, ANewShareOpensTheChosenMonitorWithoutARestoreToken) {
     const PhysicalPixels physical;
     const Primary screen = primary();

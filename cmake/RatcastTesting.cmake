@@ -34,7 +34,7 @@ if(ANDROID)
     list(JOIN android_libs "|" android_libs)
     set(CMAKE_CROSSCOMPILING_EMULATOR
         "${CMAKE_COMMAND}" "-DADB=${RATCAST_ADB}" "-DSTRIP=${CMAKE_STRIP}"
-        "-DLIBS=${android_libs}" -P "${PROJECT_SOURCE_DIR}/cmake/android-run.cmake" --)
+        "-DLIBS=${android_libs}" -P "${CMAKE_CURRENT_LIST_DIR}/android-run.cmake" --)
 endif()
 
 # ratcast_add_test(<name> SOURCES <files...> LIBS <targets...> [OWN_MAIN]
@@ -46,7 +46,8 @@ endif()
 # never beside each other, whichever executable they are in.
 function(ratcast_add_test name)
     cmake_parse_arguments(ARG "OWN_MAIN" "EXCLUSIVE" "SOURCES;LIBS" ${ARGN})
-    add_executable(${name} ${ARG_SOURCES} "${PROJECT_SOURCE_DIR}/cmake/test_log.cpp")
+    add_executable(${name} ${ARG_SOURCES}
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/test_log.cpp")
     target_link_libraries(${name} PRIVATE ratcast::ratcast)  # test_log.cpp's
     if(ARG_OWN_MAIN)
         target_link_libraries(${name} PRIVATE ${ARG_LIBS} GTest::gtest)

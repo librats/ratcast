@@ -36,6 +36,9 @@ constexpr auto kRetry = 250ms;
 /// before the capture ends, as Windows.Graphics.Capture's does when its screen
 /// goes.
 constexpr auto kGone = 5s;
+/// How long either device may be kept waiting for the texture they share, which
+/// one thread hands from the one to the other: only a GPU that went takes any.
+constexpr DWORD kSharedMs = 1000;
 
 std::wstring wide(std::string_view text) {
     if (text.empty()) return {};
@@ -94,6 +97,69 @@ int64_t hundreds_of_ns(int64_t ticks) {
            ticks % frequency.QuadPart * 10'000'000 / frequency.QuadPart;
 }
 
+/// The screen's last change, in a texture two devices share: put there by the
+/// one that duplicates, read by the one the pictures are for.
+class SharedChange {
+public:
+    /// `from`, a texture of `capture`'s, copied in, for `reader` to read.
+    HRESULT put(const d3d11::Device& capture, const d3d11::Device& reader, ID3D11Texture2D& from) {
+        D3D11_TEXTURE2D_DESC desc;
+        from.GetDesc(&desc);
+        D3D11_TEXTURE2D_DESC now{};
+        if (written_) written_->GetDesc(&now);
+        if (now.Width != desc.Width || now.Height != desc.Height || now.Format != desc.Format) {
+            if (const HRESULT made = make(capture, reader, desc); FAILED(made)) {
+                *this = {};
+                return made;
+            }
+        }
+        if (const HRESULT ours = acquire(*written_key_.Get()); FAILED(ours)) return ours;
+        capture.context()->CopyResource(written_.Get(), &from);
+        return written_key_->ReleaseSync(0);
+    }
+
+    /// `use` called with the change, a texture of the reader's, while it is the
+    /// reader's to read.
+    template <typename Use>
+    HRESULT read(Use&& use) {
+        if (const HRESULT ours = acquire(*read_key_.Get()); FAILED(ours)) return ours;
+        use(*read_.Get());
+        return read_key_->ReleaseSync(0);
+    }
+
+private:
+    HRESULT make(const d3d11::Device& capture, const d3d11::Device& reader,
+                 D3D11_TEXTURE2D_DESC desc) {
+        *this = {};
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        desc.CPUAccessFlags = 0;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+        ComPtr<IDXGIResource> resource;
+        HANDLE shared = nullptr;  // the texture's, gone with it: not closed
+        HRESULT result = capture.get()->CreateTexture2D(&desc, nullptr, &written_);
+        if (SUCCEEDED(result)) result = written_.As(&written_key_);
+        if (SUCCEEDED(result)) result = written_.As(&resource);
+        if (SUCCEEDED(result)) result = resource->GetSharedHandle(&shared);
+        if (SUCCEEDED(result))
+            result = reader.get()->OpenSharedResource(shared, IID_PPV_ARGS(&read_));
+        if (SUCCEEDED(result)) result = read_.As(&read_key_);
+        return result;
+    }
+
+    /// A wait that ran out, or a device that went holding it, is a failure
+    /// too: AcquireSync() says so in codes that count as success.
+    static HRESULT acquire(IDXGIKeyedMutex& key) {
+        const HRESULT result = key.AcquireSync(0, kSharedMs);
+        return result == S_OK || FAILED(result) ? result : DXGI_ERROR_DEVICE_HUNG;
+    }
+
+    ComPtr<ID3D11Texture2D> written_;
+    ComPtr<IDXGIKeyedMutex> written_key_;
+    ComPtr<ID3D11Texture2D> read_;
+    ComPtr<IDXGIKeyedMutex> read_key_;
+};
+
 class Duplication final : public ScreenCapture {
 public:
     Duplication(std::wstring device_name, std::string token, const ScreenCaptureOptions& options,
@@ -126,23 +192,28 @@ public:
     void limit_size(uint32_t lines) override { lines_.store(lines, std::memory_order_relaxed); }
 
 private:
-    /// What a run holds: the device of the output's adapter and the
-    /// duplication on it.
+    /// What a run holds: the duplication, on a device of its own of the
+    /// output's adapter, and the device the pictures are made on. Two, as
+    /// AcquireNextFrame() holds its device's lock for as long as it waits:
+    /// an encoder reading the pictures where they are would wait as long for
+    /// each call of its own.
     struct Session {
         std::optional<Output> output;
         LUID adapter{};
+        std::shared_ptr<d3d11::Device> capture;
         std::optional<d3d11::TextureReader> reader;
         ComPtr<IDXGIOutputDuplication> duplication;
         DXGI_OUTDUPL_DESC desc{};
-        ComPtr<ID3D11Texture2D> held;  ///< a change the frame rate held back
-        Timestamp held_at{};
+        SharedChange change;   ///< the last change
+        bool pending = false;  ///< it is not sent yet
+        Timestamp changed_at{};
     };
 
-    /// The screen duplicated afresh, on its adapter's device (made again if
+    /// The screen duplicated afresh, on its adapter's devices (made again if
     /// the screen moved to another adapter).
     HRESULT open(Session& session) {
         session.duplication.Reset();
-        session.held.Reset();
+        session.pending = false;
         session.output = find_output(device_name_);
         if (!session.output) return DXGI_ERROR_NOT_FOUND;
         DXGI_ADAPTER_DESC1 adapter{};
@@ -152,15 +223,20 @@ private:
                           adapter.AdapterLuid.HighPart == session.adapter.HighPart;
         if (!same) {
             session.reader.reset();
+            session.change = {};
+            Result<std::shared_ptr<d3d11::Device>> capture =
+                d3d11::Device::create(session.output->adapter.Get());
+            if (!capture) return E_FAIL;
             Result<std::shared_ptr<d3d11::Device>> device =
                 d3d11::Device::create(session.output->adapter.Get());
             if (!device) return E_FAIL;
+            session.capture = std::move(*capture);
             session.reader.emplace(std::move(*device), options_.format, options_.color_space,
                                    options_.gpu);
             session.adapter = adapter.AdapterLuid;
         }
-        const HRESULT result = duplicate(*session.output->output.Get(),
-                                         *session.reader->device()->get(), session.duplication);
+        const HRESULT result =
+            duplicate(*session.output->output.Get(), *session.capture->get(), session.duplication);
         if (SUCCEEDED(result)) session.duplication->GetDesc(&session.desc);
         return result;
     }
@@ -206,8 +282,8 @@ private:
             DXGI_OUTDUPL_FRAME_INFO info{};
             ComPtr<IDXGIResource> resource;
             // While a change is held back, only until its time may come.
-            const HRESULT acquired =
-                session.duplication->AcquireNextFrame(session.held ? 4 : kWaitMs, &info, &resource);
+            const HRESULT acquired = session.duplication->AcquireNextFrame(
+                session.pending ? 4 : kWaitMs, &info, &resource);
             if (acquired != DXGI_ERROR_WAIT_TIMEOUT) {
                 if (FAILED(acquired)) {
                     // The desktop switched, the mode changed, a full-screen
@@ -216,69 +292,57 @@ private:
                     session.duplication.Reset();
                     continue;
                 }
+                HRESULT kept = S_OK;
                 if (info.LastPresentTime.QuadPart != 0) {  // else the pointer alone moved
                     ComPtr<ID3D11Texture2D> texture;
-                    resource.As(&texture);
-                    const Timestamp captured =
+                    kept = resource.As(&texture);
+                    if (SUCCEEDED(kept))
+                        kept = session.change.put(*session.capture, *session.reader->device(),
+                                                  *texture.Get());
+                    session.pending = SUCCEEDED(kept);
+                    session.changed_at =
                         std::min(win::at_qpc(hundreds_of_ns(info.LastPresentTime.QuadPart), clock_),
                                  clock_.now());
-                    if (texture && pacer.admit(clock_.now())) {
-                        session.held.Reset();
-                        give(session, *texture.Get(), captured, sink);
-                    } else if (texture) {
-                        hold(session, *texture.Get(), captured);
-                    }
                 }
-                if (session.duplication) session.duplication->ReleaseFrame();
+                // Given back at once: what changes meanwhile is told of as one.
+                session.duplication->ReleaseFrame();
+                if (FAILED(kept)) {
+                    LOG_WARN("engine", "screen duplication: a change not kept: 0x"
+                                           << std::hex << unsigned(kept));
+                    let_go(session);
+                    std::this_thread::sleep_for(kRetry);
+                    continue;
+                }
             }
-            // A change held back goes when its time comes, whatever woke the
-            // loop: not only a wait that timed out, which a pointer moving
-            // all the while on a fast screen (a frame of its own each
-            // refresh, at 240 Hz and up quicker than the wait) never lets
-            // happen.
-            if (session.held && session.reader && pacer.admit(clock_.now())) {
-                give(session, *session.held.Get(), session.held_at, sink);
-                session.held.Reset();
+            // A change goes when the frame rate lets it, at once or held back
+            // until its time comes, whatever woke the loop: not only a wait
+            // that timed out, which a pointer moving all the while on a fast
+            // screen (a frame of its own each refresh, at 240 Hz and up
+            // quicker than the wait) never lets happen.
+            if (session.pending && pacer.admit(clock_.now())) {
+                session.pending = false;
+                if (!give(session, sink)) let_go(session);
             }
         }
     }
 
-    /// The screen as it is in `texture`, to the sink.
-    void give(Session& session, ID3D11Texture2D& texture, Timestamp captured, const Sink& sink) {
-        Result<std::optional<VideoFrame>> picture =
-            session.reader->read(texture, session.desc.ModeDesc.Width, session.desc.ModeDesc.Height,
-                                 captured, lines_.load(std::memory_order_relaxed));
-        if (!picture) {
-            session.duplication.Reset();  // the GPU went: everything made again
-            session.reader.reset();
-            return;
-        }
+    /// The GPU went: everything made again.
+    static void let_go(Session& session) {
+        session.duplication.Reset();
+        session.reader.reset();
+    }
+
+    /// The last change, to the sink; false when the GPU went.
+    bool give(Session& session, const Sink& sink) {
+        Result<std::optional<VideoFrame>> picture = std::optional<VideoFrame>{};
+        const HRESULT read = session.change.read([&](ID3D11Texture2D& texture) {
+            picture = session.reader->read(texture, session.desc.ModeDesc.Width,
+                                           session.desc.ModeDesc.Height, session.changed_at,
+                                           lines_.load(std::memory_order_relaxed));
+        });
+        if (FAILED(read) || !picture) return false;
         if (*picture) sink(std::move(**picture));
-    }
-
-    /// A change kept to send when the frame rate lets it: the duplication's
-    /// texture is the system's only until the frame is released.
-    void hold(Session& session, ID3D11Texture2D& texture, Timestamp captured) {
-        D3D11_TEXTURE2D_DESC desc;
-        texture.GetDesc(&desc);
-        D3D11_TEXTURE2D_DESC held_desc{};
-        if (session.held) session.held->GetDesc(&held_desc);
-        if (!session.held || held_desc.Width != desc.Width || held_desc.Height != desc.Height ||
-            held_desc.Format != desc.Format) {
-            D3D11_TEXTURE2D_DESC copy = desc;
-            copy.Usage = D3D11_USAGE_DEFAULT;
-            copy.BindFlags = 0;
-            copy.CPUAccessFlags = 0;
-            copy.MiscFlags = 0;
-            session.held.Reset();
-            if (FAILED(session.reader->device()->get()->CreateTexture2D(&copy, nullptr,
-                                                                        &session.held))) {
-                return;
-            }
-        }
-        const d3d11::Lock lock(*session.reader->device());
-        session.reader->device()->context()->CopyResource(session.held.Get(), &texture);
-        session.held_at = captured;
+        return true;
     }
 
     const std::wstring device_name_;

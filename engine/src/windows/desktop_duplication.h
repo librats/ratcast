@@ -16,7 +16,9 @@
  * the capture, its EndHandler told success, as Windows.Graphics.Capture's.
  *
  * Each picture goes through d3d11::TextureReader as Windows.Graphics.Capture's
- * do. A change the frame rate lets through only later is not lost: the last
+ * do, on a device apart from the one that duplicates: a wait for the screen's
+ * next change holds its device's lock, which the pictures' encoder needs. A
+ * change the frame rate lets through only later is not lost: the last
  * one held back is sent when its time comes. The pointer is never drawn in
  * (the system hands it out apart: cursor_source.h). A rotated display comes
  * as the system lays it out, unrotated.
