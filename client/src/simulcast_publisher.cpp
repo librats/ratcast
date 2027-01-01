@@ -304,6 +304,7 @@ Result<void> SimulcastPublisher::start(VideoSource& source, EndHandler ended) {
         for (auto& layer : layers) {
             if (layer) layer->publisher.stop();
         }
+        layers.clear();  // their branches leave the hub: before it goes
         hub_.reset();
         return started;
     }

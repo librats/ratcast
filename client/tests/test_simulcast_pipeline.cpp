@@ -78,6 +78,14 @@ private:
     Sink sink_;
 };
 
+/// A screen that cannot be shown: its leave taken back, as it may be before
+/// the share starts.
+class FailingSource final : public VideoSource {
+public:
+    Result<void> start(Sink, EndHandler) override { return fail(Errc::Unavailable); }
+    void stop() override {}
+};
+
 /// A viewer: what it is offered, and a player that goes where it is told.
 struct Viewer {
     PeerId id;
@@ -267,6 +275,21 @@ TEST_F(SimulcastPipelineTest, AViewerAloneGetsOneLayerOfWhatItTakes) {
     EXPECT_EQ(layers[0].stream, 1u);
     EXPECT_EQ(layers[0].plan, (LayerPlan{Codec::AV1, 720}));
     EXPECT_EQ(small_.player->stream(), 1u);
+}
+
+TEST_F(SimulcastPipelineTest, ASourceThatDoesNotStartFailsTheShareWhichMayStartAgain) {
+    FailingSource failing;
+    const Result<void> started = publisher_.load()->start(failing);
+    ASSERT_FALSE(started);
+    EXPECT_EQ(started.error(), Errc::Unavailable);
+    EXPECT_TRUE(publisher_.load()->stats().empty()) << "a layer left of it";
+
+    // Nothing left of the share that failed: another starts in its place.
+    ASSERT_TRUE(small_.session->set_presence(kSmallScreen));
+    ASSERT_TRUE(publisher_.load()->start(source_));
+    source_.show(shown_++);
+    ASSERT_TRUE(small_.play());
+    EXPECT_TRUE(showing_until([&] { return small_.shown() > 0; }));
 }
 
 TEST_F(SimulcastPipelineTest, EachViewerPlaysTheLayerItTakes) {
