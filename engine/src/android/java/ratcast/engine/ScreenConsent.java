@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 
 /**
  * An activity of nothing but the system's dialog that asks whether the
@@ -34,7 +36,19 @@ public final class ScreenConsent extends Activity {
         if (request != REQUEST) return;
         if (share != null) share.answered(result, data);
         share = null;
-        finish();
+        // Finished by a message of its own, never in here: Android 16 and 17
+        // crash the process otherwise, now and then. The system brings a
+        // projection's answer at once even to an activity that is started
+        // but not resumed (as when the phone is just unlocked), in one
+        // transaction with a StartActivityItem meant to put it back as it
+        // was: the answer is to resume it, the start to take it from there
+        // through a stop to started again. An activity finished in
+        // onActivityResult() is not resumed, so it is still started when the
+        // start comes, and ActivityThread.handleStartActivity() throws
+        // "Can't start activity that is not stopped" before it looks whether
+        // the activity is finished. The transaction is one message of this
+        // thread's, so what is posted here runs once it is over.
+        new Handler(Looper.getMainLooper()).post(this::finish);
     }
 
     /** Asking given up: the dialog closed, nothing answered. */
