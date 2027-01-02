@@ -65,6 +65,15 @@ machine that sleeps, up to ten milliseconds.
 
     bench/netem.py --netsim --feed --transport ratcast loss-2
 
+With --live the tone is given and stamped as a microphone's sound is, its
+blocks never quite a block apart (ratcast-send --audio live-tone): what a tone
+in exact time hides. With --check the voice is held to the limits its scenario
+has (Scenario.voice), the scenarios without any left out, and the script ends
+with 1 if a median is past one of them: a regression told by itself. The
+pictures may be small, they are not what is checked.
+
+    bench/netem.py --netsim --check --size 320x240 --fps 15 --bitrate 300
+
 Prints a Markdown table (medians over the repeats); the tools' own output for
 every run is kept in --out.
 """
@@ -72,6 +81,7 @@ every run is kept in --out.
 import argparse
 import json
 import os
+import random
 import re
 import signal
 import statistics
@@ -99,6 +109,18 @@ ROOM_ADDRESS = "10.77.1.{}"
 
 
 @dataclass
+class Voice:
+    """What a voice may come to on a path, in a run of 20 s: some way above what
+    it does, for a busy machine; far below what it did with what each path was
+    made to show."""
+    lost: float  # % of its frames not there in time, FEC not counted
+    made_up: float  # % of the sound that nothing brought back
+    breaks: int  # of 100 ms or more
+    latency: float  # p50, capture to speaker, ms
+    fec: bool = False  # frames are lost one by one: FEC is to bring some back
+
+
+@dataclass
 class Scenario:
     name: str
     path: str  # what it stands for, for the table
@@ -106,6 +128,7 @@ class Scenario:
     backward: str = ""  # netem options, viewer -> sender
     # (seconds after the viewer starts, new forward options): a path that changes
     changes: tuple = ()
+    voice: Voice | None = None  # --check's limits
 
 
 def queue_limit(rate_mbit, delay_ms, buffer_ms=100):
@@ -139,10 +162,35 @@ def spikes(delay_ms, extra_ms, length_ms, every_s, first_s=4, until_s=300):
 SPIKES_PATH, SPIKES = spikes(25, 150, 150, 6)
 
 
+def wandering(least_ms, most_ms, step_ms, options, every_s=1, until_s=300):
+    """A path whose delay never settles, as a phone's does between cells with
+    others' traffic ahead of its own: every `every_s` it moves by up to
+    `step_ms` either way, within its bounds, its packets in order (rate). The
+    same way every run."""
+    chance = random.Random(13)
+    path = lambda delay: f"delay {delay:.0f}ms 10ms distribution normal rate 1gbit {options}"
+    delay = least_ms
+    changes = []
+    for i in range(1, int(until_s / every_s)):
+        delay = min(max(delay + chance.uniform(-step_ms, step_ms), least_ms), most_ms)
+        changes.append((i * every_s, path(delay)))
+    return path(least_ms), tuple(changes)
+
+
+JUNGLE_PATH, JUNGLE = wandering(50, 650, 200, "loss gemodel 1% 50%")
+
+
+def gaps(path, length_s, every_s, first_s=5, until_s=300):
+    """A path that carries nothing for `length_s`, every `every_s`: a phone or
+    a laptop changing its access point."""
+    return tuple(change for at in range(first_s, until_s, every_s)
+                 for change in ((at, f"{path} loss 100%"), (at + length_s, path)))
+
+
 # Delays are one way: a scenario's round trip is twice its delay. Loss is on the
 # media's direction only unless the scenario says otherwise.
 SCENARIOS = [
-    Scenario("local", "veth, no shaping"),
+    Scenario("local", "veth, no shaping", voice=Voice(1, 1, 1, 110)),
     Scenario("rtt-20", "20 ms RTT", "delay 10ms", "delay 10ms"),
     Scenario("rtt-50", "50 ms RTT", "delay 25ms", "delay 25ms"),
     Scenario("rtt-100", "100 ms RTT", "delay 50ms", "delay 50ms"),
@@ -173,6 +221,24 @@ SCENARIOS = [
     # late all at once. Worth a --duration of 60 or more: a spike in 6 s.
     Scenario("spikes", "50 ms RTT, held 150 ms for 150 ms every 6 s", SPIKES_PATH,
              "delay 25ms", changes=SPIKES),
+    # Calls across an ocean, and what each of them brought to light. On a path
+    # this long nothing lost can be sent again in time: copies and FEC are all.
+    Scenario("brazil", "224 ms RTT, ±5 ms jitter, 2% loss",
+             "delay 112ms 5ms distribution normal rate 1gbit loss 2%", "delay 112ms",
+             voice=Voice(3, 2, 1, 260, fec=True)),
+    Scenario("brazil-5", "224 ms RTT, ±5 ms jitter, 5% loss",
+             "delay 112ms 5ms distribution normal rate 1gbit loss 5%", "delay 112ms",
+             voice=Voice(3, 2, 1, 260, fec=True)),
+    # The way alone longer than a frame's lifetime.
+    Scenario("far", "600 ms RTT", "delay 300ms", "delay 300ms",
+             voice=Voice(2, 2, 1, 450)),
+    # Another network, or a queue that filled and stays so.
+    Scenario("longer", "100 ms RTT, 350 ms from 8 s on", "delay 50ms", "delay 50ms",
+             changes=((8, "delay 300ms"),), voice=Voice(12, 15, 6, 500)),
+    Scenario("jungle", "delay wandering 50 to 650 ms, bursts of loss (~2%)", JUNGLE_PATH,
+             "delay 50ms", changes=JUNGLE, voice=Voice(20, 20, 12, 450)),
+    Scenario("wifi-gap", "50 ms RTT, nothing for 1.5 s every 10 s", "delay 25ms", "delay 25ms",
+             changes=gaps("delay 25ms", 1.5, 10), voice=Voice(21, 22, 5, 200)),
 ]
 
 
@@ -396,7 +462,7 @@ def run_once(scenario, args, log_dir, index):
                 [str(tool(args.bin, "ratcast-send")), "--source", "pattern", "--size", args.size,
                  "--bitrate", str(args.bitrate), "--fps", str(args.fps), "--latency",
                  str(args.latency), "--codec", args.codec, "--port", str(PORT),
-                 *(["--audio", "tone"] if args.audio else []),
+                 *(["--audio", "live-tone" if args.live else "tone"] if args.audio else []),
                  *(["--keyframe-every", str(args.keyframe_every)] if args.keyframe_every else []),
                  *args.send_args],
                 stdout=send_log, stderr=subprocess.STDOUT, text=True, **INTERRUPTIBLE)
@@ -709,7 +775,8 @@ def table(results, args):
         f"{args.size} at {args.fps} fps, {args.codec}, {args.bitrate} kbit/s at most, frame "
         f"lifetime {args.latency} ms"
         + (f", a keyframe every {args.keyframe_every} s" if args.keyframe_every else "")
-        + (", with sound (a tone, Opus voice)" if args.audio else "")
+        + (f", with sound (a {'microphone' if args.live else 'tone'}, Opus voice)"
+           if args.audio else "")
         + (f", sender {' '.join(args.send_args)}" if args.send_args else "")
         + (f", viewer {' '.join(args.recv_args)}" if args.recv_args else "")
         + (", the path through ratcast-netsim" if args.netsim else "")
@@ -765,6 +832,49 @@ def table(results, args):
     return "\n".join(rows)
 
 
+def tells_fec(log_dir, scenario):
+    """Whether the viewer could tell sound FEC brought back from sound made up:
+    libopus can from 1.5 on, and before it all counts as made up."""
+    version = re.search(r"libopus (\d+)\.(\d+)",
+                        Path(log_dir / f"{scenario.name}.0.recv.log").read_text())
+    return version is not None and tuple(map(int, version.groups())) >= (1, 5)
+
+
+def check_voice(results, log_dir):
+    """What is past the limits, in words; nothing: all is within them."""
+    def share(recv, part, rest):
+        whole = recv.get(part, 0) + rest
+        return 100 * recv.get(part, 0) / whole if whole else 100.0
+
+    past = []
+    for scenario, runs in results:
+        heard = [recv for _, recv in runs if recv and recv.get("audio_frames")]
+        if len(heard) * 2 <= len(runs):
+            past.append(f"{scenario.name}: no voice came")
+            continue
+        limits = scenario.voice
+        measured = [
+            ("lost, %", limits.lost,
+             [share(r, "audio_lost", r["audio_frames"]) for r in heard]),
+            ("breaks", limits.breaks, [r.get("audio_breaks", 0) for r in heard]),
+            ("latency p50, ms", limits.latency, [r.get("audio_latency_p50_ms", 0) for r in heard]),
+        ]
+        if tells_fec(log_dir, scenario):
+            measured.append(("made up, %", limits.made_up,
+                             [share(r, "audio_concealed_ms", 20 * r["audio_frames"])
+                              for r in heard]))
+        for what, limit, values in measured:
+            value = statistics.median(values)
+            print(f"{scenario.name}: {what} {value:.1f}, at most {limit:g}", file=sys.stderr)
+            if value > limit:
+                past.append(f"{scenario.name}: {what} {value:.1f}, more than {limit:g}")
+        if (limits.fec and tells_fec(log_dir, scenario)
+                and sum(r.get("audio_lost", 0) for r in heard) >= 5
+                and not any(r.get("audio_recovered_ms") for r in heard)):
+            past.append(f"{scenario.name}: FEC brought back none of the frames lost")
+    return past
+
+
 def feed_table(results, args):
     rows = [
         f"A stamped MPEG-TS probe at {args.bitrate} kbit/s, held {args.latency} ms by each "
@@ -801,7 +911,8 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build" / "netem",
                         help="where the tools' output goes")
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--duration", type=int, default=15, help="seconds a run")
+    parser.add_argument("--duration", type=int,
+                        help="seconds a run (default 15; 20 with --check, as its limits are for)")
     parser.add_argument("--size", default="1920x1080")
     parser.add_argument("--bitrate", type=int, default=8000, help="kbit/s")
     parser.add_argument("--fps", type=int, default=60)
@@ -810,6 +921,11 @@ def main():
     parser.add_argument("--join-after", type=float, default=1.0,
                         help="seconds the sender streams before the viewer joins")
     parser.add_argument("--audio", action="store_true", help="send a tone too, and measure it")
+    parser.add_argument("--live", action="store_true",
+                        help="the tone given and stamped as a microphone's sound (with --audio)")
+    parser.add_argument("--check", action="store_true",
+                        help="hold the voice to its scenarios' limits: 1 if it is past one "
+                             "(--audio --live)")
     parser.add_argument("--keyframe-every", type=int, default=0,
                         help="seconds between keyframes the sender makes unasked (0: none)")
     parser.add_argument("--send-arg", dest="send_args", action="append", default=[],
@@ -843,10 +959,23 @@ def main():
                 print(f"{'':10}   -> from {at} s: {options}")
             if len(s.changes) > 4:
                 print(f"{'':10}   -> ... {len(s.changes) - 4} changes more, the same way")
+            if s.voice:
+                print(f"{'':10}   voice, at most: lost {s.voice.lost:g}%, made up "
+                      f"{s.voice.made_up:g}%, breaks {s.voice.breaks}, p50 {s.voice.latency:g} ms")
         return 0
     unknown = set(args.scenarios) - {s.name for s in SCENARIOS}
     if unknown:
         parser.error(f"no such scenario: {', '.join(sorted(unknown))} (see --list)")
+    if (args.live or args.check) and (args.room or args.feed):
+        parser.error("--live and --check are for a voice from ratcast-send: no --room, no --feed")
+    if args.check:
+        args.live = True
+        args.duration = args.duration or 20
+        bare = [s.name for s in SCENARIOS if s.name in args.scenarios and not s.voice]
+        if bare:
+            parser.error(f"--check: no limits for {', '.join(bare)} (see --list)")
+    args.audio = args.audio or args.live
+    args.duration = args.duration or 15
     if args.room and not 2 <= args.room <= 8:
         parser.error("--room: 2 to 8 members")
     if args.room and (args.netsim or args.feed):
@@ -901,7 +1030,8 @@ def main():
             make_network()
     log_dir = args.out / time.strftime("%Y%m%d-%H%M%S")
     log_dir.mkdir(parents=True)
-    chosen = [s for s in SCENARIOS if not args.scenarios or s.name in args.scenarios]
+    chosen = [s for s in SCENARIOS if (not args.scenarios or s.name in args.scenarios)
+              and (s.voice or not args.check)]
     if args.room:
         results = []
         for scenario in chosen:
@@ -944,6 +1074,11 @@ def main():
         results.append((scenario, runs))
     print(table(results, args))
     print(f"\nlogs: {log_dir}", file=sys.stderr)
+    if args.check:
+        past = check_voice(results, log_dir)
+        for line in past:
+            print(f"past its limit: {line}", file=sys.stderr)
+        return 1 if past else 0
     return 0
 
 

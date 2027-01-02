@@ -83,6 +83,42 @@ TEST(ToneSourceTest, HandsOutBlocksInRealTimeThatFollowOnFromTheFirst) {
     EXPECT_TRUE(source.start([](AudioFrame) {}, {}));
 }
 
+TEST(ToneSourceTest, StampsItsBlocksAsADevicesWhenAsked) {
+    ManualClock clock(kStart);
+    const ToneDevice device{.late = 3ms, .fast_ppm = 200, .stall = 40ms, .stall_every = 200ms};
+    ToneSource source({.block = 10ms, .device = device}, clock);
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::vector<AudioFrame> blocks;
+    ASSERT_TRUE(source.start(
+        [&](AudioFrame block) {
+            std::lock_guard lock(mutex);
+            blocks.push_back(std::move(block));
+            changed.notify_all();
+        },
+        {}));
+    {
+        std::unique_lock lock(mutex);
+        changed.wait_for(lock, 5s, [&] { return blocks.size() >= 50; });
+    }
+    source.stop();
+
+    ASSERT_GE(blocks.size(), 50u);
+    size_t uneven = 0;
+    Duration most{};
+    for (size_t i = 1; i < 50; ++i) {
+        const Duration off =
+            std::chrono::abs(blocks[i].capture_time() - blocks[i - 1].capture_time() - 10ms);
+        uneven += off > Duration::zero();
+        most = std::max(most, off);
+        // Near its place for all that, and the sound itself goes on unbroken.
+        EXPECT_LE(std::chrono::abs(blocks[i].capture_time() - (kStart + 10ms * int(i))), 12ms);
+        EXPECT_EQ(blocks[i].samples()[0], draw_tone({}, i * 480, 1, kStart).samples()[0]);
+    }
+    EXPECT_GE(uneven, 40u);
+    EXPECT_GE(most, 1ms) << "the stall left no mark";
+}
+
 TEST(VirtualOutputTest, PullsBlocksInRealTimeAndTapsThem) {
     ManualClock clock(kStart);
     struct Pulled {

@@ -49,6 +49,14 @@ to everyone together. "A room (10.5)" below.
 the viewer dials the proxy, which forwards to the sender. How its paths compare with netem's:
 "netsim, against netem" below.
 
+**A voice held to limits** (`bench/netem.py --check`): the scenarios with limits of their own
+(`Scenario.voice`), the sound given and stamped as a microphone's (`--live`), and the script ends
+with 1 where a voice is past one. CI runs four of them. "A voice across an ocean" below.
+
+```bash
+bench/netem.py --netsim --check --size 320x240 --fps 15 --bitrate 300
+```
+
 **Two hosts:** `ratcast-send --source pattern` on one, `ratcast-recv --connect HOST:7700` on the
 other. With the clocks synchronised (chrony / NTP on a LAN is within a millisecond) the viewer
 prints the latency as on one host; otherwise it prints none.
@@ -1939,6 +1947,45 @@ before (the jitter buffer of 1434e0a) → spikes counted in order:
 
 The lossy paths are back where they were, within the series' spread (one build gave `loss-2`
 139 ms and 168 ms at the median in two series of 3), and `spikes` keeps all of its gain.
+
+## A voice across an ocean
+
+Calls between Europe and Brazil went silent or crackled where every table above was clean. What
+hid it: the tone was stamped in exact time, as no microphone's sound is; no path was longer than
+200 ms RTT; losses were only tried at 50 ms RTT, where what is lost can be sent again; and no path
+got longer and stayed so. Hence `brazil`, `brazil-5`, `far`, `longer`, `jungle`, `wifi-gap`, and
+`--live`: the tone through the clock that stamps a device's blocks (`SampleClock`), each noticed up
+to 3 ms late, the device 50 ppm fast, 40 ms of nothing every 10 s.
+
+Windows 11, libopus 1.6.1, `--netsim`, 320x240 at 15 fps, 20 s a run, the runs side by side: the
+least and the most of 3 runs now, and of 2 with the programs from before each fix. *Lost*: frames
+not there in time; *made up*: sound that nothing brought back, not FEC either.
+
+| scenario | | lost, % | made up, % | FEC, ms | breaks | latency p50, ms |
+|---|---|---:|---:|---:|---:|---:|
+| local | now | 0.2 | 0.2 | 0 | 0 | 58–66 |
+| brazil | now | 1.2–1.7 | 0.3–0.4 | 180–260 | 0 | 184–188 |
+| | FEC never used (before c52b28d) | 0.8–1.1 | 0.8–1.2 | **0** | 0 | 180–184 |
+| | the same, the tone in exact time | 0.6–0.7 | 0–0.4 | 60–140 | 0 | 179–184 |
+| brazil-5 | now | 0.6–1.7 | 0.2–0.4 | 100–280 | 0 | 184–194 |
+| | copies in their frame's own packet (librats 8b3d63d) | **4.7** | 0.4–0.5 | 840 | 0 | 180–190 |
+| far | now | 0–0.2 | 0–0.2 | 0 | 0 | 360–376 |
+| | the way counted in the lifetime (before e068b17) | **100** | **100** | 0 | – | – |
+| longer | now | 3.3–3.7 | 4.8–5.4 | 0 | 1–2 | 360–385 |
+| | the old path waited out (the jitter buffer of c52b28d) | **49–50** | **50–51** | 0 | 1 | 111–119 |
+| jungle | now | 9.8–14.5 | 10.6–15.2 | 100–160 | 4–10 | 217–258 |
+| | the jitter buffer of c52b28d | 9.9–12.4 | 10.2–12.5 | 100–140 | 4–6 | 266–267 |
+| wifi-gap | now | 15.4–15.9 | 16.0–16.6 | 0 | 2 | 104–108 |
+| | the jitter buffer of c52b28d | 14.9–15.1 | 15.5–15.8 | 0 | 2 | 104 |
+
+- **The third row is why `--live` is there**: the same jitter buffer, with FEC at work on a tone
+  stamped exactly and never once on a microphone's.
+- `wifi-gap` is 3 s of nothing in 20: 15% is all there is to lose, and the voice is back at once.
+- `jungle` and `wifi-gap` guard against worse, not for any of these fixes: their delay moves by
+  less at a time than the jitter buffer waits. `jungle`'s runs differ by half.
+- The limits are some way above these numbers, for a busy machine, and each of the four
+  regressions is past at least one. That FEC is at work is only asked where libopus tells it from
+  sound made up (1.5 on): not on CI's Ubuntu, where its unit tests stand for it.
 
 ## Android's share paths (13, layers)
 

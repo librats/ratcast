@@ -72,9 +72,11 @@ How:
                        for all
 
 Sound:
-  --audio tone|mic|system|apps   send sound too: a tone (stamped like the pattern),
-                       the microphone, what this computer plays, or what its other
-                       applications play
+  --audio tone|live-tone|mic|system|apps   send sound too: a tone (stamped like the
+                       pattern), the same as a microphone would give it (its blocks
+                       late by up to 3 ms, its clock 50 ppm fast, 40 ms of nothing
+                       every 10 s), the microphone, what this computer plays, or what
+                       its other applications play
   --music              code it as music: stereo, full band, without DTX or FEC
                        (implied by --audio system and apps)
   --audio-bitrate KBPS default 32, or 128 for music
@@ -194,9 +196,9 @@ std::optional<Options> parse(int argc, char** argv) {
         std::cerr << "ratcast-send: --input is a feed instead of a source and sound\n";
         return std::nullopt;
     }
-    if (!o.audio.empty() && o.audio != "tone" && o.audio != "mic" && o.audio != "system" &&
-        o.audio != "apps") {
-        std::cerr << "ratcast-send: --audio wants tone, mic, system or apps\n";
+    if (!o.audio.empty() && o.audio != "tone" && o.audio != "live-tone" && o.audio != "mic" &&
+        o.audio != "system" && o.audio != "apps") {
+        std::cerr << "ratcast-send: --audio wants tone, live-tone, mic, system or apps\n";
         return std::nullopt;
     }
     if (o.source == "file" && o.file.empty()) {
@@ -266,11 +268,12 @@ std::unique_ptr<VideoSource> open_source(Options& o) {
 }
 
 std::unique_ptr<AudioSource> open_audio(const Options& o) {
-    if (o.audio == "tone") {
+    if (o.audio == "tone" || o.audio == "live-tone") {
         // Stamped with the time of day, as the pattern is. Loud enough for
         // Opus to take it for speech, and code FEC for it.
-        return std::make_unique<ToneSource>(
-            ToneConfig{.format = o.audio_encoder.format, .level = 0.5f}, WallClock::instance());
+        ToneConfig tone{.format = o.audio_encoder.format, .level = 0.5f};
+        if (o.audio == "live-tone") tone.device = ToneDevice{};
+        return std::make_unique<ToneSource>(tone, WallClock::instance());
     }
     AudioCaptureOptions options{.format = o.audio_encoder.format};
     if (o.audio == "system") options.source = AudioCaptureSource::SystemSound;
