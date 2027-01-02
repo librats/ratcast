@@ -68,9 +68,9 @@ machine that sleeps, up to ten milliseconds.
 With --live the tone is given and stamped as a microphone's sound is, its
 blocks never quite a block apart (ratcast-send --audio live-tone): what a tone
 in exact time hides. With --check the voice is held to the limits its scenario
-has (Scenario.voice), the scenarios without any left out, and the script ends
-with 1 if a median is past one of them: a regression told by itself. The
-pictures may be small, they are not what is checked.
+has (Scenario.voice), and on a long path the pictures' frame rate as well, the
+scenarios without any left out, and the script ends with 1 if a median is past
+one of them: a regression told by itself. The pictures may be small.
 
     bench/netem.py --netsim --check --size 320x240 --fps 15 --bitrate 300
 
@@ -129,6 +129,7 @@ class Scenario:
     # (seconds after the viewer starts, new forward options): a path that changes
     changes: tuple = ()
     voice: Voice | None = None  # --check's limits
+    pictures: float | None = None  # and the least of the --fps sent to be shown, %
 
 
 def queue_limit(rate_mbit, delay_ms, buffer_ms=100):
@@ -231,7 +232,7 @@ SCENARIOS = [
              voice=Voice(3, 2, 1, 260, fec=True)),
     # The way alone longer than a frame's lifetime.
     Scenario("far", "600 ms RTT", "delay 300ms", "delay 300ms",
-             voice=Voice(2, 2, 1, 450)),
+             voice=Voice(2, 2, 1, 450), pictures=80),
     # Another network, or a queue that filled and stays so.
     Scenario("longer", "100 ms RTT, 350 ms from 8 s on", "delay 50ms", "delay 50ms",
              changes=((8, "delay 300ms"),), voice=Voice(12, 15, 6, 500)),
@@ -840,7 +841,7 @@ def tells_fec(log_dir, scenario):
     return version is not None and tuple(map(int, version.groups())) >= (1, 5)
 
 
-def check_voice(results, log_dir):
+def check_limits(results, args, log_dir):
     """What is past the limits, in words; nothing: all is within them."""
     def share(recv, part, rest):
         whole = recv.get(part, 0) + rest
@@ -848,6 +849,14 @@ def check_voice(results, log_dir):
 
     past = []
     for scenario, runs in results:
+        if scenario.pictures is not None:
+            shown = 100 * statistics.median(
+                recv.get("fps", 0) if recv else 0 for _, recv in runs) / args.fps
+            print(f"{scenario.name}: pictures, % {shown:.0f}, at least {scenario.pictures:g}",
+                  file=sys.stderr)
+            if shown < scenario.pictures:
+                past.append(f"{scenario.name}: pictures, % {shown:.0f}, less than "
+                            f"{scenario.pictures:g}")
         heard = [recv for _, recv in runs if recv and recv.get("audio_frames")]
         if len(heard) * 2 <= len(runs):
             past.append(f"{scenario.name}: no voice came")
@@ -962,6 +971,8 @@ def main():
             if s.voice:
                 print(f"{'':10}   voice, at most: lost {s.voice.lost:g}%, made up "
                       f"{s.voice.made_up:g}%, breaks {s.voice.breaks}, p50 {s.voice.latency:g} ms")
+            if s.pictures is not None:
+                print(f"{'':10}   pictures, at least: {s.pictures:g}% of those sent")
         return 0
     unknown = set(args.scenarios) - {s.name for s in SCENARIOS}
     if unknown:
@@ -1075,7 +1086,7 @@ def main():
     print(table(results, args))
     print(f"\nlogs: {log_dir}", file=sys.stderr)
     if args.check:
-        past = check_voice(results, log_dir)
+        past = check_limits(results, args, log_dir)
         for line in past:
             print(f"past its limit: {line}", file=sys.stderr)
         return 1 if past else 0

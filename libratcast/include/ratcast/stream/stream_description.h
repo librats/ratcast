@@ -88,7 +88,8 @@ struct StreamDescription {
     std::variant<VideoFormat, AudioFormat, DataFormat> format;
     /// How long after it is sent a frame is still worth delivering — the
     /// latency profile of the stream. Past it a frame is dropped, not late.
-    /// The way there counts, but for sound's on a long path (MediaSession).
+    /// The way there counts, but for sound's and pictures' on a long path
+    /// (MediaSession).
     Duration lifetime{};
     /// What the stream is to the application ("screen", "camera", "mic"),
     /// at most kMaxLabelSize bytes.

@@ -55,16 +55,18 @@ bool in_time(Duration reach, Duration rtt, Duration lifetime) noexcept {
     return reach + rtt * 3 / 2 <= lifetime * 3 / 4;
 }
 
-/// What a frame of sound that has `left` is given on a path of `rtt`: `left`,
-/// while that leaves time to send a lost one again and have it arrive (a round
-/// trip to miss it, half of one to come), and past that the way itself and two
-/// thirds of `left` for the queues at this end. The two meet where the path
-/// gets too long, so nothing is sent again that was not before — it would come
-/// too late for a jitter buffer that holds no more than it must. Without this
+/// What a picture or a frame of sound that has `left` is given on a path of
+/// `rtt`: `left`, while that leaves time to send a lost one again and have it
+/// arrive (a round trip to miss it, half of one to come), and past that the way
+/// itself and two thirds of `left` for the queues at this end. The two meet
+/// where the path gets too long, so nothing is sent again that was not before —
+/// it would come too late for a player that holds no more than it must. Without this
 /// the way alone took all of `left` from some round trip on, and every frame
-/// was dropped unsent: a call gone silent on a path that lost nothing. `rtt` is
-/// the smoothed one, its queues included: what librats judges by.
-Duration sound_lifetime(Duration left, Duration rtt) noexcept {
+/// was dropped unsent: a call gone silent, its pictures standing still, on a
+/// path that lost nothing. `rtt` is the smoothed one, its queues included: what
+/// librats judges by. A queue of the sender's own making is not forgiven for
+/// that: rate control goes by the wait in front of the path as well.
+Duration lifetime_on(Duration left, Duration rtt) noexcept {
     return std::max(left, rtt / 2 + left * 2 / 3);
 }
 
@@ -251,15 +253,16 @@ struct MediaSession::Fanout {
     }
 
     /// How long `copy` is given for a frame sent now that has `left` (its
-    /// stream's lifetime at its sender, what is left of it at a relay). Its
+    /// stream's lifetime at its sender, what is left of it at a relay): the way
+    /// there as well, where that is long (lifetime_on()), but for a feed's. Its
     /// first keyframe gets kJoinRoundTrips round trips more; the frames after
     /// it get what the one before them got, less half the time since, so each
-    /// is still due after the one before it. Sound gets the way there as well,
-    /// where that is long (sound_lifetime()).
+    /// is still due after the one before it.
     static Duration lifetime_for(Copy& copy, const FrameInfo& info, MediaKind kind, Duration left,
                                  Timestamp now) {
-        if (kind == MediaKind::Audio) return sound_lifetime(left, copy.peer->known_rtt());
         if (kind == MediaKind::Data) return left;
+        left = lifetime_on(left, copy.peer->known_rtt());
+        if (kind == MediaKind::Audio) return left;
         if (!copy.joined && info.keyframe && copy.awaiting_keyframe) {
             copy.joining = info.number;
             copy.lifetime = left + kJoinRoundTrips * copy.peer->rtt();
@@ -1735,8 +1738,8 @@ void MediaSession::on_frame(const PeerId& origin, const PeerId& from,
         if (!stream->relayed.copies.empty()) {
             Duration left = deadline ? *deadline - now : stream->description.lifetime;
             if (sender) {
-                if (stream->description.kind() == MediaKind::Audio)
-                    left = sound_lifetime(left, sender->known_rtt());
+                if (stream->description.kind() != MediaKind::Data)
+                    left = lifetime_on(left, sender->known_rtt());
                 left -= sender->rtt() / 2;
             }
             const uint64_t before = stream->relayed.bytes;

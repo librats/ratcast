@@ -655,6 +655,34 @@ TEST_F(MediaSessionTest, SoundOnALongPathIsGivenTheWayThereAsWell) {
     EXPECT_EQ(given(600ms, 4), 500ms);
 }
 
+// So with pictures: all but the joining keyframes were dropped unsent, and the
+// viewer saw a picture now and then.
+TEST_F(MediaSessionTest, PicturesOnALongPathAreGivenTheWayThereAsWell) {
+    PathStats far = path();
+    far.srtt_us = 600'000;
+    sender.session.on_peer_path(receiver.id, far);
+    subscribe(receiver);
+    // The joining keyframe has four round trips more, as on any path, and what
+    // follows it less and less, until it has the way and what it needs.
+    for (FrameNumber n = 0; n < 600; ++n) {
+        ASSERT_TRUE(send(n, n == 0));
+        clock.advance(10ms);
+    }
+    const std::vector<Duration>& lifetimes = sender.endpoint.lifetimes;
+    ASSERT_EQ(lifetimes.size(), 600u);
+    EXPECT_EQ(lifetimes.front(), 300ms + 100ms + 4 * 600ms);
+    EXPECT_EQ(lifetimes.back(), 300ms + 100ms) << "two thirds of its 150 ms, and the way";
+    for (size_t i = 1; i < lifetimes.size(); ++i) {
+        ASSERT_GE(Duration{10ms} + lifetimes[i], lifetimes[i - 1]) << "frame " << i;
+    }
+
+    // The path short again: its own lifetime, as soon as the one before allows.
+    sender.session.on_peer_path(receiver.id, path());
+    clock.advance(1s);
+    ASSERT_TRUE(send(600, false));
+    EXPECT_EQ(sender.endpoint.lifetimes.back(), 150ms);
+}
+
 // Audio frames go on as they arrive, for a jitter buffer to put in order:
 // waiting for a gap would take the time it has to wait for late frames.
 TEST_F(MediaSessionTest, AudioFramesAreHandedOnAsTheyArrive) {

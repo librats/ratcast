@@ -137,8 +137,8 @@ typedef struct {
     } audio;                  /* a sound stream's */
     /* How long after it is sent a frame is still worth delivering: what repair
      * has to work in, SRT's latency, librist's buffer. Past it a frame is
-     * dropped, not late. The way there counts, but for a sound stream's on a
-     * long path, which gets that and two thirds of this.
+     * dropped, not late. The way there counts, but for a sound or a video
+     * stream's on a long path, which gets that and two thirds of this.
      * 1..RATCAST_MAX_LIFETIME_US. */
     uint32_t lifetime_us;
     const char* label; /* what it is to the application ("screen", "mic");

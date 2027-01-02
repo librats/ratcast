@@ -1987,6 +1987,33 @@ not there in time; *made up*: sound that nothing brought back, not FEC either.
   regressions is past at least one. That FEC is at work is only asked where libopus tells it from
   sound made up (1.5 on): not on CI's Ubuntu, where its unit tests stand for it.
 
+The pictures stood still on such a path for the same reason as the voice: the way there counted in
+their lifetime of 200 ms, and past 400 ms RTT all but a joining viewer's keyframes were dropped
+unsent, on a path with room to spare. They are given the way as well now, by the voice's rule. 720p
+at 30 fps, H.264 (OpenH264), up to 4 Mbit/s, with a voice, 25 s a run, the least and the most of 3
+runs, before → now:
+
+| path | fps | stalled, s | expired | voice made up, % |
+|---|---:|---:|---:|---:|
+| 100 ms RTT | 30 → 30 | 0 → 0 | 0 → 0 | 0.2–0.3 → 0.2 |
+| `brazil` | 24–29 → 28–29 | 1.6–5.8 → 1.7–2.4 | 3–37 → 7–8 | 0.1–0.3 → 0.1–0.6 |
+| `brazil-5` | 23–26 → 28 | 3.5–6.2 → 2.5–3.0 | 29–51 → 9–18 | 0.3–0.8 → 0.2–0.5 |
+| 410 ms RTT | **4 → 30** | – → 0 | 621–623 → 0 | 0.2 → 0.2 |
+| 600 ms RTT | **0.3–0.7 → 30** | – → 0 | 690–702 → 2–4 | 0.2–0.3 → 0–0.2 |
+| 600 ms RTT, 2% loss | **0–4 → 26–28** | – → 2.2–3.2 | 554–709 → 7–8 | 0.3–0.9 → 0–0.8 |
+| `longer` | 27–28 → 29 | 1.9–3.0 → 0.9–1.4 | 24–30 → 9–32 | 3.7–4.5 → 3.5–5.2 |
+| `jungle` | 13–17 → 16–18 | 7.3–9.6 → 7.7–12.1 | 200–294 → 192–289 | 11–15 → 12–16 |
+| 50 ms RTT, 2 Mbit/s | 9–10 → 8–9 | 18–19 → 18–19 | 413–440 → 427–442 | 0.6–0.7 → 0.6–0.8 |
+| 100 ms RTT, 2 Mbit/s, over 1 s of buffer | 5–6 → 7 | 21–22 → 21 | 382–417 → 409–432 | 1.4–1.6 → 1.4–2.3 |
+| 600 ms RTT, 2 Mbit/s | 0.2 → 2–3 | – → 22–23 | 717–718 → 513–549 | 1.1–1.7 → 4.6–6.0 |
+
+- Rate control cuts where it did: on a path narrower than the stream frames still expire, behind
+  what is queued ahead of them.
+- A path both far and narrow carries little of the pictures either way, and what it now carries
+  of them costs the voice beside them some.
+- The least round trip of the last 10 s in place of the smoothed one, so that no queue counts as
+  way, was tried in one run of each: on `longer` the pictures stood for those 10 s.
+
 ## Android's share paths (13, layers)
 
 `bench_android` on a Redmi Note 10 Pro (Snapdragon 732G, Android 13), release build, NDK 30;
