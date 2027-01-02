@@ -33,7 +33,10 @@
  * subscriber starts at once, never needs a keyframe, and a frame to it that
  * the network gave up on costs only itself. A receiver hands audio frames on
  * as they arrive, for a jitter buffer (JitterBuffer) to put in order and wait
- * for the late ones. A data stream (an MPEG-TS feed) is carried the same way,
+ * for the late ones. On a path too long for a lost frame to be sent again
+ * within the stream's lifetime, sound is given the way there and two thirds of
+ * the lifetime instead: however long the path, a call is heard, only later. A
+ * data stream (an MPEG-TS feed) is carried the same way,
  * for a DeliveryBuffer to put in order.
  *
  * Beside streams, a session says who it is (Presence: a name, muted,

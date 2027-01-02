@@ -624,6 +624,37 @@ TEST_F(MediaSessionTest, AnAudioStreamNeedsNoKeyframes) {
     EXPECT_EQ(sender.keyframes_needed, 0);
 }
 
+// A path whose way there alone takes the sound's lifetime carries it all the
+// same: every frame dropped unsent is a call gone silent on a path that loses
+// nothing.
+TEST_F(MediaSessionTest, SoundOnALongPathIsGivenTheWayThereAsWell) {
+    ASSERT_TRUE(sender.session.add_stream(mic()));
+    ASSERT_TRUE(sender.session.add_stream(feed()));
+    hub.deliver_all();
+    subscribe(receiver, 3);
+    subscribe(receiver, 4);
+    FrameNumber n = 0;
+    const auto given = [&](Duration rtt, StreamId stream) {
+        PathStats sample = path();
+        sample.srtt_us = static_cast<uint32_t>(rtt.count());
+        sender.session.on_peer_path(receiver.id, sample);
+        EXPECT_TRUE(send(n++, true, stream));
+        return sender.endpoint.lifetimes.back();
+    };
+    // Its lifetime is 100 ms. While a frame can be sent again in that, no more.
+    EXPECT_EQ(given(20ms, 3), 100ms);
+    EXPECT_EQ(given(66ms, 3), 100ms);
+    // Past that, something is always left beyond the way, and never enough to
+    // send it again, which would only come late.
+    for (const Duration rtt : {70ms, 100ms, 200ms, 410ms, 600ms, 2000ms}) {
+        EXPECT_GE(given(rtt, 3), rtt / 2 + 66ms) << rtt.count();
+        EXPECT_LT(given(rtt, 3), rtt * 3 / 2) << rtt.count();
+    }
+    EXPECT_EQ(given(20ms, 3), 100ms) << "the path is short again";
+    // A feed is played out at a delay of its receiver's: past it, late is lost.
+    EXPECT_EQ(given(600ms, 4), 500ms);
+}
+
 // Audio frames go on as they arrive, for a jitter buffer to put in order:
 // waiting for a gap would take the time it has to wait for late frames.
 TEST_F(MediaSessionTest, AudioFramesAreHandedOnAsTheyArrive) {
@@ -1726,6 +1757,19 @@ TEST_F(RelayTest, AFramePassedOnHasWhatIsLeftOfItsTime) {
     hub.queue.pop_back();
     relay.session.on_message(m.from, m.bytes.bytes(), std::nullopt);
     EXPECT_EQ(relay.endpoint.lifetimes.back(), 75ms);
+
+    // Ways longer than the lifetime, to the relay and on from it: each given.
+    PathStats far = path();
+    far.srtt_us = 300'000;
+    relay.session.on_peer_path(sender.id, far);
+    relay.session.on_peer_path(viewer.id, far);
+    ASSERT_TRUE(send(3, true, 3));
+    m = std::move(hub.queue.back());
+    hub.queue.pop_back();
+    relay.session.on_message(m.from, m.bytes.bytes(), std::nullopt);
+    ASSERT_EQ(relay.endpoint.lifetimes.size(), 3u);
+    EXPECT_GT(relay.endpoint.lifetimes.back(), 150ms + 40ms);
+    EXPECT_LT(relay.endpoint.lifetimes.back(), 150ms + 66ms);
 }
 
 TEST_F(RelayTest, AFrameLostOnItsWayFromTheRelayIsAKeyframeNeeded) {

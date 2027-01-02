@@ -55,6 +55,19 @@ bool in_time(Duration reach, Duration rtt, Duration lifetime) noexcept {
     return reach + rtt * 3 / 2 <= lifetime * 3 / 4;
 }
 
+/// What a frame of sound that has `left` is given on a path of `rtt`: `left`,
+/// while that leaves time to send a lost one again and have it arrive (a round
+/// trip to miss it, half of one to come), and past that the way itself and two
+/// thirds of `left` for the queues at this end. The two meet where the path
+/// gets too long, so nothing is sent again that was not before — it would come
+/// too late for a jitter buffer that holds no more than it must. Without this
+/// the way alone took all of `left` from some round trip on, and every frame
+/// was dropped unsent: a call gone silent on a path that lost nothing. `rtt` is
+/// the smoothed one, its queues included: what librats judges by.
+Duration sound_lifetime(Duration left, Duration rtt) noexcept {
+    return std::max(left, rtt / 2 + left * 2 / 3);
+}
+
 /// A new key is sealed under this long after it was told: told reliably, it has
 /// a few round trips to arrive before the first frame sealed under it.
 constexpr Duration kRekeyAfter = 1s;
@@ -130,6 +143,8 @@ struct MediaSession::PeerState {
         const uint32_t us = rtt_us.load(std::memory_order_relaxed);
         return us == 0 ? kUnknownRtt : Duration{us};
     }
+    /// The same, zero before the first sample: what is known to be needed.
+    Duration known_rtt() const noexcept { return Duration{rtt_us.load(std::memory_order_relaxed)}; }
     /// The least round trip of the last ten seconds: what a frame's time is
     /// judged by, a queue being rate control's to empty. None before the
     /// first sample.
@@ -239,10 +254,12 @@ struct MediaSession::Fanout {
     /// stream's lifetime at its sender, what is left of it at a relay). Its
     /// first keyframe gets kJoinRoundTrips round trips more; the frames after
     /// it get what the one before them got, less half the time since, so each
-    /// is still due after the one before it.
-    static Duration lifetime_for(Copy& copy, const FrameInfo& info, Duration left,
-                                 bool stands_alone, Timestamp now) {
-        if (stands_alone) return left;
+    /// is still due after the one before it. Sound gets the way there as well,
+    /// where that is long (sound_lifetime()).
+    static Duration lifetime_for(Copy& copy, const FrameInfo& info, MediaKind kind, Duration left,
+                                 Timestamp now) {
+        if (kind == MediaKind::Audio) return sound_lifetime(left, copy.peer->known_rtt());
+        if (kind == MediaKind::Data) return left;
         if (!copy.joined && info.keyframe && copy.awaiting_keyframe) {
             copy.joining = info.number;
             copy.lifetime = left + kJoinRoundTrips * copy.peer->rtt();
@@ -260,7 +277,6 @@ struct MediaSession::Fanout {
     template <typename Encode>
     Result<bool> send(MediaNetwork& network, const FrameInfo& info, MediaKind kind, Duration left,
                       uint64_t tag, Timestamp now, Encode&& encode) {
-        const bool stands_alone = kind != MediaKind::Video;
         if (info.keyframe) last_keyframe = std::max(last_keyframe.value_or(0), info.number);
         std::optional<Buffer> message;
         bool want_keyframe = false;
@@ -292,7 +308,7 @@ struct MediaSession::Fanout {
                 if (!encoded) return fail(encoded.error());
                 message = std::move(*encoded);
             }
-            const Duration lifetime = lifetime_for(copy, info, left, stands_alone, now);
+            const Duration lifetime = lifetime_for(copy, info, kind, left, now);
             copy.awaiting_keyframe = false;
             messages += 1;
             bytes += message->size();
@@ -1718,7 +1734,11 @@ void MediaSession::on_frame(const PeerId& origin, const PeerId& from,
         stream->bytes += message.size();
         if (!stream->relayed.copies.empty()) {
             Duration left = deadline ? *deadline - now : stream->description.lifetime;
-            if (sender) left -= sender->rtt() / 2;
+            if (sender) {
+                if (stream->description.kind() == MediaKind::Audio)
+                    left = sound_lifetime(left, sender->known_rtt());
+                left -= sender->rtt() / 2;
+            }
             const uint64_t before = stream->relayed.bytes;
             pass_on(origin, *stream, header->info, message, left, now);
             passed_on_.fetch_add(stream->relayed.bytes - before, std::memory_order_relaxed);
