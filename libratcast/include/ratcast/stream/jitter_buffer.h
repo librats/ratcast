@@ -50,6 +50,11 @@
  *     not worked off: what it holds is past its time, and frames lost to
  *     the room it ran out of would be made up for as long as the delay
  *     lasts, for good. The cursor jumps to the target at once instead.
+ *   - A path that got longer for good by more than max_delay (another network,
+ *     a queue that filled) has every frame come after its time, and would until
+ *     the fastest of them is forgotten. Half a second of nothing but such
+ *     frames, in order, is taken for that: lateness is counted from the path
+ *     as it is now, and the sound goes on, later by what the path grew.
  *   - A floor under the target (set_min_delay(): lip sync, when the pictures
  *     need longer than the sound), or the height of spikes that recur, is
  *     pursued through sound too: a delay
@@ -118,6 +123,9 @@ public:
         Duration unexplained{};
         /// Bursts of frames later than the target by more than a frame.
         uint64_t spikes = 0;
+        /// Times the path got longer and was followed there, every frame having
+        /// come after its time for half a second.
+        uint64_t moved = 0;
     };
 
     /// What to play next.
@@ -187,6 +195,8 @@ private:
     bool forget_spikes(Timestamp now);
     void update_target();
     void settle_late(const FrameInfo& info);
+    bool path_moved(const FrameInfo& info, Timestamp now);
+    void follow_path(const FrameInfo& info, Timestamp now);
     std::optional<Next> play_front(Timestamp now);
     bool stretch(Timestamp now);
     Next gap(Duration duration, std::optional<EncodedFrame> after, bool advance);
@@ -211,6 +221,11 @@ private:
     };
     std::vector<Spike> spikes_;  ///< within spike_memory, oldest first
     Duration held_{};
+
+    // While every frame in order comes after its time: since when, and the
+    // transits of the last of them.
+    std::optional<Timestamp> late_since_;
+    std::vector<Duration> late_run_;
 
     Duration frame_duration_ = std::chrono::milliseconds(20);  ///< until told
     std::optional<FrameNumber> newest_;                        ///< the highest number pushed

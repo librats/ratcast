@@ -477,6 +477,54 @@ TEST(JitterBufferTest, AStallWithinMaxDelayIsWorkedOffAsBefore) {
     EXPECT_EQ(sim.frames_played().back(), 449u);
 }
 
+TEST(JitterBufferTest, APathThatGotLongerIsFollowedInsteadOfDroppingAllItCarries) {
+    // From frame 200 on everything takes 300 ms more than before: past the most
+    // the buffer waits, whatever it learns. Some jitter, as a path has.
+    Simulation sim({.max_delay = 200ms});
+    sim.transit = [](FrameNumber n) {
+        return std::optional<Duration>((n < 200 ? 50ms : 350ms) + Duration{(n * 7919 % 9) * 1000});
+    };
+    sim.run(30s, 1000);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_EQ(stats.moved, 1u);
+    // Half a second of them, and what the first took to come.
+    EXPECT_LE(stats.late, 30u);
+    const std::vector<FrameNumber> played = sim.frames_played();
+    const std::set<FrameNumber> heard(played.begin(), played.end());
+    for (FrameNumber n = 230; n < 1000; ++n) EXPECT_TRUE(heard.contains(n)) << n;
+    // At the delay the path's jitter asks for, not at the most.
+    EXPECT_EQ(sim.buffer().held(), 0ms);
+    EXPECT_LE(sim.buffer().target(), 10ms + kFrame);
+    EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
+    EXPECT_EQ(stats.lost, stats.late);
+    EXPECT_EQ(stats.unexplained, 0ms);
+}
+
+TEST(JitterBufferTest, APathThatGotShorterAgainIsFollowedBack) {
+    Simulation sim({.max_delay = 200ms});
+    sim.transit = [](FrameNumber n) {
+        return std::optional<Duration>(n >= 200 && n < 400 ? 350ms : 50ms);
+    };
+    sim.run(30s, 1200);
+    EXPECT_EQ(sim.buffer().stats().moved, 1u);
+    EXPECT_EQ(sim.frames_played().back(), 1199u);
+    EXPECT_LE(sim.buffer().delay(), sim.buffer().target() + kFrame * 5 / 4);
+    EXPECT_LE(sim.buffer().target(), 10ms + kFrame);
+}
+
+TEST(JitterBufferTest, WhatAPathHeldAndLetGoIsNoLongerPath) {
+    // Nothing for 800 ms, then all of it at once: late, every frame, but in no
+    // time; and repairs that come half a second behind, one in ten, for as long
+    // as they like.
+    Simulation sim({.max_delay = 200ms});
+    sim.transit = [](FrameNumber n) {
+        if (n >= 200 && n < 240) return std::optional<Duration>(50ms + kFrame * int64_t(240 - n));
+        return std::optional<Duration>(n > 400 && n % 10 == 0 ? 550ms : 50ms);
+    };
+    sim.run(30s, 1000);
+    EXPECT_EQ(sim.buffer().stats().moved, 0u);
+}
+
 TEST(JitterBufferTest, DropsDuplicatesAndFramesPastTheirTime) {
     JitterBuffer buffer({});
     const auto frame = [](FrameNumber n) {

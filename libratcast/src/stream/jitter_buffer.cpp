@@ -32,6 +32,11 @@ constexpr Duration kStalledPast = 100ms;
 /// what a path held comes out together, and one held long comes in pieces.
 constexpr Duration kSpikeApart = 1s;
 
+/// Every frame after its time for this long is a path that got longer, not one
+/// that held its frames a moment: those come out together, and the next are in
+/// time again.
+constexpr Duration kMovedFor = 500ms;
+
 }  // namespace
 
 JitterBuffer::JitterBuffer(Config config)
@@ -70,9 +75,14 @@ void JitterBuffer::push(EncodedFrame frame, Duration duration, Timestamp now) {
 
     const FrameNumber number = frame.info.number;
     if (playing_ && (number < next_number_ || frame.info.capture_time + tolerance() < cursor_)) {
-        settle_late(frame.info);
-        return;
+        if (!path_moved(frame.info, now)) {
+            settle_late(frame.info);
+            return;
+        }
+        follow_path(frame.info, now);
     }
+    late_since_.reset();
+    late_run_.clear();
     const auto at = std::ranges::lower_bound(frames_, number, {},
                                              [](const EncodedFrame& f) { return f.info.number; });
     if (at != frames_.end() && at->info.number == number) {
@@ -108,6 +118,43 @@ void JitterBuffer::settle_late(const FrameInfo& info) {
     stats_.unexplained = after;
     stats_.lost += info.number + 1 - next_number_;
     next_number_ = info.number + 1;
+}
+
+// Whether `info`, come after its time, is one of a run long enough to say that
+// the path itself got longer. Frames behind one that came before, duplicates and
+// repairs, say nothing of it.
+bool JitterBuffer::path_moved(const FrameInfo& info, Timestamp now) {
+    if (info.number != newest_ || info.number < next_number_) return false;
+    if (!late_since_) late_since_ = now;
+    if (late_run_.size() == config_.max_frames) late_run_.erase(late_run_.begin());
+    late_run_.push_back(now - info.capture_time);
+    return now - *late_since_ >= kMovedFor;
+}
+
+// Count lateness from the path as it is now, by the run of late frames that told
+// of it, and play on from `info`, the last of them, with the delay that takes.
+// The path's past would otherwise have every frame dropped until it is forgotten:
+// config_.memory of silence, the frames all there.
+void JitterBuffer::follow_path(const FrameInfo& info, Timestamp now) {
+    const Duration least = *std::ranges::min_element(late_run_);
+    fastest_ = FastestTransit(config_.memory);
+    fastest_.add(least, now);
+    lateness_.fill(0);
+    for (const Duration transit : late_run_) {
+        const auto bucket = static_cast<size_t>((transit - least) / kBucket);
+        lateness_[std::min(bucket, kBuckets - 1)] += 1.0;
+    }
+    // Nor was the run a spike, for the target to be held at.
+    if (!spikes_.empty() && spikes_.back().last >= *late_since_) spikes_.pop_back();
+    forget_spikes(now);
+    update_target();
+    over_since_.reset();
+    under_since_.reset();
+
+    stats_.concealed += stats_.unexplained;
+    stats_.unexplained = Duration::zero();
+    cursor_ = info.capture_time - target_;
+    ++stats_.moved;
 }
 
 // What the frame says of the path: its transit, against the fastest lately.
