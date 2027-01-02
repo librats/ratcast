@@ -10,12 +10,8 @@ namespace {
 
 using namespace std::chrono_literals;
 
-/// Capture times are whole microseconds, cut from sample counts: a frame
-/// within this of the cursor is on it.
-constexpr Duration kTolerance = 1ms;
-
-/// The least gap worth making up: a decoder's unit (Opus's), shorter gaps
-/// coming out of it as nothing.
+/// The least gap worth making up, a decoder's unit (Opus's), and the shortest
+/// a frame can be.
 constexpr Duration kLeastGap = 2500us;
 
 /// A delay over target by more than a frame and a quarter (so that one frame
@@ -66,13 +62,14 @@ void JitterBuffer::set_min_delay(Duration floor) noexcept {
     }
 }
 
-void JitterBuffer::push(EncodedFrame frame, Timestamp now) {
+void JitterBuffer::push(EncodedFrame frame, Duration duration, Timestamp now) {
     ++stats_.received;
+    if (duration >= kLeastGap) frame_duration_ = duration;
     learn(frame, now);
     if (!first_arrival_) first_arrival_ = now;
 
     const FrameNumber number = frame.info.number;
-    if (playing_ && (number < next_number_ || frame.info.capture_time + kTolerance < cursor_)) {
+    if (playing_ && (number < next_number_ || frame.info.capture_time + tolerance() < cursor_)) {
         settle_late(frame.info);
         return;
     }
@@ -113,22 +110,12 @@ void JitterBuffer::settle_late(const FrameInfo& info) {
     next_number_ = info.number + 1;
 }
 
-// What the frame says of the path: its transit, against the fastest lately,
-// and of the sender: how long its frames are.
+// What the frame says of the path: its transit, against the fastest lately.
 void JitterBuffer::learn(const EncodedFrame& frame, Timestamp now) {
     // Ahead of every frame before it: a frame the path held. One behind is a
     // repair, which comes a round trip late whatever the path does.
     const bool in_order = !newest_ || frame.info.number > *newest_;
     if (in_order) newest_ = frame.info.number;
-    if (last_pushed_ && frame.info.number == last_pushed_->number + 1) {
-        const Duration step = frame.info.capture_time - last_pushed_->capture_time;
-        // The least step between neighbours: a larger one is silence left out.
-        if (step > Duration::zero()) {
-            frame_duration_ = learnt_ ? std::min(frame_duration_, step) : step;
-            learnt_ = true;
-        }
-    }
-    last_pushed_ = frame.info;
 
     const Duration transit = now - frame.info.capture_time;
     fastest_.add(transit, now);
@@ -219,7 +206,7 @@ JitterBuffer::Next JitterBuffer::next(Timestamp now) {
         }
         // Frames the cursor went past while they waited (it cut silence, or
         // dropped a frame) are of no use now.
-        while (!frames_.empty() && frames_.front().info.capture_time + kTolerance < cursor_) {
+        while (!frames_.empty() && frames_.front().info.capture_time + tolerance() < cursor_) {
             const FrameInfo info = frames_.front().info;
             frames_.erase(frames_.begin());
             settle_late(info);
@@ -242,7 +229,7 @@ JitterBuffer::Next JitterBuffer::next(Timestamp now) {
 
         const EncodedFrame& front = frames_.front();
         const Duration ahead = front.info.capture_time - cursor_;
-        if (ahead <= kTolerance) {
+        if (ahead <= tolerance()) {
             if (stretch(now)) {
                 stats_.expanded += frame;
                 return gap(frame, std::nullopt, false);
@@ -260,9 +247,13 @@ JitterBuffer::Next JitterBuffer::next(Timestamp now) {
                 stats_.expanded += wait;
                 return gap(wait, std::nullopt, false);
             }
-            const Duration piece = std::min(ahead, frame);
-            stats_.concealed += piece;
-            return gap(piece, piece == ahead ? std::optional(front) : std::nullopt, true);
+            stats_.concealed += frame;
+            if (ahead >= frame + tolerance()) return gap(frame, std::nullopt, true);
+            // The last: a whole frame, as its FEC is, wherever between the
+            // stamps around it the cursor was.
+            Next last = gap(frame, front, false);
+            cursor_ = front.info.capture_time;
+            return last;
         }
 
         // Silence: where the delay is adjusted without a sound.
@@ -297,7 +288,10 @@ std::optional<JitterBuffer::Next> JitterBuffer::play_front(Timestamp now) {
         stats_.silence += stats_.unexplained;
     }
     stats_.unexplained = Duration::zero();
-    cursor_ = std::max(cursor_, frame.info.capture_time) + frame_duration_;
+    // From its own stamp, not from where the cursor was: the clocks' drift
+    // then shows in the delay, which is worked off, and never adds up to a
+    // cursor past frames that are in time.
+    cursor_ = frame.info.capture_time + frame_duration_;
     next_number_ = number + 1;
 
     if (delay_ <= target_ + frame_duration_ * 5 / 4) {

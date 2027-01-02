@@ -59,7 +59,9 @@ public:
                                const EncodedFrame* next) override {
         const uint32_t rate = info_.format.sample_rate;
         const size_t quantum = rate / 400;  // 2.5 ms, the unit Opus decodes in
-        const size_t length = audio_length(missing, rate) / quantum * quantum;
+        // To the nearest: a frame's worth told by capture times, whole
+        // microseconds off a device's clock, is rarely all of it.
+        const size_t length = (audio_length(missing, rate) + quantum / 2) / quantum * quantum;
         if (length == 0) return AudioFrame{};
 
         // FEC in `next` stands for one frame of its own length: the last one
@@ -118,6 +120,13 @@ Result<std::unique_ptr<AudioDecoder>> open_audio_decoder(const AudioDecoderConfi
         return fail(Errc::Internal);
     }
     return std::unique_ptr<AudioDecoder>(new OpusAudioDecoder(std::move(decoder), config.format));
+}
+
+Duration audio_frame_duration(std::span<const uint8_t> payload) noexcept {
+    constexpr uint32_t kRate = 48'000;  // the one all of Opus' lengths are whole at
+    const int length = opus_packet_get_nb_samples(
+        payload.data(), static_cast<opus_int32>(payload.size()), static_cast<opus_int32>(kRate));
+    return length > 0 ? audio_duration(static_cast<size_t>(length), kRate) : Duration::zero();
 }
 
 }  // namespace backend

@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "ratcast/core/buffer.h"
@@ -103,6 +104,10 @@ Result<std::unique_ptr<AudioEncoder>> open_audio_encoder(const AudioEncoderConfi
 
 // ── Decoding ────────────────────────────────────────────────────────────────
 
+/// How much sound the frame in `payload` holds, as it says itself; zero for
+/// one that makes no sense, and in a build without libopus. From any thread.
+Duration audio_frame_duration(Codec codec, std::span<const uint8_t> payload) noexcept;
+
 struct AudioDecoderConfig {
     Codec codec = Codec::Opus;
     /// What the decoder gives out, whatever the sender encoded: 8, 12, 16, 24
@@ -135,7 +140,7 @@ public:
     virtual Result<AudioFrame> decode(const EncodedFrame& frame) = 0;
 
     /// Make up `missing` sound that never arrived — lost, or left out by DTX —
-    /// starting at `capture_time`; `missing` is cut to whole 2.5 ms. With
+    /// starting at `capture_time`; `missing` is rounded to whole 2.5 ms. With
     /// `next`, the frame that arrived after the gap, its last frame's worth is
     /// taken from the FEC in `next` where there is some; the rest, and all of
     /// it without `next`, is concealment: a continuation that fades out, or

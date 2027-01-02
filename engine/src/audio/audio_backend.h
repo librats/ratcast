@@ -22,4 +22,7 @@ Result<std::unique_ptr<AudioEncoder>> open_audio_encoder(const AudioEncoderConfi
 /// Precondition: `config` passed open_audio_decoder()'s checks.
 Result<std::unique_ptr<AudioDecoder>> open_audio_decoder(const AudioDecoderConfig& config);
 
+/// Precondition: `codec` is Opus.
+Duration audio_frame_duration(std::span<const uint8_t> payload) noexcept;
+
 }  // namespace ratcast::backend

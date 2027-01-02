@@ -36,10 +36,11 @@ public final class ScreenConsent extends Activity {
         if (request != REQUEST) return;
         if (share != null) share.answered(result, data);
         share = null;
-        // Finished by a message of its own, never in here: Android 16 and 17
-        // crash the process otherwise, now and then. The system brings a
-        // projection's answer at once even to an activity that is started
-        // but not resumed (as when the phone is just unlocked), in one
+        // Finished by a message of its own, never in here: Android 14 and
+        // later may crash the process otherwise. Once the user has picked one
+        // application to share rather than the whole screen, the system
+        // brings the answer at once even to an activity that is started but
+        // not resumed (the one picked is coming to the front), in one
         // transaction with a StartActivityItem meant to put it back as it
         // was: the answer is to resume it, the start to take it from there
         // through a stop to started again. An activity finished in

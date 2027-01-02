@@ -42,6 +42,9 @@ public:
         return std::optional<Duration>(30ms);
     };
     Duration frame = kFrame;
+    /// How far off its place a frame is stamped: what a device's clock, drawn
+    /// towards the sender's, does to it.
+    std::function<Duration(FrameNumber)> stamped_off = [](FrameNumber) { return Duration{}; };
     FrameNumber silent_from = ~FrameNumber{0};
     Duration silence = 0ms;
     /// (how long after the start, the floor from then on)
@@ -83,9 +86,10 @@ public:
             for (; next_arrival != arrivals.end() && next_arrival->first <= now; ++next_arrival) {
                 EncodedFrame f;
                 f.info.number = next_arrival->second;
-                f.info.capture_time = capture_of(next_arrival->second);
+                f.info.capture_time =
+                    capture_of(next_arrival->second) + stamped_off(next_arrival->second);
                 f.info.keyframe = true;
-                buffer_.push(f, next_arrival->first);
+                buffer_.push(f, frame, next_arrival->first);
             }
             JitterBuffer::Next next = buffer_.next(now);
             Played p{next.kind,    next.capture_time, next.duration,
@@ -137,19 +141,27 @@ TEST(JitterBufferTest, WaitsForTheFirstFrameAndThenTheTarget) {
     EXPECT_EQ(buffer.next(kReceived).kind, Kind::Wait);
     EncodedFrame f;
     f.info.capture_time = kSent;
-    buffer.push(f, kReceived);
+    buffer.push(f, kFrame, kReceived);
     EXPECT_EQ(buffer.next(kReceived + 5ms).kind, Kind::Wait);
     const JitterBuffer::Next next = buffer.next(kReceived + buffer.target());
     EXPECT_EQ(next.kind, Kind::Frame);
     EXPECT_EQ(next.capture_time, kSent);
 }
 
-TEST(JitterBufferTest, LearnsHowLongTheSendersFramesAre) {
+TEST(JitterBufferTest, TakesFramesToBeAsLongAsTheySay) {
     Simulation sim;
     sim.frame = 10ms;
     sim.run(1s, 100);
     EXPECT_EQ(sim.buffer().frame_duration(), 10ms);
     EXPECT_EQ(sim.buffer().stats().concealed, 0ms);
+
+    // One that does not say is as long as those before it.
+    JitterBuffer buffer({});
+    buffer.push({}, 0ms, kReceived);
+    EXPECT_EQ(buffer.frame_duration(), kFrame);
+    buffer.push({}, 40ms, kReceived);
+    buffer.push({}, 1ms, kReceived);
+    EXPECT_EQ(buffer.frame_duration(), 40ms);
 }
 
 TEST(JitterBufferTest, RaisesItsTargetToKeepAJitteryPathInTime) {
@@ -183,6 +195,64 @@ TEST(JitterBufferTest, MakesUpALostFrameWithTheFecOfTheNext) {
     EXPECT_EQ((at + 1)->kind, Kind::Frame);
     EXPECT_EQ(sim.buffer().stats().lost, 1u);
     EXPECT_EQ(sim.buffer().stats().concealed, kFrame);
+}
+
+TEST(JitterBufferTest, ALostFrameIsMadeUpWholeWhateverTheStampsAroundIt) {
+    // No two stamps of a live microphone are quite a frame apart.
+    Simulation sim;
+    sim.stamped_off = [](FrameNumber n) { return Duration{int64_t(n * 7919 % 401) - 200}; };
+    const auto lost = [](FrameNumber n) { return n > 25 && (n % 25 == 10 || n % 100 == 11); };
+    sim.transit = [&](FrameNumber n) {
+        return lost(n) ? std::nullopt : std::optional<Duration>(30ms);
+    };
+    sim.run(20s, 900);
+    uint64_t losses = 0;
+    for (FrameNumber n = 0; n < 899; ++n) {
+        if (!lost(n)) continue;
+        ++losses;
+        if (lost(n + 1)) continue;  // FEC stands for the last of a run only
+        const auto at = std::ranges::find_if(
+            sim.played, [&](const Played& p) { return p.kind == Kind::Gap && p.frame == n + 1; });
+        ASSERT_NE(at, sim.played.end()) << n;
+        EXPECT_EQ(at->duration, kFrame) << n;
+    }
+    EXPECT_EQ(sim.buffer().stats().lost, losses);
+    EXPECT_EQ(sim.buffer().stats().concealed, kFrame * int64_t(losses));
+    EXPECT_EQ(sim.frames_played().size(), 900 - losses);
+}
+
+TEST(JitterBufferTest, AHiccupOfTheSendersClockIsNotHeard) {
+    // A microphone that stalled and caught up: the stamps run ahead, then come
+    // back over a few frames, 14 ms apart at the least.
+    Simulation sim;
+    sim.stamped_off = [](FrameNumber n) {
+        constexpr Duration kOff[] = {3ms, 9ms, 3ms, 0ms, -2ms, -1ms};
+        return n >= 100 && n < 106 ? kOff[n - 100] : Duration{};
+    };
+    sim.run(20s, 900);
+    EXPECT_EQ(sim.frames_played().size(), 900u);
+    EXPECT_TRUE(
+        std::ranges::all_of(sim.played, [](const Played& p) { return p.kind == Kind::Frame; }));
+    EXPECT_EQ(sim.buffer().frame_duration(), kFrame);
+}
+
+TEST(JitterBufferTest, ClocksThatDriftApartCostAFrameNowAndThenAndNoMore) {
+    // Ten minutes of sound with no pause from a device 200 ppm fast: 120 ms
+    // more of it than there is time to play.
+    Simulation sim;
+    sim.stamped_off = [](FrameNumber n) { return Duration{-4 * int64_t(n)}; };
+    sim.transit = [](FrameNumber n) {
+        return std::optional<Duration>(200ms - Duration{4 * int64_t(n)});
+    };
+    sim.run(11min, 30'000);
+    const JitterBuffer::Stats& stats = sim.buffer().stats();
+    EXPECT_EQ(stats.late, 0u);
+    EXPECT_EQ(stats.lost, 0u);
+    EXPECT_GE(stats.dropped, 4u);
+    EXPECT_LE(stats.dropped, 7u);
+    // Nothing made up in place of those dropped.
+    EXPECT_TRUE(
+        std::ranges::all_of(sim.played, [](const Played& p) { return p.kind == Kind::Frame; }));
 }
 
 TEST(JitterBufferTest, ALostFrameWaitsForTheNextOnAPathThatLearntToBeLate) {
@@ -415,14 +485,14 @@ TEST(JitterBufferTest, DropsDuplicatesAndFramesPastTheirTime) {
         f.info.capture_time = kSent + kFrame * static_cast<int64_t>(n);
         return f;
     };
-    buffer.push(frame(0), kReceived);
-    buffer.push(frame(0), kReceived);
+    buffer.push(frame(0), kFrame, kReceived);
+    buffer.push(frame(0), kFrame, kReceived);
     EXPECT_EQ(buffer.stats().late, 1u);
 
     const Duration target = buffer.target();
     ASSERT_EQ(buffer.next(kReceived + target).kind, Kind::Frame);       // 0
     ASSERT_EQ(buffer.next(kReceived + target + 20ms).kind, Kind::Gap);  // 1 is not there
-    buffer.push(frame(1), kReceived + target + 30ms);
+    buffer.push(frame(1), kFrame, kReceived + target + 30ms);
     EXPECT_EQ(buffer.stats().late, 2u);
 }
 

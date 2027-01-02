@@ -20,10 +20,14 @@
  *     a share `in_time` of frames keeps within, and one frame more — so that
  *     the frame after a lost one is there when the lost one is due, with the
  *     FEC that stands in for it — between min_delay and max_delay.
- *   - Frames are played by capture time. One not there when its time comes
- *     is made up; if it arrives after, it is dropped as late. A later frame
- *     there already means the missing ones are lost, and its FEC may stand for
- *     the last of them (the decoder's affair: the gap comes with that frame).
+ *   - Frames are played by capture time, and one that follows on from the last
+ *     is played right after it: a sender stamps them by a device's clock drawn
+ *     towards its own, so that the steps between them are never quite a
+ *     frame. A stamp within half a frame of its place is in its place.
+ *   - One not there when its time comes is made up; if it arrives after, it is
+ *     dropped as late. A later frame there already means the missing ones are
+ *     lost, and its FEC may stand for the last of them (the decoder's affair:
+ *     the gap, a whole frame long, comes with that frame).
  *     Sound made up while nothing was there is a loss or DTX's silence, and
  *     counted as neither until the next frame says which.
  *   - A path that holds what it carries now and then (Wi-Fi scanning, a busy
@@ -52,7 +56,8 @@
  *     more than a frame short of it for a second together has a frame's worth
  *     made up every 100 ms until it is not, the drop's mirror image.
  *
- * Codec-agnostic: it reads frame numbers and capture times only. A gap in
+ * Codec-agnostic: it reads frame numbers and capture times, and is told how
+ * long each frame is (the codec's affair; audio_frame_duration()). A gap in
  * numbers is a loss, a gap in time with none in numbers is silence (what the
  * engine's audio encoder sends; see audio_codec.h).
  *
@@ -140,8 +145,10 @@ public:
     /// Keep the target at `floor` at least (within max_delay); zero for none.
     void set_min_delay(Duration floor) noexcept;
 
-    /// Accept `frame`, received at `now`.
-    void push(EncodedFrame frame, Timestamp now);
+    /// Accept `frame`, holding `duration` of sound, received at `now`. Frames
+    /// of a stream are all as long; zero, or less than 2.5 ms, for one that
+    /// does not say: taken to be as long as those before it (20 ms at first).
+    void push(EncodedFrame frame, Duration duration, Timestamp now);
 
     /// What to play next, for a player that has run out at `now`. Call again
     /// for more: each answer covers at most one frame's worth of sound.
@@ -160,7 +167,7 @@ public:
     /// next(); zero before playing starts.
     Duration delay() const noexcept { return delay_; }
 
-    /// The sender's frame duration, as learnt from consecutive capture times.
+    /// How long the sender's frames are, by the last that said.
     Duration frame_duration() const noexcept { return frame_duration_; }
 
     const Stats& stats() const noexcept { return stats_; }
@@ -170,6 +177,10 @@ private:
     /// weighing less and less.
     static constexpr Duration kBucket = std::chrono::milliseconds(2);
     static constexpr size_t kBuckets = 256;  ///< up to half a second
+
+    /// How far from its place on the timeline a frame's stamp may be: nearer
+    /// than to any other's.
+    Duration tolerance() const noexcept { return frame_duration_ / 2; }
 
     void learn(const EncodedFrame& frame, Timestamp now);
     void note_spike(Duration lateness, Timestamp now);
@@ -201,10 +212,8 @@ private:
     std::vector<Spike> spikes_;  ///< within spike_memory, oldest first
     Duration held_{};
 
-    Duration frame_duration_ = std::chrono::milliseconds(20);  ///< until learnt
-    bool learnt_ = false;
-    std::optional<FrameInfo> last_pushed_;
-    std::optional<FrameNumber> newest_;  ///< the highest number pushed
+    Duration frame_duration_ = std::chrono::milliseconds(20);  ///< until told
+    std::optional<FrameNumber> newest_;                        ///< the highest number pushed
 
     // The cursor, once playing: where the sender's timeline is up to, and
     // the number of the next frame on it.

@@ -216,7 +216,7 @@ TEST_F(AudioCodecTest, SendsAlmostNothingInSilenceWithDtx) {
     EXPECT_EQ(decoder_->stats().decoded + decoder_->stats().concealed, expected - kStart);
 }
 
-TEST_F(AudioCodecTest, ConcealsALossInWhole2_5Milliseconds) {
+TEST_F(AudioCodecTest, ConcealsALossInTheNearestWhole2_5Milliseconds) {
     open({});
     for (EncodedAudio& a : encode_second()) ASSERT_TRUE(decoder_->decode(received(a)));
 
@@ -227,7 +227,13 @@ TEST_F(AudioCodecTest, ConcealsALossInWhole2_5Milliseconds) {
     EXPECT_GT(rms(filler->samples()), 0.01f);  // the tone goes on, fading
     EXPECT_EQ(decoder_->stats().concealed, 25ms);
 
-    Result<AudioFrame> nothing = decoder_->conceal(2ms, kStart + 1s + 25ms);
+    // A frame's worth by capture times, which are never quite one apart.
+    Result<AudioFrame> frame =
+        decoder_->conceal(std::chrono::microseconds(19'960), kStart + 1s + 25ms);
+    ASSERT_TRUE(frame);
+    EXPECT_EQ(frame->duration(), 20ms);
+
+    Result<AudioFrame> nothing = decoder_->conceal(1ms, kStart + 1s + 45ms);
     ASSERT_TRUE(nothing);
     EXPECT_TRUE(nothing->empty());
 }
@@ -265,6 +271,23 @@ TEST_F(AudioCodecTest, ConcealsAllButTheLastOfSeveralLostFrames) {
     EXPECT_EQ(decoder_->stats().recovered, 20ms);
     EXPECT_EQ(decoder_->stats().concealed, 20ms);
 #endif
+}
+
+TEST_F(AudioCodecTest, AFrameSaysHowLongItIs) {
+    for (const Duration duration : {10ms, 20ms, 40ms, 60ms}) {
+        open({.frame_duration = duration, .dtx = true});
+        // Silence too: DTX's frames are a byte or two.
+        std::vector<EncodedAudio> frames = encode(tone(kMono, 0, 24'000, kStart));
+        for (EncodedAudio& a : encode(silence(kMono, 48'000, kStart + 500ms)))
+            frames.push_back(std::move(a));
+        ASSERT_FALSE(frames.empty());
+        for (const EncodedAudio& a : frames)
+            EXPECT_EQ(audio_frame_duration(Codec::Opus, a.payload.bytes()), duration);
+    }
+    EXPECT_EQ(audio_frame_duration(Codec::Opus, {}), 0ms);
+    const uint8_t malformed[] = {0x03};  // any number of frames, and no number
+    EXPECT_EQ(audio_frame_duration(Codec::Opus, malformed), 0ms);
+    EXPECT_EQ(audio_frame_duration(Codec::H264, malformed), 0ms);
 }
 
 TEST_F(AudioCodecTest, FramesGrowWithTheBitrate) {

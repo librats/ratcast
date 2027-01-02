@@ -92,9 +92,10 @@ void AudioPlayer::stop() {
 
 void AudioPlayer::push(EncodedFrame frame) {
     const Timestamp now = clock_.now();
+    const Duration duration = audio_frame_duration(description_.codec, frame.payload.bytes());
     std::lock_guard lock(mutex_);
     ++stats_.frames;
-    jitter_.push(std::move(frame), now);
+    jitter_.push(std::move(frame), duration, now);
 }
 
 AudioPlayerStats AudioPlayer::stats() const {

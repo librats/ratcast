@@ -40,4 +40,9 @@ Result<std::unique_ptr<AudioDecoder>> open_audio_decoder(const AudioDecoderConfi
     return backend::open_audio_decoder(config);
 }
 
+Duration audio_frame_duration(Codec codec, std::span<const uint8_t> payload) noexcept {
+    if (codec != Codec::Opus || payload.empty()) return Duration::zero();
+    return backend::audio_frame_duration(payload);
+}
+
 }  // namespace ratcast
